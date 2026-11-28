@@ -69,6 +69,7 @@ SRCS := \
 	src/framework/native/native_system.c \
 	src/framework/native/native_thread.c \
 	src/framework/native/native_activity.c \
+	src/framework/native/layout_attach.c \
 	src/framework/native/native_widget.c \
 	src/framework/native/native_media.c \
 	src/framework/native/native_string.c \

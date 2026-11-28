@@ -28,5 +28,6 @@ int native_register_media(Runtime *rt);
 int native_register_string(Runtime *rt);
 int native_register_math(Runtime *rt);
 const Apk *native_activity_apk(void);
+int view_group_attach(JavaObject *parent, JavaObject *view, int attach, JavaObject **out);
 
 #endif

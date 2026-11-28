@@ -108,6 +108,34 @@ static int native_get_window(Runtime *rt, const JValue *args, uint32_t argc, JVa
     return 0;
 }
 
+static int native_get_layout_inflater(Runtime *rt, const JValue *args, uint32_t argc,
+                                      JValue *result)
+{
+    JavaObject *activity;
+    JavaObject *inflater;
+    JValue stored;
+
+    if (argc < 1 || result == NULL || !java_object_check(args[0].l)) {
+        return -1;
+    }
+    activity = args[0].l;
+    memset(&stored, 0, sizeof(stored));
+    java_object_get_field(activity, "layoutInflater", &stored);
+    if (!java_object_check(stored.l)) {
+        inflater = java_object_new(rt, "Landroid/view/LayoutInflater;");
+        if (inflater == NULL) {
+            return -1;
+        }
+        stored.l = inflater;
+        if (java_object_set_field(activity, "layoutInflater", stored) != 0) {
+            return -1;
+        }
+    }
+    fprintf(stderr, "getLayoutInflater\n");
+    result->l = stored.l;
+    return 0;
+}
+
 static int native_window_add_flags(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     (void)rt;
@@ -267,6 +295,168 @@ static void on_button_click(void *user)
     }
 }
 
+static int views_from_xml(Runtime *rt, const XmlView *node, JavaObject **out)
+{
+    JavaObject *first = NULL;
+    JavaObject *previous = NULL;
+
+    if (out == NULL) {
+        return -1;
+    }
+    *out = NULL;
+    for (; node != NULL; node = node->next) {
+        JavaObject *object;
+        JValue link;
+
+        if (node->kind == XML_VIEW_BUTTON || node->kind == XML_VIEW_TEXT) {
+            const char *class_desc = node->kind == XML_VIEW_BUTTON ? "Landroid/widget/Button;"
+                                                                   : "Landroid/widget/TextView;";
+            object = java_object_new(rt, class_desc);
+            if (object == NULL) {
+                return -1;
+            }
+            java_object_set_text(object, node->text);
+            if (node->id != 0) {
+                java_object_set_id(object, node->id);
+            }
+            remember_view(object);
+        } else {
+            JavaObject *child = NULL;
+            if (views_from_xml(rt, node->child, &child) != 0) {
+                return -1;
+            }
+            object = java_object_new(rt, "Landroid/view/ViewGroup;");
+            if (object == NULL) {
+                return -1;
+            }
+            memset(&link, 0, sizeof(link));
+            link.i = node->horizontal;
+            if (java_object_set_field(object, "horizontal", link) != 0) {
+                return -1;
+            }
+            memset(&link, 0, sizeof(link));
+            link.l = child;
+            if (java_object_set_field(object, "child", link) != 0) {
+                return -1;
+            }
+        }
+        if (first == NULL) {
+            first = object;
+        }
+        if (previous != NULL) {
+            memset(&link, 0, sizeof(link));
+            link.l = object;
+            if (java_object_set_field(previous, "next", link) != 0) {
+                return -1;
+            }
+        }
+        previous = object;
+    }
+    *out = first;
+    return 0;
+}
+
+static void show_java_views(void *parent, JavaObject *view)
+{
+    for (; java_object_check(view);) {
+        const char *class_desc = java_object_class(view);
+        JValue link;
+
+        if (strcmp(class_desc, "Landroid/widget/Button;") == 0 ||
+            strcmp(class_desc, "Landroid/widget/TextView;") == 0) {
+            void *widget;
+            if (strcmp(class_desc, "Landroid/widget/Button;") == 0) {
+                widget = ui_content_button(parent, java_object_text(view), view);
+            } else {
+                widget = ui_content_label(parent, java_object_text(view));
+            }
+            java_object_set_widget(view, widget);
+        } else {
+            int horizontal = 0;
+            void *box;
+            memset(&link, 0, sizeof(link));
+            if (java_object_get_field(view, "horizontal", &link) == 0) {
+                horizontal = link.i;
+            }
+            box = ui_content_box(parent, horizontal);
+            memset(&link, 0, sizeof(link));
+            if (java_object_get_field(view, "child", &link) == 0) {
+                show_java_views(box, link.l);
+            }
+        }
+        memset(&link, 0, sizeof(link));
+        if (java_object_get_field(view, "next", &link) != 0) {
+            break;
+        }
+        view = link.l;
+    }
+}
+
+static int native_layout_inflate(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    uint32_t id;
+    const char *path;
+    char fallback[64];
+    const char *entry;
+    uint8_t *xml = NULL;
+    size_t xml_size = 0;
+    XmlView *root = NULL;
+    JavaObject *view;
+    JavaObject *children = NULL;
+    JavaObject *parent;
+    JavaObject *attached = NULL;
+    int attach;
+    JValue link;
+
+    if (argc < 4 || result == NULL || current_apk == NULL) {
+        return -1;
+    }
+    id = (uint32_t)args[1].i;
+    parent = args[2].l;
+    attach = args[3].i != 0;
+    path = runtime_resource_string(rt, id);
+    fprintf(stderr, "LayoutInflater.inflate %#x %s attach=%d\n", id, path != NULL ? path : "",
+            attach);
+    if (path != NULL && strncmp(path, "res/", 4) == 0) {
+        entry = path;
+    } else {
+        snprintf(fallback, sizeof(fallback), "res/layout/activity_hello_jni.xml");
+        entry = fallback;
+    }
+    if (apk_read_entry(current_apk, entry, &xml, &xml_size) != 0 ||
+        binary_xml_views(xml, xml_size, &root) != 0) {
+        fprintf(stderr, "failed to inflate %s\n", entry);
+        free(xml);
+        return -1;
+    }
+    free(xml);
+    view = java_object_new(rt, "Landroid/view/ViewGroup;");
+    if (view == NULL) {
+        xml_view_free(root);
+        return -1;
+    }
+    memset(&link, 0, sizeof(link));
+    link.i = root->horizontal;
+    if (java_object_set_field(view, "horizontal", link) != 0) {
+        xml_view_free(root);
+        return -1;
+    }
+    if (views_from_xml(rt, root->child, &children) != 0) {
+        xml_view_free(root);
+        return -1;
+    }
+    xml_view_free(root);
+    memset(&link, 0, sizeof(link));
+    link.l = children;
+    if (java_object_set_field(view, "child", link) != 0 ||
+        view_group_attach(parent, view, attach, &attached) != 0) {
+        return -1;
+    }
+    result->l = attached;
+    fprintf(stderr, "LayoutInflater.inflate view %p\n", (void *)result->l);
+    return 0;
+}
+
 static int native_set_content_view(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     uint32_t id;
@@ -354,16 +544,30 @@ static int surface_created(Runtime *rt, JavaObject *view)
 static int native_set_content_view_object(Runtime *rt, const JValue *args, uint32_t argc,
                                           JValue *result)
 {
+    void *screen;
+    JValue stored;
+
     (void)result;
     if (argc < 2 || !java_object_check(args[0].l) || !java_object_check(args[1].l) ||
-        java_object_set_field(args[0].l, "content", args[1]) != 0 || ui_content_begin() == NULL) {
+        java_object_set_field(args[0].l, "content", args[1]) != 0) {
         return -1;
     }
+    ui_content_on_click(on_button_click);
+    screen = ui_content_begin();
+    if (screen == NULL) {
+        return -1;
+    }
+    show_java_views(screen, args[1].l);
     content_open = 1;
-    fprintf(stderr, "setContentView %s\n", java_object_class(args[1].l));
+    fprintf(stderr, "setContentView %s widgets %d\n", java_object_class(args[1].l),
+            content_view_count);
     ui_set_touch_handler(on_view_touch);
     touch_view = args[1].l;
-    return surface_created(rt, args[1].l);
+    memset(&stored, 0, sizeof(stored));
+    if (java_object_get_field(args[1].l, "holder", &stored) == 0 && java_object_check(stored.l)) {
+        return surface_created(rt, args[1].l);
+    }
+    return 0;
 }
 
 static int native_set_title(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
@@ -422,7 +626,11 @@ int native_register_activity(Runtime *rt)
         {"Landroid/app/Activity;", "onCreate", "(Landroid/os/Bundle;)V", native_return_void},
         {"Landroid/app/Activity;", "requestWindowFeature", "(I)Z", native_request_window_feature},
         {"Landroid/app/Activity;", "getWindow", "()Landroid/view/Window;", native_get_window},
+        {"Landroid/app/Activity;", "getLayoutInflater", "()Landroid/view/LayoutInflater;",
+         native_get_layout_inflater},
         {"Landroid/view/Window;", "addFlags", "(I)V", native_window_add_flags},
+        {"Landroid/view/LayoutInflater;", "inflate", "(ILandroid/view/ViewGroup;Z)Landroid/view/View;",
+         native_layout_inflate},
         {"Landroid/app/Activity;", "finish", "()V", native_return_void},
         {"Landroid/app/Activity;", "setContentView", "(I)V", native_set_content_view},
         {"Landroid/app/Activity;", "setContentView", "(Landroid/view/View;)V",
@@ -434,6 +642,8 @@ int native_register_activity(Runtime *rt)
         {"Landroidx/appcompat/app/AppCompatActivity;", "onCreate", "(Landroid/os/Bundle;)V",
          native_return_void},
         {"Landroidx/appcompat/app/AppCompatActivity;", "setContentView", "(I)V", native_set_content_view},
+        {"Landroidx/appcompat/app/AppCompatActivity;", "getLayoutInflater",
+         "()Landroid/view/LayoutInflater;", native_get_layout_inflater},
         {"Landroidx/appcompat/app/AppCompatActivity;", "setTitle", "(Ljava/lang/CharSequence;)V",
          native_set_title},
         {"Landroidx/appcompat/app/AppCompatActivity;", "setTitle", "(I)V", native_set_title_resource},
