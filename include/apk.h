@@ -24,6 +24,7 @@ struct XmlView {
     int kind;
     int horizontal;
     uint32_t id;
+    char *name;
     char *text;
     XmlView *child;
     XmlView *next;

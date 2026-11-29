@@ -355,6 +355,7 @@ void xml_view_free(XmlView *view)
     while (view != NULL) {
         XmlView *next = view->next;
         xml_view_free(view->child);
+        free(view->name);
         free(view->text);
         free(view);
         view = next;
@@ -420,6 +421,12 @@ int binary_xml_views(const uint8_t *xml, size_t size, XmlView **out)
             }
             view = view_new(kind);
             if (view == NULL) {
+                xml_view_free(root);
+                return -1;
+            }
+            view->name = strdup(element);
+            if (view->name == NULL) {
+                xml_view_free(view);
                 xml_view_free(root);
                 return -1;
             }
