@@ -8,6 +8,11 @@
 const char *class_linker_framework_superclass(const char *descriptor);
 int class_linker_add_dex(ClassLinker *linker, DexFile *dex);
 ArtClass *class_linker_find(const ClassLinker *linker, const char *descriptor);
+/* Returns loaded metadata, or creates it for a primitive, an array of a resolved
+ * element, java.lang.Object, java.lang.Class, or a known framework class. */
+ArtClass *class_linker_ensure(ClassLinker *linker, const char *descriptor);
+JavaObject *class_linker_class_object(const ArtClass *klass);
+void class_linker_set_class_object(ArtClass *klass, JavaObject *object);
 ArtClass *class_linker_super(const ArtClass *klass);
 const char *class_linker_descriptor(const ArtClass *klass);
 ArtMethod *class_linker_find_declared(const ArtClass *klass, const char *name, const char *proto);

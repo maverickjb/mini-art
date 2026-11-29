@@ -85,7 +85,9 @@ enum {
     OP_CONST_WIDE = 0x18,
     OP_CONST_WIDE_HIGH16 = 0x19,
     OP_CONST_STRING = 0x1a,
+    OP_CONST_CLASS = 0x1c,
     OP_CHECK_CAST = 0x1f,
+    OP_INSTANCE_OF = 0x20,
     OP_ARRAY_LENGTH = 0x21,
     OP_NEW_INSTANCE = 0x22,
     OP_NEW_ARRAY = 0x23,
@@ -950,10 +952,100 @@ static int execute_fill_array_data(InterpreterFrame *frame, uint16_t instruction
     return 0;
 }
 
-static int execute_check_cast(InterpreterFrame *frame)
+static const char *type_descriptor(InterpreterFrame *frame, uint16_t type_idx)
+{
+    return dex_file_type(art_method_dex(frame->method), type_idx);
+}
+
+static int object_assignable(InterpreterFrame *frame, void *object, const char *target)
+{
+    if (!java_object_check(object)) {
+        return 0;
+    }
+    return runtime_is_assignable(frame->runtime, java_object_class(object), target);
+}
+
+/* A null reference sets *matches to 0. The caller decides what that means. */
+static int object_matches_type(InterpreterFrame *frame, unsigned reg, uint16_t type_idx,
+                               const char **desc_out, int *matches)
+{
+    const char *desc;
+    JValue value;
+
+    if (frame == NULL || matches == NULL || reg >= frame->register_count) {
+        return -1;
+    }
+    desc = type_descriptor(frame, type_idx);
+    if (desc == NULL) {
+        return -1;
+    }
+    if (desc_out != NULL) {
+        *desc_out = desc;
+    }
+    value = frame->registers[reg];
+    *matches = value.l != NULL && object_assignable(frame, value.l, desc);
+    return 0;
+}
+
+/* 21c. The result is one Class object for this descriptor. */
+static int execute_const_class(InterpreterFrame *frame, uint16_t instruction)
 {
     uint16_t type_idx;
-    return fetch_u16(frame, &type_idx);
+    unsigned dest = instruction >> 8;
+    const char *desc;
+    JavaObject *class_object;
+    JValue value;
+
+    if (fetch_u16(frame, &type_idx) != 0) {
+        return -1;
+    }
+    desc = type_descriptor(frame, type_idx);
+    class_object = runtime_class_object(frame->runtime, desc);
+    if (class_object == NULL) {
+        fprintf(stderr, "NoClassDefFoundError %s\n", desc != NULL ? desc : "?");
+        return -1;
+    }
+    fprintf(stderr, "const-class v%u %s\n", dest, desc);
+    memset(&value, 0, sizeof(value));
+    value.l = class_object;
+    return set_register(frame, dest, value);
+}
+
+/* 21c. A null reference passes. An incompatible object fails. */
+static int execute_check_cast(InterpreterFrame *frame, uint16_t instruction)
+{
+    uint16_t type_idx;
+    unsigned reg = instruction >> 8;
+    const char *desc;
+    int matches;
+
+    if (fetch_u16(frame, &type_idx) != 0 ||
+        object_matches_type(frame, reg, type_idx, &desc, &matches) != 0) {
+        return -1;
+    }
+    if (frame->registers[reg].l != NULL && !matches) {
+        fprintf(stderr, "ClassCastException %s\n", desc);
+        return -1;
+    }
+    fprintf(stderr, "check-cast v%u %s\n", reg, desc);
+    return 0;
+}
+
+/* 22c. vA = vB instanceof type. A null reference is false. */
+static int execute_instance_of(InterpreterFrame *frame, uint16_t instruction)
+{
+    unsigned dest = (instruction >> 8) & 0x0f;
+    unsigned src = instruction >> 12;
+    uint16_t type_idx;
+    const char *desc;
+    int matches;
+
+    if (fetch_u16(frame, &type_idx) != 0 || dest >= frame->register_count ||
+        object_matches_type(frame, src, type_idx, &desc, &matches) != 0) {
+        return -1;
+    }
+    fprintf(stderr, "instance-of v%u %s -> %d\n", dest, desc, matches);
+    return set_int_register(frame, dest, matches);
 }
 
 typedef enum {
@@ -2073,8 +2165,14 @@ static int execute_method(InterpreterFrame *frame)
         case OP_CONST_STRING:
             failed = execute_const_string(frame, instruction) != 0;
             break;
+        case OP_CONST_CLASS:
+            failed = execute_const_class(frame, instruction) != 0;
+            break;
         case OP_CHECK_CAST:
-            failed = execute_check_cast(frame) != 0;
+            failed = execute_check_cast(frame, instruction) != 0;
+            break;
+        case OP_INSTANCE_OF:
+            failed = execute_instance_of(frame, instruction) != 0;
             break;
         case OP_ARRAY_LENGTH:
             failed = execute_array_length(frame, instruction) != 0;

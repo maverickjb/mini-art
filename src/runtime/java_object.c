@@ -23,6 +23,7 @@ struct JavaObject {
     int width;
     uint32_t id;
     int has_id;
+    ArtClass *represented_class;
 };
 
 JavaObject *java_object_new(Runtime *rt, const char *class_desc)
@@ -237,4 +238,19 @@ void *java_object_widget(const JavaObject *object)
         return NULL;
     }
     return object->widget;
+}
+
+void java_object_set_represented_class(JavaObject *object, ArtClass *klass)
+{
+    if (java_object_check(object)) {
+        object->represented_class = klass;
+    }
+}
+
+ArtClass *java_object_represented_class(const JavaObject *object)
+{
+    if (!java_object_check(object)) {
+        return NULL;
+    }
+    return object->represented_class;
 }

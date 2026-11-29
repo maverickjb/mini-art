@@ -2,6 +2,7 @@
 
 #include "art_field.h"
 #include "art_method.h"
+#include "java_object.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -36,6 +37,8 @@ struct ArtClass {
     ArtClassInitFn native_clinit;
     int kind;
     int super_unknown;
+    int descriptor_owned;
+    JavaObject *class_object;
     ArtClass *next;
 };
 
@@ -86,6 +89,9 @@ void class_linker_destroy(ClassLinker *linker)
         free(linker->all->static_fields);
         free(linker->all->static_values);
         free(linker->all->static_initial);
+        if (linker->all->descriptor_owned) {
+            free((char *)linker->all->descriptor);
+        }
         free(linker->all);
         linker->all = next;
     }
@@ -118,12 +124,112 @@ ArtClass *class_linker_find(const ClassLinker *linker, const char *descriptor)
     return NULL;
 }
 
+static ArtClass *create_class(ClassLinker *linker, const char *descriptor, const char *superclass,
+                              DexFile *dex, const struct DexStaticField *statics,
+                              uint32_t static_count, const struct DexDeclaredMethod *methods,
+                              uint32_t method_count, int kind);
+
+static int descriptor_ok(const char *descriptor)
+{
+    if (descriptor == NULL || descriptor[0] == '\0') {
+        return 0;
+    }
+    while (*descriptor == '[') {
+        descriptor++;
+    }
+    if (descriptor[0] == '\0') {
+        return 0;
+    }
+    if (strchr("BCDFIJSZV", descriptor[0]) != NULL) {
+        return descriptor[1] == '\0';
+    }
+    if (descriptor[0] != 'L' || descriptor[1] == ';') {
+        return 0;
+    }
+    return descriptor[strlen(descriptor) - 1] == ';';
+}
+
+static int primitive_descriptor(const char *descriptor)
+{
+    return descriptor[1] == '\0' && strchr("BCDFIJSZV", descriptor[0]) != NULL;
+}
+
+ArtClass *class_linker_ensure(ClassLinker *linker, const char *descriptor)
+{
+    ArtClass *klass;
+    ArtClass *parent;
+    const char *super_name;
+    char *owned;
+
+    if (linker == NULL || !descriptor_ok(descriptor)) {
+        return NULL;
+    }
+    klass = class_linker_find(linker, descriptor);
+    if (klass != NULL) {
+        if (klass->super == NULL && klass->superclass != NULL) {
+            parent = class_linker_ensure(linker, klass->superclass);
+            if (parent != NULL) {
+                klass->super = parent;
+            }
+        }
+        return klass;
+    }
+    if (primitive_descriptor(descriptor) || strcmp(descriptor, "Ljava/lang/Object;") == 0) {
+        super_name = NULL;
+    } else if (descriptor[0] == '[') {
+        if (class_linker_ensure(linker, descriptor + 1) == NULL) {
+            return NULL;
+        }
+        super_name = "Ljava/lang/Object;";
+    } else if (strcmp(descriptor, "Ljava/lang/Class;") == 0) {
+        super_name = "Ljava/lang/Object;";
+    } else {
+        super_name = class_linker_framework_superclass(descriptor);
+        if (super_name == NULL) {
+            return NULL;
+        }
+    }
+    owned = strdup(descriptor);
+    if (owned == NULL) {
+        return NULL;
+    }
+    klass = create_class(linker, owned, super_name, NULL, NULL, 0, NULL, 0, CLASS_KIND_STUB);
+    if (klass == NULL) {
+        free(owned);
+        return NULL;
+    }
+    klass->descriptor_owned = 1;
+    if (super_name != NULL) {
+        parent = class_linker_ensure(linker, super_name);
+        if (parent == NULL) {
+            return NULL;
+        }
+        klass->super = parent;
+    }
+    return klass;
+}
+
 ArtClass *class_linker_super(const ArtClass *klass)
 {
     if (klass == NULL) {
         return NULL;
     }
     return klass->super;
+}
+
+JavaObject *class_linker_class_object(const ArtClass *klass)
+{
+    if (klass == NULL) {
+        return NULL;
+    }
+    return klass->class_object;
+}
+
+void class_linker_set_class_object(ArtClass *klass, JavaObject *object)
+{
+    if (klass != NULL) {
+        klass->class_object = object;
+    }
 }
 
 const char *class_linker_descriptor(const ArtClass *klass)
@@ -291,8 +397,13 @@ const char *class_linker_framework_superclass(const char *descriptor)
     if (strcmp(descriptor, "Landroid/app/Activity;") == 0) {
         return "Landroid/content/Context;";
     }
-    if (strcmp(descriptor, "Landroid/view/SurfaceView;") == 0) {
+    if (strcmp(descriptor, "Landroid/view/SurfaceView;") == 0 ||
+        strcmp(descriptor, "Landroid/view/ViewGroup;") == 0 ||
+        strcmp(descriptor, "Landroid/widget/TextView;") == 0) {
         return "Landroid/view/View;";
+    }
+    if (strcmp(descriptor, "Landroid/widget/Button;") == 0) {
+        return "Landroid/widget/TextView;";
     }
     if (strcmp(descriptor, "Landroid/content/Context;") == 0 ||
         strcmp(descriptor, "Landroid/view/View;") == 0 ||

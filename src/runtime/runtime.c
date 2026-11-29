@@ -3,6 +3,7 @@
 #include "art_field.h"
 #include "art_method.h"
 #include "class_linker.h"
+#include "java_object.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -452,6 +453,59 @@ static int ensure_initialized(Runtime *rt, ArtClass *klass)
     }
     class_linker_finish_init(klass, 1);
     return 0;
+}
+
+const char *runtime_super_descriptor(Runtime *rt, const char *descriptor)
+{
+    if (rt == NULL || descriptor == NULL) {
+        return NULL;
+    }
+    return super_of(rt, descriptor);
+}
+
+int runtime_is_assignable(Runtime *rt, const char *object_desc, const char *target)
+{
+    const char *cursor;
+    int depth;
+
+    if (rt == NULL || object_desc == NULL || target == NULL) {
+        return 0;
+    }
+    if (strcmp(target, "Ljava/lang/Object;") == 0) {
+        return 1;
+    }
+    for (cursor = object_desc, depth = 0; cursor != NULL && depth < 32; depth++) {
+        if (strcmp(cursor, target) == 0) {
+            return 1;
+        }
+        cursor = super_of(rt, cursor);
+    }
+    return 0;
+}
+
+JavaObject *runtime_class_object(Runtime *rt, const char *descriptor)
+{
+    ArtClass *klass;
+    JavaObject *object;
+
+    if (rt == NULL || descriptor == NULL) {
+        return NULL;
+    }
+    klass = class_linker_ensure(rt->linker, descriptor);
+    if (klass == NULL) {
+        return NULL;
+    }
+    object = class_linker_class_object(klass);
+    if (object != NULL) {
+        return object;
+    }
+    object = java_object_new(rt, "Ljava/lang/Class;");
+    if (object == NULL) {
+        return NULL;
+    }
+    java_object_set_represented_class(object, klass);
+    class_linker_set_class_object(klass, object);
+    return object;
 }
 
 int runtime_initialize_class(Runtime *rt, const char *descriptor)
