@@ -330,6 +330,18 @@ static int descriptor_for_element(const char *element, char *out, size_t cap)
     return 0;
 }
 
+static int set_constraint(JavaObject *object, const char *name, uint32_t id)
+{
+    JValue link;
+
+    if (id == 0) {
+        return 0;
+    }
+    memset(&link, 0, sizeof(link));
+    link.i = (int32_t)id;
+    return java_object_set_field(object, name, link);
+}
+
 static int views_from_xml(Runtime *rt, const XmlView *node, JavaObject **out)
 {
     JavaObject *first = NULL;
@@ -353,6 +365,12 @@ static int views_from_xml(Runtime *rt, const XmlView *node, JavaObject **out)
             java_object_set_text(object, node->text);
             if (node->id != 0) {
                 java_object_set_id(object, node->id);
+            }
+            if (set_constraint(object, "constraintTop", node->constraint_top) != 0 ||
+                set_constraint(object, "constraintBottom", node->constraint_bottom) != 0 ||
+                set_constraint(object, "constraintLeft", node->constraint_left) != 0 ||
+                set_constraint(object, "constraintRight", node->constraint_right) != 0) {
+                return -1;
             }
             remember_view(object);
         } else {
@@ -399,7 +417,35 @@ static int views_from_xml(Runtime *rt, const XmlView *node, JavaObject **out)
     return 0;
 }
 
-static void show_java_views(void *parent, JavaObject *view)
+static int constraint_id(const JavaObject *object, const char *name, uint32_t *id)
+{
+    JValue link;
+
+    memset(&link, 0, sizeof(link));
+    if (java_object_get_field(object, name, &link) != 0 || link.i == 0) {
+        return -1;
+    }
+    *id = (uint32_t)link.i;
+    return 0;
+}
+
+static int centered_in_parent(const JavaObject *view, const JavaObject *parent)
+{
+    uint32_t top;
+    uint32_t bottom;
+    uint32_t left;
+    uint32_t right;
+
+    if (!java_object_check(parent) || constraint_id(view, "constraintTop", &top) != 0 ||
+        constraint_id(view, "constraintBottom", &bottom) != 0 ||
+        constraint_id(view, "constraintLeft", &left) != 0 ||
+        constraint_id(view, "constraintRight", &right) != 0) {
+        return 0;
+    }
+    return top == bottom && top == left && top == right && java_object_has_id(parent, top);
+}
+
+static void show_java_views(void *parent, JavaObject *view, JavaObject *container)
 {
     for (; java_object_check(view);) {
         const char *class_desc = java_object_class(view);
@@ -410,6 +456,8 @@ static void show_java_views(void *parent, JavaObject *view)
             void *widget;
             if (strcmp(class_desc, "Landroid/widget/Button;") == 0) {
                 widget = ui_content_button(parent, java_object_text(view), view);
+            } else if (centered_in_parent(view, container)) {
+                widget = ui_content_label_centered(parent, java_object_text(view));
             } else {
                 widget = ui_content_label(parent, java_object_text(view));
             }
@@ -424,7 +472,7 @@ static void show_java_views(void *parent, JavaObject *view)
             box = ui_content_box(parent, horizontal);
             memset(&link, 0, sizeof(link));
             if (java_object_get_field(view, "child", &link) == 0) {
-                show_java_views(box, link.l);
+                show_java_views(box, link.l, view);
             }
         }
         memset(&link, 0, sizeof(link));
@@ -612,7 +660,7 @@ static int native_set_content_view_object(Runtime *rt, const JValue *args, uint3
     if (screen == NULL) {
         return -1;
     }
-    show_java_views(screen, args[1].l);
+    show_java_views(screen, args[1].l, NULL);
     content_open = 1;
     fprintf(stderr, "setContentView %s widgets %d\n", java_object_class(args[1].l),
             content_view_count);

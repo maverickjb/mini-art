@@ -49,11 +49,31 @@ static int native_load_library(Runtime *rt, const JValue *args, uint32_t argc, J
     return 0;
 }
 
+static int native_string_from_jni(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    JavaObject *text;
+
+    (void)args;
+    (void)argc;
+    if (result == NULL) {
+        return -1;
+    }
+    text = native_new_string(rt, "Hello from JNI.");
+    if (text == NULL) {
+        return -1;
+    }
+    result->l = text;
+    fprintf(stderr, "HelloJni.stringFromJNI %s\n", java_object_text(text));
+    return 0;
+}
+
 int native_register_system(Runtime *rt)
 {
     static const struct NativeBinding rows[] = {
         {"Ljava/lang/System;", "currentTimeMillis", "()J", native_current_time_millis},
         {"Ljava/lang/System;", "loadLibrary", "(Ljava/lang/String;)V", native_load_library},
+        {"Lcom/example/hellojni/HelloJni;", "stringFromJNI", "()Ljava/lang/String;",
+         native_string_from_jni},
     };
 
     return native_bind(rt, rows, sizeof(rows) / sizeof(rows[0]));

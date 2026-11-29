@@ -438,6 +438,18 @@ int binary_xml_views(const uint8_t *xml, size_t size, XmlView **out)
 
                 if (strcmp(attr_name, "id") == 0 && value_type == 0x01) {
                     view->id = data;
+                } else if (value_type == 0x01 &&
+                           strcmp(attr_name, "layout_constraintTop_toTopOf") == 0) {
+                    view->constraint_top = data;
+                } else if (value_type == 0x01 &&
+                           strcmp(attr_name, "layout_constraintBottom_toBottomOf") == 0) {
+                    view->constraint_bottom = data;
+                } else if (value_type == 0x01 &&
+                           strcmp(attr_name, "layout_constraintLeft_toLeftOf") == 0) {
+                    view->constraint_left = data;
+                } else if (value_type == 0x01 &&
+                           strcmp(attr_name, "layout_constraintRight_toRightOf") == 0) {
+                    view->constraint_right = data;
                 } else if (strcmp(attr_name, "text") == 0 && value_type == 0x03) {
                     free(view->text);
                     view->text = strdup(pool_get(strings, string_count, data));

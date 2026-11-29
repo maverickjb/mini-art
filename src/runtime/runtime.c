@@ -474,6 +474,10 @@ int runtime_is_assignable(Runtime *rt, const char *object_desc, const char *targ
     if (strcmp(target, "Ljava/lang/Object;") == 0) {
         return 1;
     }
+    if (strcmp(target, "Ljava/lang/CharSequence;") == 0 &&
+        strcmp(object_desc, "Ljava/lang/String;") == 0) {
+        return 1;
+    }
     for (cursor = object_desc, depth = 0; cursor != NULL && depth < 32; depth++) {
         if (strcmp(cursor, target) == 0) {
             return 1;

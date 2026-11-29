@@ -24,6 +24,10 @@ struct XmlView {
     int kind;
     int horizontal;
     uint32_t id;
+    uint32_t constraint_top;
+    uint32_t constraint_bottom;
+    uint32_t constraint_left;
+    uint32_t constraint_right;
     char *name;
     char *text;
     XmlView *child;

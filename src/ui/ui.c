@@ -237,6 +237,24 @@ void *ui_content_label(void *parent, const char *text)
     return label;
 }
 
+void *ui_content_label_centered(void *parent, const char *text)
+{
+    lv_obj_t *label;
+    char shown[64];
+
+    if (parent == NULL) {
+        return NULL;
+    }
+    display_text(text, shown, sizeof shown);
+    lv_obj_set_layout(parent, LV_LAYOUT_NONE);
+    label = lv_label_create(parent);
+    lv_label_set_text(label, shown);
+    lv_obj_set_style_text_font(label, &lv_font_montserrat_28, 0);
+    lv_obj_set_style_text_color(label, lv_color_hex(0xffffff), 0);
+    lv_obj_align(label, LV_ALIGN_CENTER, 0, 0);
+    return label;
+}
+
 void *ui_content_button(void *parent, const char *text, void *user)
 {
     lv_obj_t *button;
