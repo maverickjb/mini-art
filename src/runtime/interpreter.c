@@ -258,7 +258,10 @@ enum {
     OP_REM_INT_LIT8 = 0xdc,
     OP_AND_INT_LIT8 = 0xdd,
     OP_OR_INT_LIT8 = 0xde,
-    OP_XOR_INT_LIT8 = 0xdf
+    OP_XOR_INT_LIT8 = 0xdf,
+    OP_SHL_INT_LIT8 = 0xe0,
+    OP_SHR_INT_LIT8 = 0xe1,
+    OP_USHR_INT_LIT8 = 0xe2
 };
 
 /* One interpreted call. result holds the latest invoke return until a
@@ -1947,6 +1950,41 @@ static int execute_int_lit8(InterpreterFrame *frame, uint16_t instruction)
     return set_int_register(frame, dest, value);
 }
 
+/* 22b. vAA = vBB <shift> CC. The shift count uses its low five bits. */
+static int execute_int_shift_lit8(InterpreterFrame *frame, uint16_t instruction, uint8_t opcode)
+{
+    uint16_t operands;
+    unsigned dest = instruction >> 8;
+    unsigned src;
+    int8_t shift;
+    int32_t value;
+    int32_t result;
+
+    if (fetch_u16(frame, &operands) != 0) {
+        return -1;
+    }
+    src = operands & 0xff;
+    if (dest >= frame->register_count || src >= frame->register_count) {
+        return -1;
+    }
+    shift = (int8_t)(operands >> 8);
+    value = frame->registers[src].i;
+    switch (opcode) {
+    case OP_SHL_INT_LIT8:
+        result = (int32_t)((uint32_t)value << (shift & 0x1f));
+        break;
+    case OP_SHR_INT_LIT8:
+        result = value >> (shift & 0x1f);
+        break;
+    case OP_USHR_INT_LIT8:
+        result = (int32_t)((uint32_t)value >> (shift & 0x1f));
+        break;
+    default:
+        return -1;
+    }
+    return set_int_register(frame, dest, result);
+}
+
 /* 12x. vA = vB.length. */
 static int execute_array_length(InterpreterFrame *frame, uint16_t instruction)
 {
@@ -2512,6 +2550,11 @@ static int execute_method(InterpreterFrame *frame)
         case OP_OR_INT_LIT8:
         case OP_XOR_INT_LIT8:
             failed = execute_int_lit8(frame, instruction) != 0;
+            break;
+        case OP_SHL_INT_LIT8:
+        case OP_SHR_INT_LIT8:
+        case OP_USHR_INT_LIT8:
+            failed = execute_int_shift_lit8(frame, instruction, opcode) != 0;
             break;
         default:
             fprintf(stderr, "unsupported opcode %#x\n", opcode);
