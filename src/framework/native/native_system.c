@@ -1,4 +1,5 @@
 #include "abi.h"
+#include "class_linker.h"
 #include "native_internal.h"
 
 #include <stdint.h>
@@ -45,10 +46,6 @@ struct JniPtr {
     JniSlot *functions;
 };
 
-struct JniClass {
-    char descriptor[256];
-};
-
 struct JniBinding {
     JniMethodFn fn;
     int returns_object;
@@ -59,27 +56,61 @@ static struct JniPtr env_object;
 static JniSlot vm_slots[8];
 static struct JniPtr vm_object;
 static Runtime *jni_runtime;
-static struct JniClass jni_class;
 static struct JniBinding jni_bindings[8];
 static int jni_binding_count;
 
-static void *jni_find_class(void *env, const char *name)
+static int jni_descriptor(const char *name, char *out, size_t cap)
 {
     size_t length;
+    const char *body;
 
-    (void)env;
     if (name == NULL || name[0] == '\0') {
-        return NULL;
+        return -1;
     }
     length = strlen(name);
-    if (length + 3 > sizeof(jni_class.descriptor)) {
+    if (name[0] == '[') {
+        body = name;
+        while (*body == '[') {
+            body++;
+        }
+        if (*body == '\0' || length + 1 > cap) {
+            return -1;
+        }
+        if (strchr("BCDFIJSZV", *body) != NULL) {
+            if (body[1] != '\0') {
+                return -1;
+            }
+        } else if (*body != 'L' || body[1] == ';' || body[strlen(body) - 1] != ';') {
+            return -1;
+        }
+        memcpy(out, name, length + 1);
+        return 0;
+    }
+    if (strchr(name, '.') != NULL || strchr(name, ';') != NULL || length + 3 > cap) {
+        return -1;
+    }
+    out[0] = 'L';
+    memcpy(out + 1, name, length);
+    out[length + 1] = ';';
+    out[length + 2] = '\0';
+    return 0;
+}
+
+static void *jni_find_class(void *env, const char *name)
+{
+    JavaObject *object;
+    char descriptor[256];
+
+    (void)env;
+    if (jni_runtime == NULL || jni_descriptor(name, descriptor, sizeof(descriptor)) != 0) {
         return NULL;
     }
-    jni_class.descriptor[0] = 'L';
-    memcpy(jni_class.descriptor + 1, name, length);
-    jni_class.descriptor[length + 1] = ';';
-    jni_class.descriptor[length + 2] = '\0';
-    return &jni_class;
+    object = runtime_class_object(jni_runtime, descriptor);
+    if (object == NULL) {
+        return NULL;
+    }
+    fprintf(stderr, "FindClass %s\n", descriptor);
+    return object;
 }
 
 static void *jni_new_string_utf(void *env, const char *text)
@@ -130,11 +161,14 @@ static int invoke_binding_3(Runtime *rt, const JValue *args, uint32_t argc, JVal
 static int jni_register_natives(void *env, void *clazz, const struct JniNativeMethod *methods, int count)
 {
     static ArtNativeFn slots[] = {invoke_binding_0, invoke_binding_1, invoke_binding_2, invoke_binding_3};
-    struct JniClass *klass = clazz;
+    JavaObject *class_object = clazz;
+    const char *descriptor;
     int i;
 
     (void)env;
-    if (methods == NULL || klass == NULL || klass->descriptor[0] != 'L' || jni_runtime == NULL) {
+    descriptor = class_linker_descriptor(java_object_represented_class(class_object));
+    if (methods == NULL || descriptor == NULL ||
+        (descriptor[0] != 'L' && descriptor[0] != '[') || jni_runtime == NULL) {
         return -1;
     }
     for (i = 0; i < count; i++) {
@@ -146,12 +180,11 @@ static int jni_register_natives(void *env, void *clazz, const struct JniNativeMe
         tail = strrchr(methods[i].signature, ')');
         memcpy(&jni_bindings[jni_binding_count].fn, &methods[i].fn, sizeof(jni_bindings[0].fn));
         jni_bindings[jni_binding_count].returns_object = tail != NULL && (tail[1] == 'L' || tail[1] == '[');
-        if (runtime_register_native(jni_runtime, klass->descriptor, methods[i].name, methods[i].signature,
+        if (runtime_register_native(jni_runtime, descriptor, methods[i].name, methods[i].signature,
                                     slots[jni_binding_count]) != 0) {
             return -1;
         }
-        fprintf(stderr, "RegisterNatives %s->%s%s\n", klass->descriptor, methods[i].name,
-                methods[i].signature);
+        fprintf(stderr, "RegisterNatives %s->%s%s\n", descriptor, methods[i].name, methods[i].signature);
         jni_binding_count++;
     }
     return JNI_OK;
