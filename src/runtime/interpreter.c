@@ -97,6 +97,7 @@ enum {
     OP_THROW = 0x27,
     OP_GOTO = 0x28,
     OP_GOTO_16 = 0x29,
+    OP_GOTO_32 = 0x2a,
     OP_CMPL_FLOAT = 0x2d,
     OP_CMPG_FLOAT = 0x2e,
     OP_CMPL_DOUBLE = 0x2f,
@@ -606,6 +607,42 @@ static int read_register(const InterpreterFrame *frame, unsigned reg, JValue *ou
 static void branch_to(InterpreterFrame *frame, uint32_t start, int32_t offset)
 {
     frame->pc = (uint32_t)((int32_t)start + offset);
+}
+
+static int execute_goto(InterpreterFrame *frame, uint16_t instruction, uint8_t opcode, uint32_t start)
+{
+    int32_t offset;
+
+    switch (opcode) {
+    case OP_GOTO:
+        offset = sign8(instruction >> 8);
+        break;
+    case OP_GOTO_16: {
+        uint16_t value;
+
+        if (fetch_u16(frame, &value) != 0) {
+            return -1;
+        }
+        offset = sign16(value);
+        break;
+    }
+    case OP_GOTO_32: {
+        uint16_t lo;
+        uint16_t hi;
+        uint32_t raw;
+
+        if (fetch_u16(frame, &lo) != 0 || fetch_u16(frame, &hi) != 0) {
+            return -1;
+        }
+        raw = (uint32_t)lo | ((uint32_t)hi << 16);
+        offset = (int32_t)raw;
+        break;
+    }
+    default:
+        return -1;
+    }
+    branch_to(frame, start, offset);
+    return 0;
 }
 
 enum {
@@ -2245,13 +2282,9 @@ static int execute_method(InterpreterFrame *frame)
             return -1;
         }
         case OP_GOTO:
-            branch_to(frame, start, sign8(instruction >> 8));
-            break;
         case OP_GOTO_16:
-            failed = fetch_u16(frame, &skipped) != 0;
-            if (!failed) {
-                branch_to(frame, start, sign16(skipped));
-            }
+        case OP_GOTO_32:
+            failed = execute_goto(frame, instruction, opcode, start) != 0;
             break;
         case OP_CMPL_FLOAT:
         case OP_CMPG_FLOAT:
