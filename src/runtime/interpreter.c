@@ -144,10 +144,19 @@ enum {
     OP_IPUT_CHAR = 0x5e,
     OP_IPUT_SHORT = 0x5f,
     OP_SGET = 0x60,
+    OP_SGET_WIDE = 0x61,
     OP_SGET_OBJECT = 0x62,
+    OP_SGET_BOOLEAN = 0x63,
+    OP_SGET_BYTE = 0x64,
+    OP_SGET_CHAR = 0x65,
+    OP_SGET_SHORT = 0x66,
     OP_SPUT = 0x67,
+    OP_SPUT_WIDE = 0x68,
     OP_SPUT_OBJECT = 0x69,
     OP_SPUT_BOOLEAN = 0x6a,
+    OP_SPUT_BYTE = 0x6b,
+    OP_SPUT_CHAR = 0x6c,
+    OP_SPUT_SHORT = 0x6d,
     OP_INVOKE_VIRTUAL = 0x6e,
     OP_INVOKE_SUPER = 0x6f,
     OP_INVOKE_DIRECT = 0x70,
@@ -318,62 +327,134 @@ static int execute_const_4(InterpreterFrame *frame, uint16_t instruction)
 
 static int read_register(const InterpreterFrame *frame, unsigned reg, JValue *out);
 
+typedef enum {
+    FIELD_VALUE_NORMAL,
+    FIELD_VALUE_WIDE,
+    FIELD_VALUE_OBJECT,
+    FIELD_VALUE_BOOLEAN,
+    FIELD_VALUE_BYTE,
+    FIELD_VALUE_CHAR,
+    FIELD_VALUE_SHORT
+} FieldValueKind;
+
+static FieldValueKind field_value_kind(uint8_t opcode);
+static int field_type_matches(FieldValueKind kind, const char *type);
+static void normalize_field_value(FieldValueKind kind, JValue *value);
+
 static int static_field_names(InterpreterFrame *frame, uint16_t field_idx, const char **class_desc,
-                             const char **name)
+                             const char **name, const char **type)
 {
     *class_desc = "?";
     *name = "?";
-    return dex_file_field_at(art_method_dex(frame->method), field_idx, class_desc, name, NULL);
+    *type = "?";
+    return dex_file_field_at(art_method_dex(frame->method), field_idx, class_desc, name, type);
+}
+
+static int static_storage_kind(uint8_t opcode)
+{
+    switch (opcode) {
+    case OP_SGET_WIDE:
+    case OP_SPUT_WIDE:
+        return ART_FIELD_WIDE;
+    case OP_SGET_OBJECT:
+    case OP_SPUT_OBJECT:
+        return ART_FIELD_OBJECT;
+    default:
+        return ART_FIELD_INT;
+    }
+}
+
+static const char *static_op_name(uint8_t opcode)
+{
+    switch (opcode) {
+    case OP_SGET_WIDE:
+        return "sget-wide";
+    case OP_SGET_OBJECT:
+        return "sget-object";
+    case OP_SGET_BOOLEAN:
+        return "sget-boolean";
+    case OP_SGET_BYTE:
+        return "sget-byte";
+    case OP_SGET_CHAR:
+        return "sget-char";
+    case OP_SGET_SHORT:
+        return "sget-short";
+    case OP_SPUT_WIDE:
+        return "sput-wide";
+    case OP_SPUT_OBJECT:
+        return "sput-object";
+    case OP_SPUT_BOOLEAN:
+        return "sput-boolean";
+    case OP_SPUT_BYTE:
+        return "sput-byte";
+    case OP_SPUT_CHAR:
+        return "sput-char";
+    case OP_SPUT_SHORT:
+        return "sput-short";
+    case OP_SPUT:
+        return "sput";
+    default:
+        return "sget";
+    }
 }
 
 /* 21c. Reads the current value from the declaring class's static storage. */
-static int execute_sget(InterpreterFrame *frame, uint16_t instruction, int kind)
+static int execute_sget(InterpreterFrame *frame, uint16_t instruction, uint8_t opcode)
 {
     uint16_t field_idx;
     unsigned dest = instruction >> 8;
     JValue value;
     const char *class_desc;
     const char *name;
-    const char *op = kind == ART_FIELD_OBJECT ? "sget-object" : "sget";
+    const char *type;
+    FieldValueKind value_kind = field_value_kind(opcode);
+    int storage = static_storage_kind(opcode);
 
     if (fetch_u16(frame, &field_idx) != 0 ||
-        static_field_names(frame, field_idx, &class_desc, &name) != 0) {
+        static_field_names(frame, field_idx, &class_desc, &name, &type) != 0 ||
+        !field_type_matches(value_kind, type)) {
         return -1;
     }
     memset(&value, 0, sizeof(value));
-    if (runtime_get_static(frame->runtime, art_method_dex(frame->method), field_idx, kind,
+    if (runtime_get_static(frame->runtime, art_method_dex(frame->method), field_idx, storage,
                            &value) != 0) {
-        fprintf(stderr, "unresolved static field %s %s->%s\n", op, class_desc, name);
+        fprintf(stderr, "unresolved static field %s %s->%s\n", static_op_name(opcode), class_desc,
+                name);
         return -1;
     }
-    if (kind == ART_FIELD_OBJECT) {
-        fprintf(stderr, "sget-object v%u %s->%s = %p\n", dest, class_desc, name, value.l);
+    normalize_field_value(value_kind, &value);
+    if (storage == ART_FIELD_OBJECT) {
+        fprintf(stderr, "%s v%u %s->%s = %p\n", static_op_name(opcode), dest, class_desc, name,
+                value.l);
+    } else if (storage == ART_FIELD_WIDE) {
+        fprintf(stderr, "%s v%u %s->%s = %lld\n", static_op_name(opcode), dest, class_desc, name,
+                (long long)value.j);
     } else {
-        fprintf(stderr, "sget v%u %s->%s = %#x\n", dest, class_desc, name, (unsigned)value.i);
+        fprintf(stderr, "%s v%u %s->%s = %#x\n", static_op_name(opcode), dest, class_desc, name,
+                (unsigned)value.i);
     }
     return set_register(frame, dest, value);
 }
 
-static int execute_sput(InterpreterFrame *frame, uint16_t instruction, int kind)
+static int execute_sput(InterpreterFrame *frame, uint16_t instruction, uint8_t opcode)
 {
     uint16_t field_idx;
     unsigned src = instruction >> 8;
     JValue value;
     const char *class_desc;
     const char *name;
+    const char *type;
+    FieldValueKind value_kind = field_value_kind(opcode);
 
     if (fetch_u16(frame, &field_idx) != 0 ||
-        static_field_names(frame, field_idx, &class_desc, &name) != 0 ||
-        read_register(frame, src, &value) != 0) {
+        static_field_names(frame, field_idx, &class_desc, &name, &type) != 0 ||
+        !field_type_matches(value_kind, type) || read_register(frame, src, &value) != 0) {
         return -1;
     }
-    if (kind == ART_FIELD_OBJECT) {
-        fprintf(stderr, "sput-object v%u %s->%s\n", src, class_desc, name);
-    } else {
-        fprintf(stderr, "sput v%u %s->%s\n", src, class_desc, name);
-    }
-    if (runtime_set_static(frame->runtime, art_method_dex(frame->method), field_idx, kind,
-                           value) != 0) {
+    normalize_field_value(value_kind, &value);
+    fprintf(stderr, "%s v%u %s->%s\n", static_op_name(opcode), src, class_desc, name);
+    if (runtime_set_static(frame->runtime, art_method_dex(frame->method), field_idx,
+                           static_storage_kind(opcode), value) != 0) {
         fprintf(stderr, "unresolved static field %s->%s\n", class_desc, name);
         return -1;
     }
@@ -1106,36 +1187,38 @@ static int execute_instance_of(InterpreterFrame *frame, uint16_t instruction)
     return set_int_register(frame, dest, matches);
 }
 
-typedef enum {
-    FIELD_VALUE_NORMAL,
-    FIELD_VALUE_WIDE,
-    FIELD_VALUE_OBJECT,
-    FIELD_VALUE_BOOLEAN,
-    FIELD_VALUE_BYTE,
-    FIELD_VALUE_CHAR,
-    FIELD_VALUE_SHORT
-} FieldValueKind;
-
 static FieldValueKind field_value_kind(uint8_t opcode)
 {
     switch (opcode) {
     case OP_IGET_WIDE:
     case OP_IPUT_WIDE:
+    case OP_SGET_WIDE:
+    case OP_SPUT_WIDE:
         return FIELD_VALUE_WIDE;
     case OP_IGET_OBJECT:
     case OP_IPUT_OBJECT:
+    case OP_SGET_OBJECT:
+    case OP_SPUT_OBJECT:
         return FIELD_VALUE_OBJECT;
     case OP_IGET_BOOLEAN:
     case OP_IPUT_BOOLEAN:
+    case OP_SGET_BOOLEAN:
+    case OP_SPUT_BOOLEAN:
         return FIELD_VALUE_BOOLEAN;
     case OP_IGET_BYTE:
     case OP_IPUT_BYTE:
+    case OP_SGET_BYTE:
+    case OP_SPUT_BYTE:
         return FIELD_VALUE_BYTE;
     case OP_IGET_CHAR:
     case OP_IPUT_CHAR:
+    case OP_SGET_CHAR:
+    case OP_SPUT_CHAR:
         return FIELD_VALUE_CHAR;
     case OP_IGET_SHORT:
     case OP_IPUT_SHORT:
+    case OP_SGET_SHORT:
+    case OP_SPUT_SHORT:
         return FIELD_VALUE_SHORT;
     default:
         return FIELD_VALUE_NORMAL;
@@ -2184,7 +2267,6 @@ static int execute_method(InterpreterFrame *frame)
         uint16_t instruction;
         uint8_t opcode;
         uint32_t start = frame->pc;
-        uint16_t skipped;
         int failed = 0;
 
         if (fetch_u16(frame, &instruction) != 0) {
@@ -2362,19 +2444,22 @@ static int execute_method(InterpreterFrame *frame)
             failed = execute_field(frame, instruction, opcode) != 0;
             break;
         case OP_SGET:
-            failed = execute_sget(frame, instruction, ART_FIELD_INT) != 0;
-            break;
+        case OP_SGET_WIDE:
         case OP_SGET_OBJECT:
-            failed = execute_sget(frame, instruction, ART_FIELD_OBJECT) != 0;
+        case OP_SGET_BOOLEAN:
+        case OP_SGET_BYTE:
+        case OP_SGET_CHAR:
+        case OP_SGET_SHORT:
+            failed = execute_sget(frame, instruction, opcode) != 0;
             break;
         case OP_SPUT:
-            failed = execute_sput(frame, instruction, ART_FIELD_INT) != 0;
-            break;
+        case OP_SPUT_WIDE:
         case OP_SPUT_OBJECT:
-            failed = execute_sput(frame, instruction, ART_FIELD_OBJECT) != 0;
-            break;
         case OP_SPUT_BOOLEAN:
-            failed = fetch_u16(frame, &skipped) != 0;
+        case OP_SPUT_BYTE:
+        case OP_SPUT_CHAR:
+        case OP_SPUT_SHORT:
+            failed = execute_sput(frame, instruction, opcode) != 0;
             break;
         case OP_INVOKE_VIRTUAL:
         case OP_INVOKE_SUPER:
