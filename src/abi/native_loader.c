@@ -2,12 +2,20 @@
 
 #include <dlfcn.h>
 #include <elf.h>
+#include <errno.h>
+#include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
 #include <unistd.h>
+
+/* Bionic's __sF is stdin, stdout, stderr. Each FILE is 152 bytes, so this library
+ * addresses stderr at __sF + 304 and passes that pointer to the stdio calls. */
+enum { BIONIC_FILE_SIZE = 152, BIONIC_STDIO_COUNT = 3 };
+
+static unsigned char bionic_sF[BIONIC_STDIO_COUNT][BIONIC_FILE_SIZE];
 
 struct NativeLib {
     void *handle;
@@ -97,6 +105,113 @@ static void missing_symbol(void)
     abort();
 }
 
+static int *bionic_errno(void)
+{
+    return &errno;
+}
+
+static void bionic_set_abort_message(const char *message)
+{
+    fprintf(stderr, "android_set_abort_message %s\n", message != NULL ? message : "");
+}
+
+static FILE *host_file(void *stream)
+{
+    uintptr_t value = (uintptr_t)stream;
+    uintptr_t base = (uintptr_t)bionic_sF;
+    uintptr_t offset;
+
+    if (stream == NULL || value < base || value >= base + sizeof(bionic_sF)) {
+        return stream;
+    }
+    offset = value - base;
+    if (offset % BIONIC_FILE_SIZE != 0) {
+        return stream;
+    }
+    if (offset == 0) {
+        return stdin;
+    }
+    if (offset == BIONIC_FILE_SIZE) {
+        return stdout;
+    }
+    return stderr;
+}
+
+static int bionic_fprintf(void *stream, const char *format, ...)
+{
+    va_list ap;
+    int count;
+
+    va_start(ap, format);
+    count = vfprintf(host_file(stream), format, ap);
+    va_end(ap);
+    return count;
+}
+
+static int bionic_vfprintf(void *stream, const char *format, va_list ap)
+{
+    return vfprintf(host_file(stream), format, ap);
+}
+
+static size_t bionic_fwrite(const void *ptr, size_t size, size_t count, void *stream)
+{
+    return fwrite(ptr, size, count, host_file(stream));
+}
+
+static int bionic_fputc(int ch, void *stream)
+{
+    return fputc(ch, host_file(stream));
+}
+
+static int bionic_fflush(void *stream)
+{
+    return fflush(host_file(stream));
+}
+
+static void *copy_ptr(const void *src)
+{
+    void *out = NULL;
+
+    memcpy(&out, src, sizeof(out));
+    return out;
+}
+
+static void *resolve_symbol(const char *name)
+{
+    if (strcmp(name, "__errno") == 0) {
+        int *(*fn)(void) = bionic_errno;
+        return copy_ptr(&fn);
+    }
+    if (strcmp(name, "android_set_abort_message") == 0) {
+        void (*fn)(const char *) = bionic_set_abort_message;
+        return copy_ptr(&fn);
+    }
+    if (strcmp(name, "__sF") == 0) {
+        return bionic_sF;
+    }
+    if (strcmp(name, "fprintf") == 0) {
+        int (*fn)(void *, const char *, ...) = bionic_fprintf;
+        return copy_ptr(&fn);
+    }
+    if (strcmp(name, "vfprintf") == 0) {
+        int (*fn)(void *, const char *, va_list) = bionic_vfprintf;
+        return copy_ptr(&fn);
+    }
+    if (strcmp(name, "fwrite") == 0) {
+        size_t (*fn)(const void *, size_t, size_t, void *) = bionic_fwrite;
+        return copy_ptr(&fn);
+    }
+    if (strcmp(name, "fputc") == 0) {
+        int (*fn)(int, void *) = bionic_fputc;
+        return copy_ptr(&fn);
+    }
+    if (strcmp(name, "fflush") == 0) {
+        int (*fn)(void *) = bionic_fflush;
+        return copy_ptr(&fn);
+    }
+    return dlsym(RTLD_DEFAULT, name);
+}
+
 static int bind_jump_slots(NativeLib *lib, const uint8_t *dyn_base, uint64_t jmprel, uint64_t pltrelsz)
 {
     const Elf64_Rela *rela;
@@ -112,7 +227,7 @@ static int bind_jump_slots(NativeLib *lib, const uint8_t *dyn_base, uint64_t jmp
         const Elf64_Sym *sym = &lib->syms[ELF64_R_SYM(rela[i].r_info)];
         const char *name = lib->strtab + sym->st_name;
         void (*fallback)(void) = missing_symbol;
-        void *fn = dlsym(RTLD_DEFAULT, name);
+        void *fn = resolve_symbol(name);
         void **slot = (void **)(lib->base + rela[i].r_offset);
 
         if (fn == NULL) {
@@ -214,12 +329,23 @@ NativeLib *native_loader_map(const void *bytes, size_t size)
     }
     {
         const Elf64_Rela *entries = (const Elf64_Rela *)(base + rela);
+        const Elf64_Sym *dynsyms = (const Elf64_Sym *)(base + symtab);
+        const char *strings = (const char *)(base + strtab);
         uint64_t count = relasz / sizeof(*entries);
         uint64_t n;
         for (n = 0; n < count; n++) {
-            if (ELF64_R_TYPE(entries[n].r_info) == R_X86_64_RELATIVE) {
-                uint64_t *slot = (uint64_t *)(base + entries[n].r_offset);
+            uint32_t type = ELF64_R_TYPE(entries[n].r_info);
+            uint64_t *slot = (uint64_t *)(base + entries[n].r_offset);
+            if (type == R_X86_64_RELATIVE) {
                 *slot = (uint64_t)base + (uint64_t)entries[n].r_addend;
+            } else if (type == R_X86_64_GLOB_DAT) {
+                const char *name = strings + dynsyms[ELF64_R_SYM(entries[n].r_info)].st_name;
+                void *value = resolve_symbol(name);
+                if (value == NULL) {
+                    munmap(base, span_end);
+                    return NULL;
+                }
+                *slot = (uint64_t)value + (uint64_t)entries[n].r_addend;
             }
         }
     }
