@@ -85,6 +85,7 @@ enum {
     OP_CONST_WIDE = 0x18,
     OP_CONST_WIDE_HIGH16 = 0x19,
     OP_CONST_STRING = 0x1a,
+    OP_CONST_STRING_JUMBO = 0x1b,
     OP_CONST_CLASS = 0x1c,
     OP_CHECK_CAST = 0x1f,
     OP_INSTANCE_OF = 0x20,
@@ -768,17 +769,12 @@ static int execute_const(InterpreterFrame *frame, uint16_t instruction)
     return set_int_register(frame, dest, value);
 }
 
-static int execute_const_string(InterpreterFrame *frame, uint16_t instruction)
+static int load_string(InterpreterFrame *frame, unsigned dest, uint32_t string_idx)
 {
-    uint16_t string_idx;
-    unsigned dest = instruction >> 8;
     const char *text;
     JavaObject *object;
     JValue value;
 
-    if (fetch_u16(frame, &string_idx) != 0) {
-        return -1;
-    }
     text = dex_file_string(art_method_dex(frame->method), string_idx);
     if (text == NULL) {
         return -1;
@@ -791,6 +787,28 @@ static int execute_const_string(InterpreterFrame *frame, uint16_t instruction)
     memset(&value, 0, sizeof(value));
     value.l = object;
     return set_register(frame, dest, value);
+}
+
+static int execute_const_string(InterpreterFrame *frame, uint16_t instruction)
+{
+    uint16_t string_idx;
+
+    if (fetch_u16(frame, &string_idx) != 0) {
+        return -1;
+    }
+    return load_string(frame, instruction >> 8, string_idx);
+}
+
+/* 31c. The string index is 32 bits, so it can name a string past 65535. */
+static int execute_const_string_jumbo(InterpreterFrame *frame, uint16_t instruction)
+{
+    uint16_t lo;
+    uint16_t hi;
+
+    if (fetch_u16(frame, &lo) != 0 || fetch_u16(frame, &hi) != 0) {
+        return -1;
+    }
+    return load_string(frame, instruction >> 8, (uint32_t)lo | ((uint32_t)hi << 16));
 }
 
 static int execute_new_instance(InterpreterFrame *frame, uint16_t instruction)
@@ -2164,6 +2182,9 @@ static int execute_method(InterpreterFrame *frame)
             break;
         case OP_CONST_STRING:
             failed = execute_const_string(frame, instruction) != 0;
+            break;
+        case OP_CONST_STRING_JUMBO:
+            failed = execute_const_string_jumbo(frame, instruction) != 0;
             break;
         case OP_CONST_CLASS:
             failed = execute_const_class(frame, instruction) != 0;
