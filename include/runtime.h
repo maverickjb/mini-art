@@ -71,6 +71,13 @@ void *heap_alloc(Heap *heap, size_t size);
 
 ArtThread *thread_attach(void);
 void thread_detach(ArtThread *thread);
+void thread_set_exception(ArtThread *thread, JavaObject *exception);
+JavaObject *thread_exception(const ArtThread *thread);
+
+/* The exception stays pending across caller frames until move-exception takes it
+ * or it leaves runtime_invoke. */
+void runtime_set_pending_exception(Runtime *rt, JavaObject *exception);
+JavaObject *runtime_pending_exception(const Runtime *rt);
 
 ClassLinker *class_linker_create(Runtime *rt);
 void class_linker_destroy(ClassLinker *linker);

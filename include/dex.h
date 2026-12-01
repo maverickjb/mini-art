@@ -19,6 +19,11 @@ size_t dex_file_class_count(const DexFile *dex);
 const char *dex_file_class_descriptor(const DexFile *dex, uint32_t class_idx);
 
 const CodeItem *dex_file_code_item(const DexFile *dex, uint32_t method_idx);
+/* Visits the catch handlers whose try covers pc. type_desc is NULL for a catch-all.
+ * visit returns non-zero to stop. Returns 0 when a try was visited, 1 when none covers pc. */
+int dex_file_visit_handlers(const DexFile *dex, uint32_t method_idx, uint32_t pc,
+                            int (*visit)(void *user, const char *type_desc, uint32_t address),
+                            void *user);
 const uint16_t *code_item_insns(const CodeItem *code, uint32_t *out_count);
 uint16_t code_item_registers(const CodeItem *code);
 uint16_t code_item_ins(const CodeItem *code);

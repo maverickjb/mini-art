@@ -3,7 +3,7 @@
 #include <stdlib.h>
 
 struct ArtThread {
-    int exception_pending;
+    JavaObject *exception;
 };
 
 ArtThread *thread_attach(void)
@@ -14,4 +14,19 @@ ArtThread *thread_attach(void)
 void thread_detach(ArtThread *thread)
 {
     free(thread);
+}
+
+void thread_set_exception(ArtThread *thread, JavaObject *exception)
+{
+    if (thread != NULL) {
+        thread->exception = exception;
+    }
+}
+
+JavaObject *thread_exception(const ArtThread *thread)
+{
+    if (thread == NULL) {
+        return NULL;
+    }
+    return thread->exception;
 }

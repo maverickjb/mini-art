@@ -570,12 +570,37 @@ int runtime_set_static(Runtime *rt, DexFile *dex, uint32_t field_idx, int kind, 
     return static_access(rt, dex, field_idx, kind, &value, 1);
 }
 
+void runtime_set_pending_exception(Runtime *rt, JavaObject *exception)
+{
+    if (rt == NULL) {
+        return;
+    }
+    thread_set_exception(rt->thread, exception);
+}
+
+JavaObject *runtime_pending_exception(const Runtime *rt)
+{
+    if (rt == NULL) {
+        return NULL;
+    }
+    return thread_exception(rt->thread);
+}
+
 int runtime_invoke(Runtime *rt, ArtMethod *method, JValue *args, JValue *result)
 {
+    int rc;
+    JavaObject *exception;
+
     if (rt == NULL || method == NULL) {
         return -1;
     }
-    return interpreter_invoke(rt, method, args, result);
+    rc = interpreter_invoke(rt, method, args, result);
+    exception = runtime_pending_exception(rt);
+    if (rc != 0 && exception != NULL) {
+        fprintf(stderr, "uncaught %s\n", java_object_class(exception));
+        runtime_set_pending_exception(rt, NULL);
+    }
+    return rc;
 }
 
 int art_method_is_native(const ArtMethod *method)

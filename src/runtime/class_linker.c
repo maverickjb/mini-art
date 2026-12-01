@@ -394,6 +394,19 @@ const char *class_linker_framework_superclass(const char *descriptor)
     if (strcmp(descriptor, "Ljava/lang/Object;") == 0) {
         return NULL;
     }
+    if (strcmp(descriptor, "Ljava/lang/Throwable;") == 0) {
+        return "Ljava/lang/Object;";
+    }
+    if (strcmp(descriptor, "Ljava/lang/Exception;") == 0 ||
+        strcmp(descriptor, "Ljava/lang/Error;") == 0) {
+        return "Ljava/lang/Throwable;";
+    }
+    if (strcmp(descriptor, "Ljava/lang/RuntimeException;") == 0) {
+        return "Ljava/lang/Exception;";
+    }
+    if (strcmp(descriptor, "Ljava/lang/NullPointerException;") == 0) {
+        return "Ljava/lang/RuntimeException;";
+    }
     if (strcmp(descriptor, "Landroid/app/Activity;") == 0) {
         return "Landroid/content/Context;";
     }

@@ -85,6 +85,30 @@ static int read_uleb(const DexFile *dex, size_t *off, uint32_t *out)
     }
 }
 
+static int read_sleb(const DexFile *dex, size_t *off, int32_t *out)
+{
+    uint32_t result = 0;
+    int shift = 0;
+    uint8_t byte = 0;
+
+    for (;;) {
+        if (*off >= dex->size || shift > 28) {
+            return -1;
+        }
+        byte = dex->bytes[(*off)++];
+        result |= (uint32_t)(byte & 0x7f) << shift;
+        shift += 7;
+        if ((byte & 0x80) == 0) {
+            break;
+        }
+    }
+    if (shift < 32 && (byte & 0x40) != 0) {
+        result |= ~0u << shift;
+    }
+    *out = (int32_t)result;
+    return 0;
+}
+
 static const char *dex_string(const DexFile *dex, uint32_t index)
 {
     uint32_t off;
@@ -549,6 +573,99 @@ const CodeItem *dex_file_code_item(const DexFile *dex, uint32_t method_idx)
         return NULL;
     }
     return &dex->code[method_idx];
+}
+
+int dex_file_visit_handlers(const DexFile *dex, uint32_t method_idx, uint32_t pc,
+                            int (*visit)(void *user, const char *type_desc, uint32_t address),
+                            void *user)
+{
+    uint32_t code_off;
+    uint32_t insns_size;
+    uint16_t tries_size;
+    size_t tries_off;
+    size_t handlers_off;
+    uint32_t i;
+
+    if (dex == NULL || visit == NULL || method_idx >= dex->method_ids_size || dex->code_off == NULL ||
+        dex->code_off[method_idx] == 0) {
+        return -1;
+    }
+    code_off = dex->code_off[method_idx];
+    if ((size_t)code_off + 16 > dex->size || read_u16(dex, code_off + 6, &tries_size) != 0 ||
+        read_u32(dex, code_off + 12, &insns_size) != 0) {
+        return -1;
+    }
+    if (tries_size == 0) {
+        return 1;
+    }
+    tries_off = (size_t)code_off + 16 + (size_t)insns_size * 2;
+    if ((insns_size & 1u) != 0) {
+        tries_off += 2;
+    }
+    if (tries_off > dex->size || (size_t)tries_size * 8 > dex->size - tries_off) {
+        return -1;
+    }
+    handlers_off = tries_off + (size_t)tries_size * 8;
+    for (i = 0; i < tries_size; i++) {
+        size_t item = tries_off + (size_t)i * 8;
+        uint32_t start_addr = ru32(dex->bytes + item);
+        uint16_t insn_count = ru16(dex->bytes + item + 4);
+
+        if (start_addr > insns_size || insn_count > insns_size - start_addr) {
+            return -1;
+        }
+    }
+    for (i = 0; i < tries_size; i++) {
+        size_t item = tries_off + (size_t)i * 8;
+        uint32_t start_addr;
+        uint16_t insn_count;
+        uint16_t handler_off;
+        size_t cursor;
+        int32_t count;
+        int catch_all;
+        int typed;
+
+        if (item + 8 > dex->size) {
+            return -1;
+        }
+        start_addr = ru32(dex->bytes + item);
+        insn_count = ru16(dex->bytes + item + 4);
+        handler_off = ru16(dex->bytes + item + 6);
+        if (pc < start_addr || pc >= start_addr + insn_count) {
+            continue;
+        }
+        cursor = handlers_off + handler_off;
+        if (read_sleb(dex, &cursor, &count) != 0) {
+            return -1;
+        }
+        catch_all = count <= 0;
+        typed = catch_all ? -count : count;
+        for (; typed > 0; typed--) {
+            uint32_t type_idx;
+            uint32_t address;
+            const char *type_desc;
+
+            if (read_uleb(dex, &cursor, &type_idx) != 0 || read_uleb(dex, &cursor, &address) != 0) {
+                return -1;
+            }
+            type_desc = dex_file_type(dex, type_idx);
+            if (type_desc == NULL || visit(user, type_desc, address) != 0) {
+                return type_desc == NULL ? -1 : 0;
+            }
+        }
+        if (catch_all) {
+            uint32_t address;
+
+            if (read_uleb(dex, &cursor, &address) != 0) {
+                return -1;
+            }
+            if (visit(user, NULL, address) != 0) {
+                return 0;
+            }
+        }
+        return 0;
+    }
+    return 1;
 }
 
 int dex_file_method_at(const DexFile *dex, uint32_t method_idx,

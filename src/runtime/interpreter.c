@@ -63,6 +63,7 @@ enum {
     OP_MOVE_RESULT = 0x0a,
     OP_MOVE_RESULT_WIDE = 0x0b,
     OP_MOVE_RESULT_OBJECT = 0x0c,
+    OP_MOVE_EXCEPTION = 0x0d,
     OP_RETURN_VOID = 0x0e,
     OP_RETURN = 0x0f,
     OP_RETURN_WIDE = 0x10,
@@ -274,8 +275,10 @@ enum {
 };
 
 /* One interpreted call. result holds the latest invoke return until a
- * return instruction replaces it with this method's own result. */
-typedef struct {
+ * return instruction replaces it with this method's own result.
+ * caller is the frame that invoked this one. insn_pc is the address of the
+ * instruction now running, which is where a callee's exception is rethrown. */
+typedef struct InterpreterFrame {
     Runtime *runtime;
     ArtMethod *method;
     const uint16_t *insns;
@@ -284,7 +287,15 @@ typedef struct {
     uint16_t register_count;
     uint32_t pc;
     JValue result;
+    struct InterpreterFrame *caller;
+    uint32_t insn_pc;
 } InterpreterFrame;
+
+static _Thread_local InterpreterFrame *top_frame;
+/* Set to the caller whose handler matched, while the frames below it return. */
+static _Thread_local InterpreterFrame *unwind_target;
+/* Set once a throw has been searched through every live frame. */
+static _Thread_local int unwind_done;
 
 static int fetch_u16(InterpreterFrame *frame, uint16_t *value)
 {
@@ -480,6 +491,64 @@ static int execute_move_result(InterpreterFrame *frame, uint16_t instruction, ui
     }
     fprintf(stderr, "%s v%u\n", kind, dest);
     return set_register(frame, dest, value);
+}
+
+/* 11x. The destination receives the exception that transferred control here. */
+static int execute_move_exception(InterpreterFrame *frame, uint16_t instruction)
+{
+    unsigned dest = instruction >> 8;
+    JavaObject *exception = runtime_pending_exception(frame->runtime);
+    JValue value;
+
+    if (exception == NULL) {
+        return -1;
+    }
+    memset(&value, 0, sizeof(value));
+    value.l = exception;
+    if (set_register(frame, dest, value) != 0) {
+        return -1;
+    }
+    runtime_set_pending_exception(frame->runtime, NULL);
+    fprintf(stderr, "move-exception v%u %s\n", dest, java_object_class(exception));
+    return 0;
+}
+
+/* 11x. null becomes NullPointerException. Any other value must be a Throwable. */
+static int execute_throw(InterpreterFrame *frame, uint16_t instruction)
+{
+    JValue thrown;
+    JavaObject *exception;
+    const char *type;
+    const char *msg;
+
+    if (read_register(frame, instruction >> 8, &thrown) != 0) {
+        return -1;
+    }
+    if (thrown.l == NULL) {
+        if (runtime_initialize_class(frame->runtime, "Ljava/lang/NullPointerException;") != 0) {
+            return -1;
+        }
+        exception = java_object_new(frame->runtime, "Ljava/lang/NullPointerException;");
+        if (exception == NULL) {
+            return -1;
+        }
+    } else if (!java_object_check(thrown.l)) {
+        return -1;
+    } else {
+        type = java_object_class(thrown.l);
+        if (!runtime_is_assignable(frame->runtime, type, "Ljava/lang/Throwable;")) {
+            fprintf(stderr, "throw %s is not a Throwable\n", type != NULL ? type : "?");
+            return -1;
+        }
+        exception = thrown.l;
+    }
+    runtime_set_pending_exception(frame->runtime, exception);
+    msg = java_object_text(exception);
+    if (msg[0] == '\0') {
+        msg = java_object_class(exception);
+    }
+    fprintf(stderr, "throw %s\n", msg);
+    return -1;
 }
 
 static const char *invoke_kind(uint8_t opcode)
@@ -2261,6 +2330,101 @@ static int execute_aget(InterpreterFrame *frame, uint16_t instruction)
     return set_register(frame, dest, value);
 }
 
+struct CatchMatch {
+    Runtime *runtime;
+    const char *exception_type;
+    uint32_t address;
+    int found;
+};
+
+static int match_handler(void *user, const char *type_desc, uint32_t address)
+{
+    struct CatchMatch *match = user;
+
+    if (type_desc != NULL &&
+        !runtime_is_assignable(match->runtime, match->exception_type, type_desc)) {
+        return 0;
+    }
+    match->address = address;
+    match->found = 1;
+    return 1;
+}
+
+enum {
+    DISPATCH_ERROR = -1,
+    DISPATCH_UNHANDLED = 0,
+    DISPATCH_HANDLED = 1
+};
+
+/* A pending exception is caught here when this address is inside a matching try.
+ * The exception stays pending for move-exception. A malformed handler is not an uncaught exception. */
+static int dispatch_exception(InterpreterFrame *frame, uint32_t pc)
+{
+    JavaObject *exception = runtime_pending_exception(frame->runtime);
+    struct CatchMatch match;
+    int visit;
+
+    if (exception == NULL) {
+        return DISPATCH_UNHANDLED;
+    }
+    match.runtime = frame->runtime;
+    match.exception_type = java_object_class(exception);
+    match.address = 0;
+    match.found = 0;
+    visit = dex_file_visit_handlers(art_method_dex(frame->method), art_method_id(frame->method), pc,
+                                    match_handler, &match);
+    if (visit < 0 || match.address >= frame->insn_count) {
+        return DISPATCH_ERROR;
+    }
+    if (!match.found) {
+        return DISPATCH_UNHANDLED;
+    }
+    frame->pc = match.address;
+    fprintf(stderr, "catch %s\n", match.exception_type != NULL ? match.exception_type : "exception");
+    return DISPATCH_HANDLED;
+}
+
+static void log_frame(const char *verb, const InterpreterFrame *frame)
+{
+    const char *class_desc = "?";
+    const char *name = "?";
+    const char *proto = "";
+
+    if (frame != NULL && frame->method != NULL) {
+        dex_file_method_at(art_method_dex(frame->method), art_method_id(frame->method),
+                           &class_desc, &name, &proto);
+    }
+    fprintf(stderr, "%s %s->%s%s\n", verb, class_desc, name, proto);
+}
+
+/* Search this frame, then each caller. A handler in this frame continues here.
+ * A handler in a caller sets that frame's pc and leaves the exception pending
+ * while the frames in between return. A frame with no handler does not clear it. */
+static int unwind_exception(InterpreterFrame *frame)
+{
+    InterpreterFrame *cursor;
+
+    for (cursor = frame; cursor != NULL; cursor = cursor->caller) {
+        int dispatched = dispatch_exception(cursor, cursor->insn_pc);
+
+        if (dispatched == DISPATCH_HANDLED) {
+            if (cursor != frame) {
+                unwind_target = cursor;
+            }
+            return cursor == frame ? DISPATCH_HANDLED : DISPATCH_UNHANDLED;
+        }
+        if (dispatched == DISPATCH_ERROR) {
+            fprintf(stderr, "bad catch handler\n");
+            runtime_set_pending_exception(frame->runtime, NULL);
+            unwind_target = NULL;
+            return DISPATCH_ERROR;
+        }
+        log_frame("unwind", cursor);
+    }
+    unwind_done = 1;
+    return DISPATCH_UNHANDLED;
+}
+
 static int execute_method(InterpreterFrame *frame)
 {
     for (;;) {
@@ -2269,6 +2433,7 @@ static int execute_method(InterpreterFrame *frame)
         uint32_t start = frame->pc;
         int failed = 0;
 
+        frame->insn_pc = start;
         if (fetch_u16(frame, &instruction) != 0) {
             return -1;
         }
@@ -2387,20 +2552,12 @@ static int execute_method(InterpreterFrame *frame)
             break;
         case OP_NOP:
             break;
-        case OP_THROW: {
-            JValue thrown;
-            const char *msg = "exception";
-
-            if (read_register(frame, instruction >> 8, &thrown) == 0 &&
-                java_object_check(thrown.l)) {
-                msg = java_object_text(thrown.l);
-                if (msg == NULL || msg[0] == '\0') {
-                    msg = java_object_class(thrown.l);
-                }
-            }
-            fprintf(stderr, "throw %s\n", msg);
-            return -1;
-        }
+        case OP_MOVE_EXCEPTION:
+            failed = execute_move_exception(frame, instruction) != 0;
+            break;
+        case OP_THROW:
+            failed = execute_throw(frame, instruction) != 0;
+            break;
         case OP_GOTO:
         case OP_GOTO_16:
         case OP_GOTO_32:
@@ -2646,6 +2803,20 @@ static int execute_method(InterpreterFrame *frame)
             return -1;
         }
         if (failed) {
+            int dispatched;
+
+            if (unwind_target == frame) {
+                unwind_target = NULL;
+                continue;
+            }
+            if (unwind_target != NULL || unwind_done ||
+                runtime_pending_exception(frame->runtime) == NULL) {
+                return -1;
+            }
+            dispatched = unwind_exception(frame);
+            if (dispatched == DISPATCH_HANDLED) {
+                continue;
+            }
             return -1;
         }
     }
@@ -2693,7 +2864,14 @@ int interpreter_invoke(Runtime *rt, ArtMethod *method, JValue *args, JValue *res
         frame.registers[frame.register_count - incoming + i] = args[i];
     }
 
+    frame.caller = top_frame;
+    top_frame = &frame;
     rc = execute_method(&frame);
+    top_frame = frame.caller;
+    if (frame.caller == NULL) {
+        unwind_done = 0;
+        unwind_target = NULL;
+    }
     if (rc == 0 && result != NULL) {
         *result = frame.result;
     }
