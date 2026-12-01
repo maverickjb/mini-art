@@ -197,6 +197,53 @@ static int native_get_package_name(Runtime *rt, const JValue *args, uint32_t arg
     return 0;
 }
 
+static int native_get_resources(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    JavaObject *resources;
+    JValue stored;
+
+    if (argc < 1 || result == NULL || !java_object_check(args[0].l)) {
+        return -1;
+    }
+    memset(&stored, 0, sizeof(stored));
+    java_object_get_field(args[0].l, "resources", &stored);
+    if (!java_object_check(stored.l)) {
+        resources = java_object_new(rt, "Landroid/content/res/Resources;");
+        if (resources == NULL) {
+            return -1;
+        }
+        stored.l = resources;
+        if (java_object_set_field(args[0].l, "resources", stored) != 0) {
+            return -1;
+        }
+    }
+    fprintf(stderr, "getResources\n");
+    result->l = stored.l;
+    return 0;
+}
+
+static int native_resources_get_string(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    const char *text;
+    JavaObject *value;
+
+    if (argc < 2 || result == NULL || !java_object_check(args[0].l)) {
+        return -1;
+    }
+    text = runtime_resource_string(rt, (uint32_t)args[1].i);
+    fprintf(stderr, "Resources.getString %#x -> %s\n", (unsigned)args[1].i,
+            text != NULL ? text : "(missing)");
+    if (text == NULL) {
+        return -1;
+    }
+    value = native_new_string(rt, text);
+    if (value == NULL) {
+        return -1;
+    }
+    result->l = value;
+    return 0;
+}
+
 static int native_get_theme(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     JavaObject *theme;
@@ -317,6 +364,10 @@ int native_register_activity(Runtime *rt)
          native_get_application_context},
         {"Landroid/content/Context;", "getPackageName", "()Ljava/lang/String;",
          native_get_package_name},
+        {"Landroid/content/Context;", "getResources", "()Landroid/content/res/Resources;",
+         native_get_resources},
+        {"Landroid/content/res/Resources;", "getString", "(I)Ljava/lang/String;",
+         native_resources_get_string},
         {"Landroid/content/Context;", "getTheme", "()Landroid/content/res/Resources$Theme;",
          native_get_theme},
         {"Landroid/content/res/Resources$Theme;", "resolveAttribute",
