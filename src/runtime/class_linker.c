@@ -391,7 +391,7 @@ ArtClassInitFn class_linker_native_clinit(const ArtClass *klass)
 
 const char *class_linker_framework_superclass(const char *descriptor)
 {
-    if (strcmp(descriptor, "Ljava/lang/Object;") == 0) {
+    if (descriptor == NULL || strcmp(descriptor, "Ljava/lang/Object;") == 0) {
         return NULL;
     }
     if (strcmp(descriptor, "Ljava/lang/Throwable;") == 0) {
@@ -422,6 +422,9 @@ const char *class_linker_framework_superclass(const char *descriptor)
         strcmp(descriptor, "Landroid/view/View;") == 0 ||
         strcmp(descriptor, "Landroid/widget/Toast;") == 0 ||
         strcmp(descriptor, "Landroid/os/Bundle;") == 0) {
+        return "Ljava/lang/Object;";
+    }
+    if (descriptor[0] == 'L' || descriptor[0] == '[') {
         return "Ljava/lang/Object;";
     }
     return NULL;

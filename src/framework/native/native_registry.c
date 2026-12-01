@@ -49,10 +49,29 @@ static int native_exception_init(Runtime *rt, const JValue *args, uint32_t argc,
     return 0;
 }
 
+static int native_object_get_class(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    const char *desc;
+    JavaObject *class_object;
+
+    if (argc < 1 || result == NULL || !java_object_check(args[0].l)) {
+        return -1;
+    }
+    desc = java_object_class(args[0].l);
+    class_object = runtime_class_object(rt, desc);
+    if (class_object == NULL) {
+        return -1;
+    }
+    fprintf(stderr, "getClass %s\n", desc != NULL ? desc : "?");
+    result->l = class_object;
+    return 0;
+}
+
 int native_register_framework(Runtime *rt)
 {
     static const struct NativeBinding core[] = {
         {"Ljava/lang/Object;", "<init>", "()V", native_return_void},
+        {"Ljava/lang/Object;", "getClass", "()Ljava/lang/Class;", native_object_get_class},
         {"Ljava/lang/Enum;", "<init>", "(Ljava/lang/String;I)V", native_enum_init},
         {"Ljava/lang/RuntimeException;", "<init>", "(Ljava/lang/String;)V", native_exception_init},
     };

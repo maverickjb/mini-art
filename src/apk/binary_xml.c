@@ -201,7 +201,8 @@ static int element_layout(const uint8_t *node, size_t node_size, uint32_t *name_
     return 0;
 }
 
-int binary_xml_find_launcher(const uint8_t *xml, size_t size, char *out, size_t out_cap)
+int binary_xml_find_launcher(const uint8_t *xml, size_t size, char *out, size_t out_cap,
+                              char *package_out, size_t package_cap)
 {
     char **strings = NULL;
     uint32_t string_count = 0;
@@ -218,6 +219,9 @@ int binary_xml_find_launcher(const uint8_t *xml, size_t size, char *out, size_t 
 
     if (out != NULL && out_cap > 0) {
         out[0] = '\0';
+    }
+    if (package_out != NULL && package_cap > 0) {
+        package_out[0] = '\0';
     }
     if (xml == NULL || size < 8 || out == NULL || out_cap == 0 || ru16(xml) != 0x0003) {
         return -1;
@@ -257,6 +261,9 @@ int binary_xml_find_launcher(const uint8_t *xml, size_t size, char *out, size_t 
                         if (strcmp(attr_name, "package") == 0 && attr[15] == 0x03) {
                             snprintf(package, sizeof(package), "%s",
                                      pool_get(strings, string_count, ru32(attr + 16)));
+                            if (package_out != NULL && package_cap > 0) {
+                                snprintf(package_out, package_cap, "%s", package);
+                            }
                         }
                     }
                 } else if (strcmp(element, "activity") == 0) {

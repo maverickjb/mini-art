@@ -116,6 +116,21 @@ static int native_window_add_flags(Runtime *rt, const JValue *args, uint32_t arg
     return 0;
 }
 
+static int native_peek_decor_view(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    JValue stored;
+
+    (void)rt;
+    if (argc < 1 || result == NULL || !java_object_check(args[0].l)) {
+        return -1;
+    }
+    memset(&stored, 0, sizeof(stored));
+    java_object_get_field(args[0].l, "decor", &stored);
+    result->l = java_object_check(stored.l) ? stored.l : NULL;
+    fprintf(stderr, "Window.peekDecorView %s\n", result->l != NULL ? "view" : "null");
+    return 0;
+}
+
 static int native_get_shared_preferences(Runtime *rt, const JValue *args, uint32_t argc,
                                           JValue *result)
 {
@@ -158,6 +173,64 @@ static int native_get_application_context(Runtime *rt, const JValue *args, uint3
         return -1;
     }
     *result = args[0];
+    return 0;
+}
+
+static int native_get_package_name(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    const char *package;
+    JavaObject *name;
+
+    if (argc < 1 || result == NULL) {
+        return -1;
+    }
+    package = apk_package_name(native_activity_apk());
+    if (package == NULL || package[0] == '\0') {
+        return -1;
+    }
+    name = native_new_string(rt, package);
+    if (name == NULL) {
+        return -1;
+    }
+    fprintf(stderr, "getPackageName %s\n", package);
+    result->l = name;
+    return 0;
+}
+
+static int native_get_theme(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    JavaObject *theme;
+    JValue stored;
+
+    if (argc < 1 || result == NULL || !java_object_check(args[0].l)) {
+        return -1;
+    }
+    memset(&stored, 0, sizeof(stored));
+    java_object_get_field(args[0].l, "theme", &stored);
+    if (!java_object_check(stored.l)) {
+        theme = java_object_new(rt, "Landroid/content/res/Resources$Theme;");
+        if (theme == NULL) {
+            return -1;
+        }
+        stored.l = theme;
+        if (java_object_set_field(args[0].l, "theme", stored) != 0) {
+            return -1;
+        }
+    }
+    fprintf(stderr, "getTheme\n");
+    result->l = stored.l;
+    return 0;
+}
+
+static int native_resolve_attribute(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    (void)rt;
+    if (argc < 4 || result == NULL || !java_object_check(args[0].l) ||
+        !java_object_check(args[2].l)) {
+        return -1;
+    }
+    fprintf(stderr, "Theme.resolveAttribute %#x resolveRefs=%d\n", (unsigned)args[1].i, args[3].i);
+    result->i = 0;
     return 0;
 }
 
@@ -228,6 +301,7 @@ int native_register_activity(Runtime *rt)
         {"Landroid/app/Activity;", "getLayoutInflater", "()Landroid/view/LayoutInflater;",
          native_get_layout_inflater},
         {"Landroid/view/Window;", "addFlags", "(I)V", native_window_add_flags},
+        {"Landroid/view/Window;", "peekDecorView", "()Landroid/view/View;", native_peek_decor_view},
         {"Landroid/app/Activity;", "finish", "()V", native_return_void},
         {"Landroid/app/Activity;", "setTitle", "(Ljava/lang/CharSequence;)V", native_set_title},
         {"Landroid/app/Activity;", "setTitle", "(I)V", native_set_title_resource},
@@ -241,6 +315,12 @@ int native_register_activity(Runtime *rt)
         {"Landroidx/appcompat/app/AppCompatActivity;", "setTitle", "(I)V", native_set_title_resource},
         {"Landroid/content/Context;", "getApplicationContext", "()Landroid/content/Context;",
          native_get_application_context},
+        {"Landroid/content/Context;", "getPackageName", "()Ljava/lang/String;",
+         native_get_package_name},
+        {"Landroid/content/Context;", "getTheme", "()Landroid/content/res/Resources$Theme;",
+         native_get_theme},
+        {"Landroid/content/res/Resources$Theme;", "resolveAttribute",
+         "(ILandroid/util/TypedValue;Z)Z", native_resolve_attribute},
         {"Landroid/content/Context;", "getSharedPreferences",
          "(Ljava/lang/String;I)Landroid/content/SharedPreferences;", native_get_shared_preferences},
         {"Landroid/content/SharedPreferences;", "getInt", "(Ljava/lang/String;I)I",

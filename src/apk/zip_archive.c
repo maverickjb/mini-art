@@ -22,6 +22,7 @@ struct Apk {
     ZipEntry *entries;
     size_t entry_count;
     char *launcher;
+    char *package_name;
 };
 
 static uint16_t ru16(const uint8_t *p)
@@ -130,13 +131,18 @@ static int read_launcher(Apk *apk)
     uint8_t *xml = NULL;
     size_t xml_size = 0;
     char name[512];
+    char package[256];
 
     name[0] = '\0';
+    package[0] = '\0';
     if (apk_read_entry(apk, "AndroidManifest.xml", &xml, &xml_size) != 0) {
         return 0;
     }
-    if (binary_xml_find_launcher(xml, xml_size, name, sizeof(name)) == 0) {
+    if (binary_xml_find_launcher(xml, xml_size, name, sizeof(name), package, sizeof(package)) == 0) {
         apk->launcher = strdup(name);
+    }
+    if (package[0] != '\0') {
+        apk->package_name = strdup(package);
     }
     free(xml);
     return apk->launcher == NULL && name[0] != '\0' ? -1 : 0;
@@ -188,6 +194,7 @@ void apk_close(Apk *apk)
     }
     free(apk->entries);
     free(apk->launcher);
+    free(apk->package_name);
     free(apk->bytes);
     free(apk->path);
     free(apk);
@@ -207,6 +214,14 @@ const char *apk_launcher_activity(const Apk *apk)
         return NULL;
     }
     return apk->launcher;
+}
+
+const char *apk_package_name(const Apk *apk)
+{
+    if (apk == NULL) {
+        return NULL;
+    }
+    return apk->package_name;
 }
 
 size_t apk_dex_count(const Apk *apk)

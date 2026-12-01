@@ -11,12 +11,14 @@ void apk_close(Apk *apk);
 const char *apk_path(const Apk *apk);
 
 const char *apk_launcher_activity(const Apk *apk);
+const char *apk_package_name(const Apk *apk);
 size_t apk_dex_count(const Apk *apk);
 int apk_read_dex(const Apk *apk, size_t index, uint8_t **out_bytes, size_t *out_size);
 
 int apk_read_entry(const Apk *apk, const char *name, uint8_t **out_bytes, size_t *out_size);
 
-int binary_xml_find_launcher(const uint8_t *xml, size_t size, char *out, size_t out_cap);
+int binary_xml_find_launcher(const uint8_t *xml, size_t size, char *out, size_t out_cap,
+                              char *package_out, size_t package_cap);
 
 typedef struct XmlView XmlView;
 

@@ -37,7 +37,7 @@ static const char *super_of(const Runtime *rt, const char *desc)
     if (super != NULL) {
         return class_linker_descriptor(super);
     }
-    if (klass != NULL) {
+    if (klass != NULL || desc == NULL) {
         return NULL;
     }
     return class_linker_framework_superclass(desc);
