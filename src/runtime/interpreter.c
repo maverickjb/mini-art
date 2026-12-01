@@ -99,6 +99,7 @@ enum {
     OP_GOTO = 0x28,
     OP_GOTO_16 = 0x29,
     OP_GOTO_32 = 0x2a,
+    OP_PACKED_SWITCH = 0x2b,
     OP_CMPL_FLOAT = 0x2d,
     OP_CMPG_FLOAT = 0x2e,
     OP_CMPL_DOUBLE = 0x2f,
@@ -795,6 +796,71 @@ static int execute_goto(InterpreterFrame *frame, uint16_t instruction, uint8_t o
         return -1;
     }
     branch_to(frame, start, offset);
+    return 0;
+}
+
+/* 31t: packed-switch vAA, +BBBBBBBB. The payload is ident 0x0100, size, first_key, then size branch offsets from this instruction. */
+static int execute_packed_switch(InterpreterFrame *frame, uint16_t instruction, uint32_t start)
+{
+    unsigned reg = instruction >> 8;
+    uint16_t lo;
+    uint16_t hi;
+    int32_t payload_offset;
+    int64_t target;
+    const uint16_t *payload;
+    uint32_t payload_at;
+    uint32_t size;
+    int32_t first_key;
+    int32_t key;
+    JValue slot;
+    int64_t index;
+    uint32_t entry;
+    int32_t branch;
+    uint64_t units;
+
+    if (fetch_u16(frame, &lo) != 0 || fetch_u16(frame, &hi) != 0 ||
+        read_register(frame, reg, &slot) != 0) {
+        return -1;
+    }
+    payload_offset = (int32_t)((uint32_t)lo | ((uint32_t)hi << 16));
+    target = (int64_t)start + payload_offset;
+    if (target < 0 || target > frame->insn_count ||
+        frame->insn_count - (uint32_t)target < 4) {
+        return -1;
+    }
+    payload_at = (uint32_t)target;
+    /* A switch payload is 4-byte aligned, so its code-unit offset is even. */
+    if ((payload_at & 1) != 0) {
+        return -1;
+    }
+    payload = frame->insns + payload_at;
+    if (payload[0] != 0x0100) {
+        return -1;
+    }
+    size = payload[1];
+    first_key = (int32_t)((uint32_t)payload[2] | ((uint32_t)payload[3] << 16));
+    units = 4 + (uint64_t)size * 2;
+    if (units > frame->insn_count - payload_at) {
+        return -1;
+    }
+    /* An int register keeps its signed value in the low 32 bits and leaves the high half clear. */
+    if (((uint64_t)slot.j >> 32) != 0) {
+        return -1;
+    }
+    key = (int32_t)(uint32_t)slot.j;
+    index = (int64_t)key - first_key;
+    if (index < 0 || index >= size) {
+        fprintf(stderr, "packed-switch v%u %d fall\n", reg, key);
+        return 0;
+    }
+    entry = (uint32_t)index;
+    branch = (int32_t)((uint32_t)payload[4 + entry * 2] | ((uint32_t)payload[5 + entry * 2] << 16));
+    target = (int64_t)start + branch;
+    if (target < 0 || target >= frame->insn_count) {
+        return -1;
+    }
+    fprintf(stderr, "packed-switch v%u %d -> %+d\n", reg, key, branch);
+    branch_to(frame, start, branch);
     return 0;
 }
 
@@ -2562,6 +2628,9 @@ static int execute_method(InterpreterFrame *frame)
         case OP_GOTO_16:
         case OP_GOTO_32:
             failed = execute_goto(frame, instruction, opcode, start) != 0;
+            break;
+        case OP_PACKED_SWITCH:
+            failed = execute_packed_switch(frame, instruction, start) != 0;
             break;
         case OP_CMPL_FLOAT:
         case OP_CMPG_FLOAT:
