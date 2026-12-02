@@ -88,6 +88,8 @@ enum {
     OP_CONST_STRING = 0x1a,
     OP_CONST_STRING_JUMBO = 0x1b,
     OP_CONST_CLASS = 0x1c,
+    OP_MONITOR_ENTER = 0x1d,
+    OP_MONITOR_EXIT = 0x1e,
     OP_CHECK_CAST = 0x1f,
     OP_INSTANCE_OF = 0x20,
     OP_ARRAY_LENGTH = 0x21,
@@ -552,6 +554,73 @@ static int execute_throw(InterpreterFrame *frame, uint16_t instruction)
     }
     fprintf(stderr, "throw %s\n", msg);
     return -1;
+}
+
+static int throw_type(InterpreterFrame *frame, const char *desc)
+{
+    JavaObject *exception;
+
+    if (runtime_initialize_class(frame->runtime, desc) != 0) {
+        return -1;
+    }
+    exception = java_object_new(frame->runtime, desc);
+    if (exception == NULL) {
+        return -1;
+    }
+    runtime_set_pending_exception(frame->runtime, exception);
+    fprintf(stderr, "throw %s\n", desc);
+    return -1;
+}
+
+/* 11x. null throws NullPointerException. The lock is reentrant for the owner. */
+static int execute_monitor_enter(InterpreterFrame *frame, uint16_t instruction)
+{
+    unsigned reg = instruction >> 8;
+    JValue slot;
+    int rc;
+
+    if (read_register(frame, reg, &slot) != 0) {
+        return -1;
+    }
+    if (slot.l == NULL) {
+        return throw_type(frame, "Ljava/lang/NullPointerException;");
+    }
+    if (!java_object_check(slot.l)) {
+        return -1;
+    }
+    rc = java_object_monitor_enter(slot.l, invoke_suspend, invoke_resume);
+    if (rc != 0) {
+        return -1;
+    }
+    fprintf(stderr, "monitor-enter v%u\n", reg);
+    return 0;
+}
+
+/* 11x. Releasing a monitor this thread does not own throws IllegalMonitorStateException. */
+static int execute_monitor_exit(InterpreterFrame *frame, uint16_t instruction)
+{
+    unsigned reg = instruction >> 8;
+    JValue slot;
+    int rc;
+
+    if (read_register(frame, reg, &slot) != 0) {
+        return -1;
+    }
+    if (slot.l == NULL) {
+        return throw_type(frame, "Ljava/lang/NullPointerException;");
+    }
+    if (!java_object_check(slot.l)) {
+        return -1;
+    }
+    rc = java_object_monitor_exit(slot.l);
+    if (rc < 0) {
+        return -1;
+    }
+    if (rc > 0) {
+        return throw_type(frame, "Ljava/lang/IllegalMonitorStateException;");
+    }
+    fprintf(stderr, "monitor-exit v%u\n", reg);
+    return 0;
 }
 
 static const char *invoke_kind(uint8_t opcode)
@@ -2692,6 +2761,12 @@ static int execute_method(InterpreterFrame *frame)
             break;
         case OP_CONST_CLASS:
             failed = execute_const_class(frame, instruction) != 0;
+            break;
+        case OP_MONITOR_ENTER:
+            failed = execute_monitor_enter(frame, instruction) != 0;
+            break;
+        case OP_MONITOR_EXIT:
+            failed = execute_monitor_exit(frame, instruction) != 0;
             break;
         case OP_CHECK_CAST:
             failed = execute_check_cast(frame, instruction) != 0;

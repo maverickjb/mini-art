@@ -420,7 +420,8 @@ const char *class_linker_framework_superclass(const char *descriptor)
     if (strcmp(descriptor, "Ljava/lang/RuntimeException;") == 0) {
         return "Ljava/lang/Exception;";
     }
-    if (strcmp(descriptor, "Ljava/lang/NullPointerException;") == 0) {
+    if (strcmp(descriptor, "Ljava/lang/NullPointerException;") == 0 ||
+        strcmp(descriptor, "Ljava/lang/IllegalMonitorStateException;") == 0) {
         return "Ljava/lang/RuntimeException;";
     }
     if (strcmp(descriptor, "Landroid/app/Activity;") == 0) {

@@ -24,5 +24,8 @@ void java_object_set_widget(JavaObject *object, void *widget);
 void *java_object_widget(const JavaObject *object);
 void java_object_set_represented_class(JavaObject *object, ArtClass *klass);
 ArtClass *java_object_represented_class(const JavaObject *object);
+/* 0: acquired. -1: the monitor could not be created. 1: this thread does not own it. */
+int java_object_monitor_enter(JavaObject *object, int (*suspend)(void), void (*resume)(int saved));
+int java_object_monitor_exit(JavaObject *object);
 
 #endif

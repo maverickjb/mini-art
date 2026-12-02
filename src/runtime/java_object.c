@@ -1,5 +1,7 @@
 #include "java_object.h"
 
+#include <pthread.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -9,6 +11,14 @@ struct FieldSlot {
     const char *name;
     JValue value;
     struct FieldSlot *next;
+};
+
+struct ObjectMonitor {
+    pthread_mutex_t mu;
+    pthread_cond_t cond;
+    pthread_t owner;
+    int owned;
+    uint32_t count;
 };
 
 struct JavaObject {
@@ -24,6 +34,7 @@ struct JavaObject {
     uint32_t id;
     int has_id;
     ArtClass *represented_class;
+    struct ObjectMonitor *monitor;
 };
 
 JavaObject *java_object_new(Runtime *rt, const char *class_desc)
@@ -253,4 +264,97 @@ ArtClass *java_object_represented_class(const JavaObject *object)
         return NULL;
     }
     return object->represented_class;
+}
+
+static pthread_mutex_t monitor_install_mu = PTHREAD_MUTEX_INITIALIZER;
+
+/* Created on the first enter. The condition is for threads waiting to enter, not for Object.wait. */
+static struct ObjectMonitor *monitor_get(JavaObject *object)
+{
+    struct ObjectMonitor *monitor;
+
+    pthread_mutex_lock(&monitor_install_mu);
+    monitor = object->monitor;
+    if (monitor == NULL) {
+        int ready = 0;
+
+        monitor = calloc(1, sizeof(*monitor));
+        if (monitor != NULL && pthread_mutex_init(&monitor->mu, NULL) == 0) {
+            if (pthread_cond_init(&monitor->cond, NULL) == 0) {
+                ready = 1;
+            } else {
+                pthread_mutex_destroy(&monitor->mu);
+            }
+        }
+        if (!ready) {
+            free(monitor);
+            monitor = NULL;
+        } else {
+            object->monitor = monitor;
+        }
+    }
+    pthread_mutex_unlock(&monitor_install_mu);
+    return monitor;
+}
+
+int java_object_monitor_enter(JavaObject *object, int (*suspend)(void), void (*resume)(int saved))
+{
+    struct ObjectMonitor *monitor;
+    pthread_t self;
+
+    if (!java_object_check(object)) {
+        return -1;
+    }
+    monitor = monitor_get(object);
+    if (monitor == NULL) {
+        return -1;
+    }
+    self = pthread_self();
+    pthread_mutex_lock(&monitor->mu);
+    while (monitor->owned && !pthread_equal(monitor->owner, self)) {
+        int saved = suspend != NULL ? suspend() : 0;
+
+        pthread_cond_wait(&monitor->cond, &monitor->mu);
+        pthread_mutex_unlock(&monitor->mu);
+        if (resume != NULL) {
+            resume(saved);
+        }
+        pthread_mutex_lock(&monitor->mu);
+    }
+    if (monitor->count == UINT32_MAX) {
+        pthread_mutex_unlock(&monitor->mu);
+        return -1;
+    }
+    monitor->owned = 1;
+    monitor->owner = self;
+    monitor->count++;
+    pthread_mutex_unlock(&monitor->mu);
+    return 0;
+}
+
+int java_object_monitor_exit(JavaObject *object)
+{
+    struct ObjectMonitor *monitor;
+    pthread_t self;
+
+    if (!java_object_check(object)) {
+        return -1;
+    }
+    monitor = object->monitor;
+    if (monitor == NULL) {
+        return 1;
+    }
+    self = pthread_self();
+    pthread_mutex_lock(&monitor->mu);
+    if (!monitor->owned || !pthread_equal(monitor->owner, self)) {
+        pthread_mutex_unlock(&monitor->mu);
+        return 1;
+    }
+    monitor->count--;
+    if (monitor->count == 0) {
+        monitor->owned = 0;
+        pthread_cond_signal(&monitor->cond);
+    }
+    pthread_mutex_unlock(&monitor->mu);
+    return 0;
 }
