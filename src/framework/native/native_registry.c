@@ -40,6 +40,24 @@ static int native_enum_init(Runtime *rt, const JValue *args, uint32_t argc, JVal
     return 0;
 }
 
+static int native_enum_ordinal(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    JValue stored;
+
+    (void)rt;
+    if (argc < 1 || result == NULL || !java_object_check(args[0].l)) {
+        return -1;
+    }
+    memset(&stored, 0, sizeof(stored));
+    if (java_object_get_field(args[0].l, "ordinal", &stored) != 0) {
+        return -1;
+    }
+    memset(result, 0, sizeof(*result));
+    result->i = stored.i;
+    fprintf(stderr, "Enum.ordinal %d\n", stored.i);
+    return 0;
+}
+
 static int native_exception_init(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     (void)rt;
@@ -150,6 +168,7 @@ int native_register_framework(Runtime *rt)
         {"Ljava/lang/Class;", "getEnumConstants", "()[Ljava/lang/Object;",
          native_class_get_enum_constants},
         {"Ljava/lang/Enum;", "<init>", "(Ljava/lang/String;I)V", native_enum_init},
+        {"Ljava/lang/Enum;", "ordinal", "()I", native_enum_ordinal},
         {"Ljava/lang/RuntimeException;", "<init>", "(Ljava/lang/String;)V", native_exception_init},
     };
 

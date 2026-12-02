@@ -1278,16 +1278,42 @@ static int execute_new_array(InterpreterFrame *frame, uint16_t instruction)
     return set_register(frame, dest, value);
 }
 
+/* Width of one primitive element, or 0 when the element is a reference. */
+static int primitive_element_width(const char *desc)
+{
+    if (desc == NULL || desc[0] != '[') {
+        return -1;
+    }
+    switch (desc[1]) {
+    case 'Z':
+    case 'B':
+        return 1;
+    case 'S':
+    case 'C':
+        return 2;
+    case 'I':
+    case 'F':
+        return 4;
+    case 'L':
+    case '[':
+        return 0;
+    default:
+        return -1;
+    }
+}
+
 /* 35c and 3rc. The array is the result of the instruction, read by move-result-object.
  * sources is the 35c register list. A NULL sources list means the contiguous range starting at first. */
 static int finish_filled_array(InterpreterFrame *frame, const char *desc, unsigned first,
                                const unsigned *sources, unsigned count)
 {
     JavaObject *array;
-    void **slots;
+    void *data;
     unsigned i;
+    int width;
 
-    if (desc == NULL || desc[0] != '[' || (desc[1] != 'L' && desc[1] != '[')) {
+    width = primitive_element_width(desc);
+    if (width < 0) {
         return -1;
     }
     if (sources == NULL) {
@@ -1307,12 +1333,18 @@ static int finish_filled_array(InterpreterFrame *frame, const char *desc, unsign
         return -1;
     }
     if (count > 0) {
-        if (java_object_array_data(array, NULL, NULL, (void **)&slots) != 0 || slots == NULL) {
+        if (java_object_array_data(array, NULL, NULL, &data) != 0 || data == NULL) {
             return -1;
         }
         for (i = 0; i < count; i++) {
             unsigned reg = sources != NULL ? sources[i] : first + i;
-            slots[i] = frame->registers[reg].l;
+
+            if (width == 0) {
+                ((void **)data)[i] = frame->registers[reg].l;
+            } else {
+                memcpy((uint8_t *)data + (size_t)i * (size_t)width, &frame->registers[reg],
+                       (size_t)width);
+            }
         }
     }
     memset(&frame->result, 0, sizeof(frame->result));
