@@ -393,17 +393,47 @@ static int native_intent_set_flags(Runtime *rt, const JValue *args, uint32_t arg
 static int native_start_activity_if_needed(Runtime *rt, const JValue *args, uint32_t argc,
                                            JValue *result)
 {
-    const char *component = NULL;
+    const char *component;
+    ArtMethod *on_create;
+    JavaObject *activity;
+    JValue call[2];
+    JValue stored;
 
-    (void)rt;
     if (argc < 3 || result == NULL || !java_object_check(args[0].l) ||
         !java_object_check(args[1].l)) {
         return -1;
     }
     component = intent_component_name(args[1].l);
+    if (component == NULL) {
+        return -1;
+    }
+    on_create = runtime_find_method(rt, component, "onCreate", "(Landroid/os/Bundle;)V");
+    if (on_create == NULL) {
+        fprintf(stderr, "startActivityIfNeeded %s missing onCreate\n", component);
+        return -1;
+    }
+    if (runtime_initialize_class(rt, component) != 0) {
+        fprintf(stderr, "startActivityIfNeeded failed to initialize %s\n", component);
+        return -1;
+    }
+    activity = java_object_new(rt, component);
+    if (activity == NULL) {
+        return -1;
+    }
+    memset(&stored, 0, sizeof(stored));
+    stored.l = args[1].l;
+    if (java_object_set_field(activity, "intent", stored) != 0) {
+        return -1;
+    }
+    memset(call, 0, sizeof(call));
+    call[0].l = activity;
+    fprintf(stderr, "startActivityIfNeeded %s request=%d\n", component, args[2].i);
+    if (runtime_invoke(rt, on_create, call, NULL) != 0) {
+        fprintf(stderr, "failed to run %s.onCreate\n", component);
+        return -1;
+    }
     memset(result, 0, sizeof(*result));
-    fprintf(stderr, "startActivityIfNeeded %s request=%d false\n",
-            component != NULL ? component : "?", args[2].i);
+    result->i = 1;
     return 0;
 }
 
@@ -637,6 +667,28 @@ static int native_resources_get_string(Runtime *rt, const JValue *args, uint32_t
     return 0;
 }
 
+static int native_context_get_string(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    const char *text;
+    JavaObject *value;
+
+    if (argc < 2 || result == NULL || !java_object_check(args[0].l)) {
+        return -1;
+    }
+    text = runtime_resource_string(rt, (uint32_t)args[1].i);
+    fprintf(stderr, "Context.getString %#x -> %s\n", (unsigned)args[1].i,
+            text != NULL ? text : "(missing)");
+    if (text == NULL) {
+        return -1;
+    }
+    value = native_new_string(rt, text);
+    if (value == NULL) {
+        return -1;
+    }
+    result->l = value;
+    return 0;
+}
+
 static int native_get_theme(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     JavaObject *theme;
@@ -798,6 +850,8 @@ int native_register_activity(Runtime *rt)
          native_get_resources},
         {"Landroid/content/res/Resources;", "getString", "(I)Ljava/lang/String;",
          native_resources_get_string},
+        {"Landroid/content/Context;", "getString", "(I)Ljava/lang/String;",
+         native_context_get_string},
         {"Landroid/content/res/Resources;", "getConfiguration",
          "()Landroid/content/res/Configuration;", native_resources_get_configuration},
         {"Landroid/content/Context;", "getTheme", "()Landroid/content/res/Resources$Theme;",

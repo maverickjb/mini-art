@@ -12,10 +12,28 @@ struct Toast {
     char message[256];
 };
 
+static int toast_new(Runtime *rt, const char *text, int32_t duration, JValue *result)
+{
+    struct Toast *toast;
+
+    if (text == NULL || result == NULL) {
+        return -1;
+    }
+    toast = runtime_alloc(rt, sizeof(*toast));
+    if (toast == NULL) {
+        return -1;
+    }
+    toast->magic = TOAST_MAGIC;
+    toast->duration = duration;
+    snprintf(toast->message, sizeof(toast->message), "%s", text);
+    memset(result, 0, sizeof(*result));
+    result->l = toast;
+    return 0;
+}
+
 static int native_toast_make_text(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     const char *text;
-    struct Toast *toast;
 
     if (argc < 3 || result == NULL) {
         return -1;
@@ -27,16 +45,20 @@ static int native_toast_make_text(Runtime *rt, const JValue *args, uint32_t argc
         fprintf(stderr, "resource string %#x not found\n", (unsigned)args[1].i);
         return -1;
     }
-    toast = runtime_alloc(rt, sizeof(*toast));
-    if (toast == NULL) {
+    return toast_new(rt, text, args[2].i, result);
+}
+
+static int native_toast_make_char_sequence(Runtime *rt, const JValue *args, uint32_t argc,
+                                           JValue *result)
+{
+    const char *text;
+
+    if (argc < 3 || result == NULL || !java_object_check(args[1].l)) {
         return -1;
     }
-    toast->magic = TOAST_MAGIC;
-    toast->duration = args[2].i;
-    snprintf(toast->message, sizeof(toast->message), "%s", text);
-    memset(result, 0, sizeof(*result));
-    result->l = toast;
-    return 0;
+    text = java_object_text(args[1].l);
+    fprintf(stderr, "Toast.makeText %s duration=%d\n", text, args[2].i);
+    return toast_new(rt, text, args[2].i, result);
 }
 
 static int native_toast_show(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
@@ -803,6 +825,9 @@ int native_register_widget(Runtime *rt)
     static const struct NativeBinding rows[] = {
         {"Landroid/widget/Toast;", "makeText", "(Landroid/content/Context;II)Landroid/widget/Toast;",
          native_toast_make_text},
+        {"Landroid/widget/Toast;", "makeText",
+         "(Landroid/content/Context;Ljava/lang/CharSequence;I)Landroid/widget/Toast;",
+         native_toast_make_char_sequence},
         {"Landroid/widget/Toast;", "show", "()V", native_toast_show},
         {"Landroid/widget/TextView;", "getText", "()Ljava/lang/CharSequence;", native_get_text},
         {"Landroid/widget/TextView;", "setText", "(Ljava/lang/CharSequence;)V", native_set_text},
