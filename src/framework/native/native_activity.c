@@ -1,8 +1,10 @@
+#include "class_linker.h"
 #include "native_internal.h"
 #include "native_activity_internal.h"
 #include "ui.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static const Apk *current_apk;
@@ -74,6 +76,348 @@ static int native_get_window(Runtime *rt, const JValue *args, uint32_t argc, JVa
     }
     fprintf(stderr, "getWindow\n");
     result->l = stored.l;
+    return 0;
+}
+
+static int native_get_intent(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    JavaObject *intent;
+    JavaObject *action;
+    JValue stored;
+
+    if (argc < 1 || result == NULL || !java_object_check(args[0].l)) {
+        return -1;
+    }
+    memset(&stored, 0, sizeof(stored));
+    java_object_get_field(args[0].l, "intent", &stored);
+    if (!java_object_check(stored.l)) {
+        intent = java_object_new(rt, "Landroid/content/Intent;");
+        action = native_new_string(rt, "android.intent.action.MAIN");
+        if (intent == NULL || action == NULL) {
+            return -1;
+        }
+        memset(&stored, 0, sizeof(stored));
+        stored.l = action;
+        if (java_object_set_field(intent, "action", stored) != 0) {
+            return -1;
+        }
+        stored.l = intent;
+        if (java_object_set_field(args[0].l, "intent", stored) != 0) {
+            return -1;
+        }
+    }
+    fprintf(stderr, "getIntent android.intent.action.MAIN\n");
+    result->l = stored.l;
+    return 0;
+}
+
+static const char *intent_component_name(JavaObject *intent)
+{
+    JValue stored;
+
+    memset(&stored, 0, sizeof(stored));
+    java_object_get_field(intent, "component", &stored);
+    if (!java_object_check(stored.l)) {
+        return NULL;
+    }
+    return class_linker_descriptor(java_object_represented_class(stored.l));
+}
+
+static int native_intent_init_class(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    JValue stored;
+    const char *component;
+
+    (void)rt;
+    (void)result;
+    if (argc < 3 || !java_object_check(args[0].l) || !java_object_check(args[1].l) ||
+        !java_object_check(args[2].l)) {
+        return -1;
+    }
+    memset(&stored, 0, sizeof(stored));
+    stored.l = args[2].l;
+    if (java_object_set_field(args[0].l, "component", stored) != 0) {
+        return -1;
+    }
+    component = class_linker_descriptor(java_object_represented_class(args[2].l));
+    fprintf(stderr, "Intent.<init> %s\n", component != NULL ? component : "?");
+    return 0;
+}
+
+static int native_intent_to_string(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    JValue stored;
+    const char *action = NULL;
+    const char *component;
+    char text[256];
+    JavaObject *value;
+
+    if (argc < 1 || result == NULL || !java_object_check(args[0].l)) {
+        return -1;
+    }
+    memset(&stored, 0, sizeof(stored));
+    java_object_get_field(args[0].l, "action", &stored);
+    if (java_object_check(stored.l)) {
+        action = java_object_text(stored.l);
+    }
+    component = intent_component_name(args[0].l);
+    if (action != NULL && action[0] != '\0' && component != NULL) {
+        snprintf(text, sizeof(text), "Intent { act=%s cmp=%s }", action, component);
+    } else if (action != NULL && action[0] != '\0') {
+        snprintf(text, sizeof(text), "Intent { act=%s }", action);
+    } else if (component != NULL) {
+        snprintf(text, sizeof(text), "Intent { cmp=%s }", component);
+    } else {
+        snprintf(text, sizeof(text), "Intent { }");
+    }
+    value = native_new_string(rt, text);
+    if (value == NULL) {
+        return -1;
+    }
+    fprintf(stderr, "Intent.toString %s\n", text);
+    result->l = value;
+    return 0;
+}
+
+static int native_intent_get_data(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    JValue stored;
+
+    (void)rt;
+    if (argc < 1 || result == NULL || !java_object_check(args[0].l)) {
+        return -1;
+    }
+    memset(&stored, 0, sizeof(stored));
+    java_object_get_field(args[0].l, "data", &stored);
+    result->l = java_object_check(stored.l) ? stored.l : NULL;
+    fprintf(stderr, "Intent.getData %s\n", result->l != NULL ? "uri" : "null");
+    return 0;
+}
+
+static int native_intent_get_type(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    JValue stored;
+    const char *type = NULL;
+
+    if (argc < 1 || result == NULL || !java_object_check(args[0].l)) {
+        return -1;
+    }
+    memset(&stored, 0, sizeof(stored));
+    java_object_get_field(args[0].l, "type", &stored);
+    if (java_object_check(stored.l)) {
+        type = java_object_text(stored.l);
+    }
+    if (type == NULL || type[0] == '\0') {
+        fprintf(stderr, "Intent.getType null\n");
+        result->l = NULL;
+        return 0;
+    }
+    result->l = native_new_string(rt, type);
+    if (result->l == NULL) {
+        return -1;
+    }
+    fprintf(stderr, "Intent.getType %s\n", type);
+    return 0;
+}
+
+static int native_intent_set_data_and_type(Runtime *rt, const JValue *args, uint32_t argc,
+                                           JValue *result)
+{
+    JValue stored;
+    const char *type = NULL;
+
+    (void)rt;
+    if (argc < 3 || result == NULL || !java_object_check(args[0].l)) {
+        return -1;
+    }
+    memset(&stored, 0, sizeof(stored));
+    stored.l = java_object_check(args[1].l) ? args[1].l : NULL;
+    if (java_object_set_field(args[0].l, "data", stored) != 0) {
+        return -1;
+    }
+    memset(&stored, 0, sizeof(stored));
+    if (java_object_check(args[2].l)) {
+        type = java_object_text(args[2].l);
+        stored.l = args[2].l;
+    }
+    if (java_object_set_field(args[0].l, "type", stored) != 0) {
+        return -1;
+    }
+    fprintf(stderr, "Intent.setDataAndType data=%s type=%s\n",
+            java_object_check(args[1].l) ? "uri" : "null",
+            type != NULL && type[0] != '\0' ? type : "null");
+    result->l = args[0].l;
+    return 0;
+}
+
+static int native_intent_get_action(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    JValue stored;
+    const char *action = NULL;
+
+    if (argc < 1 || result == NULL || !java_object_check(args[0].l)) {
+        return -1;
+    }
+    memset(&stored, 0, sizeof(stored));
+    java_object_get_field(args[0].l, "action", &stored);
+    if (java_object_check(stored.l)) {
+        action = java_object_text(stored.l);
+    }
+    if (action == NULL || action[0] == '\0') {
+        fprintf(stderr, "Intent.getAction null\n");
+        result->l = NULL;
+        return 0;
+    }
+    result->l = native_new_string(rt, action);
+    if (result->l == NULL) {
+        return -1;
+    }
+    fprintf(stderr, "Intent.getAction %s\n", action);
+    return 0;
+}
+
+static int native_intent_set_action(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    JValue stored;
+    const char *action = NULL;
+
+    (void)rt;
+    if (argc < 2 || result == NULL || !java_object_check(args[0].l)) {
+        return -1;
+    }
+    memset(&stored, 0, sizeof(stored));
+    if (java_object_check(args[1].l)) {
+        action = java_object_text(args[1].l);
+        stored.l = args[1].l;
+    }
+    if (java_object_set_field(args[0].l, "action", stored) != 0) {
+        return -1;
+    }
+    fprintf(stderr, "Intent.setAction %s\n", action != NULL && action[0] != '\0' ? action : "null");
+    result->l = args[0].l;
+    return 0;
+}
+
+static int category_present(const char *list, const char *category)
+{
+    size_t length;
+    const char *cursor;
+
+    if (list == NULL || list[0] == '\0' || category == NULL) {
+        return 0;
+    }
+    length = strlen(category);
+    cursor = list;
+    while (*cursor != '\0') {
+        const char *end = strchr(cursor, '\n');
+        size_t span = end != NULL ? (size_t)(end - cursor) : strlen(cursor);
+
+        if (span == length && memcmp(cursor, category, length) == 0) {
+            return 1;
+        }
+        if (end == NULL) {
+            break;
+        }
+        cursor = end + 1;
+    }
+    return 0;
+}
+
+static int native_intent_add_category(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    JValue stored;
+    const char *category;
+    const char *existing = "";
+    char *joined = NULL;
+    JavaObject *value;
+
+    if (argc < 2 || result == NULL || !java_object_check(args[0].l) ||
+        !java_object_check(args[1].l)) {
+        return -1;
+    }
+    category = java_object_text(args[1].l);
+    memset(&stored, 0, sizeof(stored));
+    java_object_get_field(args[0].l, "categories", &stored);
+    if (java_object_check(stored.l)) {
+        existing = java_object_text(stored.l);
+    }
+    if (!category_present(existing, category)) {
+        size_t existing_len = strlen(existing);
+        size_t category_len = strlen(category);
+
+        joined = malloc(existing_len + category_len + 2);
+        if (joined == NULL) {
+            return -1;
+        }
+        if (existing_len == 0) {
+            memcpy(joined, category, category_len + 1);
+        } else {
+            memcpy(joined, existing, existing_len);
+            joined[existing_len] = '\n';
+            memcpy(joined + existing_len + 1, category, category_len + 1);
+        }
+        value = native_new_string(rt, joined);
+        free(joined);
+        if (value == NULL) {
+            return -1;
+        }
+        memset(&stored, 0, sizeof(stored));
+        stored.l = value;
+        if (java_object_set_field(args[0].l, "categories", stored) != 0) {
+            return -1;
+        }
+    }
+    fprintf(stderr, "Intent.addCategory %s\n", category);
+    result->l = args[0].l;
+    return 0;
+}
+
+static int native_intent_set_flags(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    JValue stored;
+
+    (void)rt;
+    if (argc < 2 || result == NULL || !java_object_check(args[0].l)) {
+        return -1;
+    }
+    memset(&stored, 0, sizeof(stored));
+    stored.i = args[1].i;
+    if (java_object_set_field(args[0].l, "flags", stored) != 0) {
+        return -1;
+    }
+    fprintf(stderr, "Intent.setFlags %#x\n", (unsigned)args[1].i);
+    result->l = args[0].l;
+    return 0;
+}
+
+static int native_start_activity_if_needed(Runtime *rt, const JValue *args, uint32_t argc,
+                                           JValue *result)
+{
+    const char *component = NULL;
+
+    (void)rt;
+    if (argc < 3 || result == NULL || !java_object_check(args[0].l) ||
+        !java_object_check(args[1].l)) {
+        return -1;
+    }
+    component = intent_component_name(args[1].l);
+    memset(result, 0, sizeof(*result));
+    fprintf(stderr, "startActivityIfNeeded %s request=%d false\n",
+            component != NULL ? component : "?", args[2].i);
+    return 0;
+}
+
+static int native_intent_has_extra(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    const char *key;
+
+    (void)rt;
+    if (argc < 2 || result == NULL || !java_object_check(args[0].l)) {
+        return -1;
+    }
+    key = native_arg_text(args, 1);
+    memset(result, 0, sizeof(*result));
+    fprintf(stderr, "Intent.hasExtra %s false\n", key);
     return 0;
 }
 
@@ -318,6 +662,24 @@ static int native_get_theme(Runtime *rt, const JValue *args, uint32_t argc, JVal
     return 0;
 }
 
+static int native_set_theme(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    JValue stored;
+
+    (void)rt;
+    (void)result;
+    if (argc < 2 || !java_object_check(args[0].l)) {
+        return -1;
+    }
+    memset(&stored, 0, sizeof(stored));
+    stored.i = args[1].i;
+    if (java_object_set_field(args[0].l, "themeId", stored) != 0) {
+        return -1;
+    }
+    fprintf(stderr, "setTheme %#x\n", (unsigned)args[1].i);
+    return 0;
+}
+
 static int native_resolve_attribute(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     (void)rt;
@@ -394,6 +756,23 @@ int native_register_activity(Runtime *rt)
         {"Landroid/app/Activity;", "onCreate", "(Landroid/os/Bundle;)V", native_return_void},
         {"Landroid/app/Activity;", "requestWindowFeature", "(I)Z", native_request_window_feature},
         {"Landroid/app/Activity;", "getWindow", "()Landroid/view/Window;", native_get_window},
+        {"Landroid/app/Activity;", "getIntent", "()Landroid/content/Intent;", native_get_intent},
+        {"Landroid/content/Intent;", "<init>", "(Landroid/content/Context;Ljava/lang/Class;)V",
+         native_intent_init_class},
+        {"Landroid/content/Intent;", "toString", "()Ljava/lang/String;", native_intent_to_string},
+        {"Landroid/content/Intent;", "getData", "()Landroid/net/Uri;", native_intent_get_data},
+        {"Landroid/content/Intent;", "getType", "()Ljava/lang/String;", native_intent_get_type},
+        {"Landroid/content/Intent;", "setDataAndType",
+         "(Landroid/net/Uri;Ljava/lang/String;)Landroid/content/Intent;",
+         native_intent_set_data_and_type},
+        {"Landroid/content/Intent;", "getAction", "()Ljava/lang/String;", native_intent_get_action},
+        {"Landroid/content/Intent;", "setAction", "(Ljava/lang/String;)Landroid/content/Intent;",
+         native_intent_set_action},
+        {"Landroid/content/Intent;", "addCategory", "(Ljava/lang/String;)Landroid/content/Intent;",
+         native_intent_add_category},
+        {"Landroid/content/Intent;", "setFlags", "(I)Landroid/content/Intent;",
+         native_intent_set_flags},
+        {"Landroid/content/Intent;", "hasExtra", "(Ljava/lang/String;)Z", native_intent_has_extra},
         {"Landroid/app/Activity;", "getLayoutInflater", "()Landroid/view/LayoutInflater;",
          native_get_layout_inflater},
         {"Landroid/view/Window;", "addFlags", "(I)V", native_window_add_flags},
@@ -401,6 +780,8 @@ int native_register_activity(Runtime *rt)
         {"Landroid/app/Activity;", "finish", "()V", native_return_void},
         {"Landroid/app/Activity;", "setTitle", "(Ljava/lang/CharSequence;)V", native_set_title},
         {"Landroid/app/Activity;", "setTitle", "(I)V", native_set_title_resource},
+        {"Landroid/app/Activity;", "startActivityIfNeeded", "(Landroid/content/Intent;I)Z",
+         native_start_activity_if_needed},
         {"Landroidx/appcompat/app/AppCompatActivity;", "<init>", "()V", native_return_void},
         {"Landroidx/appcompat/app/AppCompatActivity;", "onCreate", "(Landroid/os/Bundle;)V",
          native_return_void},
@@ -421,6 +802,7 @@ int native_register_activity(Runtime *rt)
          "()Landroid/content/res/Configuration;", native_resources_get_configuration},
         {"Landroid/content/Context;", "getTheme", "()Landroid/content/res/Resources$Theme;",
          native_get_theme},
+        {"Landroid/content/Context;", "setTheme", "(I)V", native_set_theme},
         {"Landroid/content/res/Resources$Theme;", "resolveAttribute",
          "(ILandroid/util/TypedValue;Z)Z", native_resolve_attribute},
         {"Landroid/content/Context;", "getSharedPreferences",
