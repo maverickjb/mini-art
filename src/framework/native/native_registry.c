@@ -1,6 +1,8 @@
+#include "class_linker.h"
 #include "native_internal.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 int native_bind(Runtime *rt, const struct NativeBinding *rows, size_t count)
@@ -49,6 +51,79 @@ static int native_exception_init(Runtime *rt, const JValue *args, uint32_t argc,
     return 0;
 }
 
+static int extends_enum(Runtime *rt, const char *desc)
+{
+    const char *cursor;
+    int depth;
+
+    if (desc == NULL || strcmp(desc, "Ljava/lang/Enum;") == 0) {
+        return 0;
+    }
+    cursor = runtime_super_descriptor(rt, desc);
+    for (depth = 0; cursor != NULL && depth < 32; depth++) {
+        if (strcmp(cursor, "Ljava/lang/Enum;") == 0) {
+            return 1;
+        }
+        cursor = runtime_super_descriptor(rt, cursor);
+    }
+    return 0;
+}
+
+static int native_class_get_enum_constants(Runtime *rt, const JValue *args, uint32_t argc,
+                                           JValue *result)
+{
+    ArtClass *klass;
+    const char *desc;
+    char *array_desc;
+    ArtField *field;
+    JValue *slot;
+    JavaObject *values;
+    JavaObject *copy;
+    JavaObject **src = NULL;
+    JavaObject **dst = NULL;
+    int32_t length;
+    size_t desc_len;
+
+    if (argc < 1 || result == NULL || !java_object_check(args[0].l)) {
+        return -1;
+    }
+    klass = java_object_represented_class(args[0].l);
+    desc = class_linker_descriptor(klass);
+    if (!extends_enum(rt, desc)) {
+        fprintf(stderr, "getEnumConstants %s null\n", desc != NULL ? desc : "?");
+        result->l = NULL;
+        return 0;
+    }
+    if (runtime_initialize_class(rt, desc) != 0) {
+        return -1;
+    }
+    desc_len = strlen(desc);
+    array_desc = malloc(desc_len + 2);
+    if (array_desc == NULL) {
+        return -1;
+    }
+    array_desc[0] = '[';
+    memcpy(array_desc + 1, desc, desc_len + 1);
+    field = class_linker_find_static_type(klass, array_desc);
+    free(array_desc);
+    slot = class_linker_static_value(field);
+    values = slot != NULL ? slot->l : NULL;
+    if (java_object_array_data(values, &length, NULL, (void **)&src) != 0 || length < 0) {
+        return -1;
+    }
+    copy = java_object_new_array(rt, java_object_class(values), length);
+    if (copy == NULL ||
+        (length > 0 && java_object_array_data(copy, NULL, NULL, (void **)&dst) != 0)) {
+        return -1;
+    }
+    if (length > 0) {
+        memcpy(dst, src, (size_t)length * sizeof(*dst));
+    }
+    fprintf(stderr, "getEnumConstants %s %d\n", desc, length);
+    result->l = copy;
+    return 0;
+}
+
 static int native_object_get_class(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     const char *desc;
@@ -72,6 +147,8 @@ int native_register_framework(Runtime *rt)
     static const struct NativeBinding core[] = {
         {"Ljava/lang/Object;", "<init>", "()V", native_return_void},
         {"Ljava/lang/Object;", "getClass", "()Ljava/lang/Class;", native_object_get_class},
+        {"Ljava/lang/Class;", "getEnumConstants", "()[Ljava/lang/Object;",
+         native_class_get_enum_constants},
         {"Ljava/lang/Enum;", "<init>", "(Ljava/lang/String;I)V", native_enum_init},
         {"Ljava/lang/RuntimeException;", "<init>", "(Ljava/lang/String;)V", native_exception_init},
     };

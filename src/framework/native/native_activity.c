@@ -165,6 +165,23 @@ static int native_prefs_get_int(Runtime *rt, const JValue *args, uint32_t argc, 
     return 0;
 }
 
+static int native_prefs_get_string(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    const char *key;
+    const char *fallback;
+
+    (void)rt;
+    if (argc < 3 || result == NULL || !java_object_check(args[0].l)) {
+        return -1;
+    }
+    key = native_arg_text(args, 1);
+    fallback = java_object_check(args[2].l) ? java_object_text(args[2].l) : NULL;
+    fprintf(stderr, "SharedPreferences.getString %s default=%s\n", key != NULL ? key : "?",
+            fallback != NULL ? fallback : "null");
+    result->l = args[2].l;
+    return 0;
+}
+
 static int native_get_application_context(Runtime *rt, const JValue *args, uint32_t argc,
                                           JValue *result)
 {
@@ -218,6 +235,38 @@ static int native_get_resources(Runtime *rt, const JValue *args, uint32_t argc, 
         }
     }
     fprintf(stderr, "getResources\n");
+    result->l = stored.l;
+    return 0;
+}
+
+static int native_resources_get_configuration(Runtime *rt, const JValue *args, uint32_t argc,
+                                              JValue *result)
+{
+    JavaObject *configuration;
+    JValue stored;
+    JValue ui_mode;
+
+    if (argc < 1 || result == NULL || !java_object_check(args[0].l)) {
+        return -1;
+    }
+    memset(&stored, 0, sizeof(stored));
+    java_object_get_field(args[0].l, "configuration", &stored);
+    if (!java_object_check(stored.l)) {
+        configuration = java_object_new(rt, "Landroid/content/res/Configuration;");
+        if (configuration == NULL) {
+            return -1;
+        }
+        memset(&ui_mode, 0, sizeof(ui_mode));
+        ui_mode.i = 0x11;
+        if (java_object_set_field(configuration, "uiMode", ui_mode) != 0) {
+            return -1;
+        }
+        stored.l = configuration;
+        if (java_object_set_field(args[0].l, "configuration", stored) != 0) {
+            return -1;
+        }
+    }
+    fprintf(stderr, "Resources.getConfiguration\n");
     result->l = stored.l;
     return 0;
 }
@@ -368,6 +417,8 @@ int native_register_activity(Runtime *rt)
          native_get_resources},
         {"Landroid/content/res/Resources;", "getString", "(I)Ljava/lang/String;",
          native_resources_get_string},
+        {"Landroid/content/res/Resources;", "getConfiguration",
+         "()Landroid/content/res/Configuration;", native_resources_get_configuration},
         {"Landroid/content/Context;", "getTheme", "()Landroid/content/res/Resources$Theme;",
          native_get_theme},
         {"Landroid/content/res/Resources$Theme;", "resolveAttribute",
@@ -376,6 +427,8 @@ int native_register_activity(Runtime *rt)
          "(Ljava/lang/String;I)Landroid/content/SharedPreferences;", native_get_shared_preferences},
         {"Landroid/content/SharedPreferences;", "getInt", "(Ljava/lang/String;I)I",
          native_prefs_get_int},
+        {"Landroid/content/SharedPreferences;", "getString",
+         "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", native_prefs_get_string},
     };
 
     if (native_bind(rt, rows, sizeof(rows) / sizeof(rows[0])) != 0 ||

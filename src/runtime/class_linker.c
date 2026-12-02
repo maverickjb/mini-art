@@ -324,6 +324,22 @@ ArtField *class_linker_find_static(ArtClass *klass, const char *name)
     return NULL;
 }
 
+ArtField *class_linker_find_static_type(ArtClass *klass, const char *type)
+{
+    uint32_t i;
+
+    if (klass == NULL || type == NULL) {
+        return NULL;
+    }
+    for (i = 0; i < klass->static_count; i++) {
+        if (klass->static_fields[i].type != NULL &&
+            strcmp(klass->static_fields[i].type, type) == 0) {
+            return &klass->static_fields[i];
+        }
+    }
+    return NULL;
+}
+
 JValue *class_linker_static_value(ArtField *field)
 {
     if (field == NULL || field->declaring == NULL || field->slot >= field->declaring->static_count) {

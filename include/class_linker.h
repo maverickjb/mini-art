@@ -17,6 +17,7 @@ ArtClass *class_linker_super(const ArtClass *klass);
 const char *class_linker_descriptor(const ArtClass *klass);
 ArtMethod *class_linker_find_declared(const ArtClass *klass, const char *name, const char *proto);
 ArtField *class_linker_find_static(ArtClass *klass, const char *name);
+ArtField *class_linker_find_static_type(ArtClass *klass, const char *type);
 int class_linker_define_static_int(ClassLinker *linker, const char *descriptor, const char *name,
                                    int32_t value);
 int class_linker_define_static_object(ClassLinker *linker, const char *descriptor,

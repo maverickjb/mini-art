@@ -495,6 +495,13 @@ static int assignable_from(const Runtime *rt, const char *object_desc, const cha
     if (strcmp(object_desc, target) == 0) {
         return 1;
     }
+    /* A reference array is assignable when its element type is. Primitive arrays only match themselves. */
+    if (object_desc[0] == '[' && target[0] == '[') {
+        if (object_desc[1] != 'L' && object_desc[1] != '[') {
+            return 0;
+        }
+        return assignable_from(rt, object_desc + 1, target + 1, depth + 1);
+    }
     match.runtime = rt;
     match.target = target;
     match.depth = depth;
