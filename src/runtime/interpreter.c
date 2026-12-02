@@ -101,6 +101,7 @@ enum {
     OP_GOTO_16 = 0x29,
     OP_GOTO_32 = 0x2a,
     OP_PACKED_SWITCH = 0x2b,
+    OP_SPARSE_SWITCH = 0x2c,
     OP_CMPL_FLOAT = 0x2d,
     OP_CMPG_FLOAT = 0x2e,
     OP_CMPL_DOUBLE = 0x2f,
@@ -861,6 +862,88 @@ static int execute_packed_switch(InterpreterFrame *frame, uint16_t instruction, 
         return -1;
     }
     fprintf(stderr, "packed-switch v%u %d -> %+d\n", reg, key, branch);
+    branch_to(frame, start, branch);
+    return 0;
+}
+
+static int32_t payload_s32(const uint16_t *payload, uint32_t unit)
+{
+    return (int32_t)((uint32_t)payload[unit] | ((uint32_t)payload[unit + 1] << 16));
+}
+
+/* 31t: sparse-switch vAA, +BBBBBBBB. The payload is ident 0x0200, size, size sorted keys, then size branch offsets. */
+static int execute_sparse_switch(InterpreterFrame *frame, uint16_t instruction, uint32_t start)
+{
+    unsigned reg = instruction >> 8;
+    uint16_t lo;
+    uint16_t hi;
+    int32_t payload_offset;
+    int64_t target;
+    const uint16_t *payload;
+    uint32_t payload_at;
+    uint32_t size;
+    int32_t key;
+    JValue slot;
+    int32_t low;
+    int32_t high;
+    int32_t found;
+    int32_t branch;
+    uint64_t units;
+
+    if (fetch_u16(frame, &lo) != 0 || fetch_u16(frame, &hi) != 0 ||
+        read_register(frame, reg, &slot) != 0) {
+        return -1;
+    }
+    payload_offset = (int32_t)((uint32_t)lo | ((uint32_t)hi << 16));
+    target = (int64_t)start + payload_offset;
+    if (target < 0 || target > frame->insn_count ||
+        frame->insn_count - (uint32_t)target < 2) {
+        return -1;
+    }
+    payload_at = (uint32_t)target;
+    if ((payload_at & 1) != 0) {
+        return -1;
+    }
+    payload = frame->insns + payload_at;
+    if (payload[0] != 0x0200) {
+        return -1;
+    }
+    size = payload[1];
+    units = 2 + (uint64_t)size * 4;
+    if (units > frame->insn_count - payload_at) {
+        return -1;
+    }
+    if (((uint64_t)slot.j >> 32) != 0) {
+        return -1;
+    }
+    key = (int32_t)(uint32_t)slot.j;
+    low = 0;
+    high = (int32_t)size - 1;
+    found = -1;
+    while (low <= high) {
+        int32_t mid = low + (high - low) / 2;
+        int32_t candidate = payload_s32(payload, 2 + (uint32_t)mid * 2);
+
+        if (candidate == key) {
+            found = mid;
+            break;
+        }
+        if (candidate < key) {
+            low = mid + 1;
+        } else {
+            high = mid - 1;
+        }
+    }
+    if (found < 0) {
+        fprintf(stderr, "sparse-switch v%u %d fall\n", reg, key);
+        return 0;
+    }
+    branch = payload_s32(payload, 2 + size * 2 + (uint32_t)found * 2);
+    target = (int64_t)start + branch;
+    if (target < 0 || target >= frame->insn_count) {
+        return -1;
+    }
+    fprintf(stderr, "sparse-switch v%u %d -> %+d\n", reg, key, branch);
     branch_to(frame, start, branch);
     return 0;
 }
@@ -2667,6 +2750,9 @@ static int execute_method(InterpreterFrame *frame)
             break;
         case OP_PACKED_SWITCH:
             failed = execute_packed_switch(frame, instruction, start) != 0;
+            break;
+        case OP_SPARSE_SWITCH:
+            failed = execute_sparse_switch(frame, instruction, start) != 0;
             break;
         case OP_CMPL_FLOAT:
         case OP_CMPG_FLOAT:
