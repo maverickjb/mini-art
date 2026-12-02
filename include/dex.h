@@ -35,6 +35,10 @@ ArtMethod **dex_file_resolved_method(DexFile *dex, uint32_t method_idx);
 int dex_file_find_method(const DexFile *dex, const char *class_desc,
                          const char *name, const char *proto, uint32_t *out_method_idx);
 const char *dex_file_superclass(const DexFile *dex, const char *class_desc);
+/* Visits the interfaces named by class_desc. visit returns non-zero to stop.
+ * Returns 0 when the class is in this DEX, 1 when it is not, and -1 when the list is malformed. */
+int dex_file_visit_interfaces(const DexFile *dex, const char *class_desc,
+                              int (*visit)(void *user, const char *iface), void *user);
 
 struct DexDeclaredMethod {
     uint32_t method_idx;

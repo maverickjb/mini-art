@@ -463,11 +463,60 @@ const char *runtime_super_descriptor(Runtime *rt, const char *descriptor)
     return super_of(rt, descriptor);
 }
 
+struct IfaceMatch {
+    const Runtime *runtime;
+    const char *target;
+    int depth;
+    int found;
+};
+
+static int assignable_from(const Runtime *rt, const char *object_desc, const char *target, int depth);
+
+static int iface_matches(void *user, const char *iface)
+{
+    struct IfaceMatch *match = user;
+
+    if (assignable_from(match->runtime, iface, match->target, match->depth + 1)) {
+        match->found = 1;
+        return 1;
+    }
+    return 0;
+}
+
+/* A class is assignable to a type it equals, to an interface it implements, or to a type its superclass reaches. */
+static int assignable_from(const Runtime *rt, const char *object_desc, const char *target, int depth)
+{
+    struct IfaceMatch match;
+    size_t i;
+
+    if (object_desc == NULL || depth > 32) {
+        return 0;
+    }
+    if (strcmp(object_desc, target) == 0) {
+        return 1;
+    }
+    match.runtime = rt;
+    match.target = target;
+    match.depth = depth;
+    match.found = 0;
+    for (i = 0; i < rt->dex_count; i++) {
+        int found = dex_file_visit_interfaces(rt->dexes[i], object_desc, iface_matches, &match);
+
+        if (found < 0) {
+            return 0;
+        }
+        if (match.found) {
+            return 1;
+        }
+        if (found == 0) {
+            break;
+        }
+    }
+    return assignable_from(rt, super_of(rt, object_desc), target, depth + 1);
+}
+
 int runtime_is_assignable(Runtime *rt, const char *object_desc, const char *target)
 {
-    const char *cursor;
-    int depth;
-
     if (rt == NULL || object_desc == NULL || target == NULL) {
         return 0;
     }
@@ -478,13 +527,7 @@ int runtime_is_assignable(Runtime *rt, const char *object_desc, const char *targ
         strcmp(object_desc, "Ljava/lang/String;") == 0) {
         return 1;
     }
-    for (cursor = object_desc, depth = 0; cursor != NULL && depth < 32; depth++) {
-        if (strcmp(cursor, target) == 0) {
-            return 1;
-        }
-        cursor = super_of(rt, cursor);
-    }
-    return 0;
+    return assignable_from(rt, object_desc, target, 0);
 }
 
 JavaObject *runtime_class_object(Runtime *rt, const char *descriptor)

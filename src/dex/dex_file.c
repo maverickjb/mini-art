@@ -898,6 +898,56 @@ int dex_file_visit_classes(const DexFile *dex,
     return 0;
 }
 
+int dex_file_visit_interfaces(const DexFile *dex, const char *class_desc,
+                              int (*visit)(void *user, const char *iface), void *user)
+{
+    uint32_t i;
+
+    if (dex == NULL || class_desc == NULL || visit == NULL) {
+        return -1;
+    }
+    for (i = 0; i < dex->class_defs_size; i++) {
+        uint32_t class_off = dex->class_defs_off + i * 32;
+        uint32_t type_idx;
+        uint32_t ifaces_off;
+        const char *desc;
+        uint32_t count;
+        uint32_t k;
+
+        if (read_u32(dex, class_off, &type_idx) != 0 || read_u32(dex, class_off + 12, &ifaces_off) != 0) {
+            return -1;
+        }
+        desc = type_descriptor(dex, type_idx);
+        if (desc == NULL || strcmp(desc, class_desc) != 0) {
+            continue;
+        }
+        if (ifaces_off == 0) {
+            return 0;
+        }
+        if (ifaces_off > dex->size || dex->size - ifaces_off < 4 ||
+            read_u32(dex, ifaces_off, &count) != 0) {
+            return -1;
+        }
+        if ((uint64_t)count * 2 > dex->size - ifaces_off - 4) {
+            return -1;
+        }
+        for (k = 0; k < count; k++) {
+            uint16_t iface_idx;
+            const char *iface;
+
+            if (read_u16(dex, ifaces_off + 4 + k * 2, &iface_idx) != 0) {
+                return -1;
+            }
+            iface = type_descriptor(dex, iface_idx);
+            if (iface == NULL || visit(user, iface) != 0) {
+                return iface == NULL ? -1 : 0;
+            }
+        }
+        return 0;
+    }
+    return 1;
+}
+
 const char *dex_file_superclass(const DexFile *dex, const char *class_desc)
 {
     uint32_t i;
