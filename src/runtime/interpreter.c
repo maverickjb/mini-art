@@ -94,6 +94,7 @@ enum {
     OP_NEW_INSTANCE = 0x22,
     OP_NEW_ARRAY = 0x23,
     OP_FILLED_NEW_ARRAY = 0x24,
+    OP_FILLED_NEW_ARRAY_RANGE = 0x25,
     OP_FILL_ARRAY_DATA = 0x26,
     OP_THROW = 0x27,
     OP_GOTO = 0x28,
@@ -1125,6 +1126,49 @@ static int execute_new_array(InterpreterFrame *frame, uint16_t instruction)
     return set_register(frame, dest, value);
 }
 
+/* 35c and 3rc. The array is the result of the instruction, read by move-result-object.
+ * sources is the 35c register list. A NULL sources list means the contiguous range starting at first. */
+static int finish_filled_array(InterpreterFrame *frame, const char *desc, unsigned first,
+                               const unsigned *sources, unsigned count)
+{
+    JavaObject *array;
+    void **slots;
+    unsigned i;
+
+    if (desc == NULL || desc[0] != '[' || (desc[1] != 'L' && desc[1] != '[')) {
+        return -1;
+    }
+    if (sources == NULL) {
+        if (count > 0 &&
+            (first >= frame->register_count || count > frame->register_count - first)) {
+            return -1;
+        }
+    } else {
+        for (i = 0; i < count; i++) {
+            if (sources[i] >= frame->register_count) {
+                return -1;
+            }
+        }
+    }
+    array = java_object_new_array(frame->runtime, desc, (int32_t)count);
+    if (array == NULL) {
+        return -1;
+    }
+    if (count > 0) {
+        if (java_object_array_data(array, NULL, NULL, (void **)&slots) != 0 || slots == NULL) {
+            return -1;
+        }
+        for (i = 0; i < count; i++) {
+            unsigned reg = sources != NULL ? sources[i] : first + i;
+            slots[i] = frame->registers[reg].l;
+        }
+    }
+    memset(&frame->result, 0, sizeof(frame->result));
+    frame->result.l = array;
+    fprintf(stderr, "filled-new-array%s %s [%u]\n", sources == NULL ? "/range" : "", desc, count);
+    return 0;
+}
+
 /* 35c. The array is the result of the instruction, read by move-result-object. */
 static int execute_filled_new_array(InterpreterFrame *frame, uint16_t instruction)
 {
@@ -1133,9 +1177,6 @@ static int execute_filled_new_array(InterpreterFrame *frame, uint16_t instructio
     uint16_t type_idx;
     uint16_t reg_word;
     const char *desc;
-    JavaObject *array;
-    void **slots;
-    unsigned i;
 
     if (argc > 5 || fetch_u16(frame, &type_idx) != 0 || fetch_u16(frame, &reg_word) != 0) {
         return -1;
@@ -1146,30 +1187,22 @@ static int execute_filled_new_array(InterpreterFrame *frame, uint16_t instructio
     sources[3] = (reg_word >> 12) & 0xf;
     sources[4] = (instruction >> 8) & 0xf;
     desc = dex_file_type(art_method_dex(frame->method), type_idx);
-    if (desc == NULL || desc[0] != '[' || (desc[1] != 'L' && desc[1] != '[')) {
+    return finish_filled_array(frame, desc, 0, sources, argc);
+}
+
+/* 3rc: AA|op BBBB CCCC. Elements are the contiguous registers vCCCC .. vCCCC+AA-1. */
+static int execute_filled_new_array_range(InterpreterFrame *frame, uint16_t instruction)
+{
+    unsigned count = instruction >> 8;
+    uint16_t type_idx;
+    uint16_t first;
+    const char *desc;
+
+    if (fetch_u16(frame, &type_idx) != 0 || fetch_u16(frame, &first) != 0) {
         return -1;
     }
-    for (i = 0; i < argc; i++) {
-        if (sources[i] >= frame->register_count) {
-            return -1;
-        }
-    }
-    array = java_object_new_array(frame->runtime, desc, (int32_t)argc);
-    if (array == NULL) {
-        return -1;
-    }
-    if (argc > 0) {
-        if (java_object_array_data(array, NULL, NULL, (void **)&slots) != 0 || slots == NULL) {
-            return -1;
-        }
-        for (i = 0; i < argc; i++) {
-            slots[i] = frame->registers[sources[i]].l;
-        }
-    }
-    memset(&frame->result, 0, sizeof(frame->result));
-    frame->result.l = array;
-    fprintf(stderr, "filled-new-array %s [%u]\n", desc, argc);
-    return 0;
+    desc = dex_file_type(art_method_dex(frame->method), type_idx);
+    return finish_filled_array(frame, desc, first, NULL, count);
 }
 
 static int execute_fill_array_data(InterpreterFrame *frame, uint16_t instruction, uint32_t start)
@@ -2594,6 +2627,9 @@ static int execute_method(InterpreterFrame *frame)
             break;
         case OP_FILLED_NEW_ARRAY:
             failed = execute_filled_new_array(frame, instruction) != 0;
+            break;
+        case OP_FILLED_NEW_ARRAY_RANGE:
+            failed = execute_filled_new_array_range(frame, instruction) != 0;
             break;
         case OP_FILL_ARRAY_DATA:
             failed = execute_fill_array_data(frame, instruction, start) != 0;
