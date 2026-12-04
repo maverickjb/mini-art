@@ -449,6 +449,62 @@ static int native_parse_boolean(Runtime *rt, const JValue *args, uint32_t argc, 
     return 0;
 }
 
+static JavaObject *boolean_instance(Runtime *rt, int value)
+{
+    static JavaObject *cached[2];
+    JavaObject *object;
+    JValue stored;
+
+    value = value != 0;
+    if (cached[value] != NULL) {
+        return cached[value];
+    }
+    object = java_object_new(rt, "Ljava/lang/Boolean;");
+    if (object == NULL) {
+        return NULL;
+    }
+    java_object_set_text(object, value ? "true" : "false");
+    memset(&stored, 0, sizeof(stored));
+    stored.i = value;
+    if (java_object_set_field(object, "value", stored) != 0) {
+        return NULL;
+    }
+    cached[value] = object;
+    return object;
+}
+
+static int native_boolean_value_of(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    JavaObject *object;
+
+    if (argc < 1 || result == NULL) {
+        return -1;
+    }
+    object = boolean_instance(rt, args[0].i);
+    if (object == NULL) {
+        return -1;
+    }
+    fprintf(stderr, "Boolean.valueOf %s\n", args[0].i != 0 ? "true" : "false");
+    result->l = object;
+    return 0;
+}
+
+static int native_boolean_boolean_value(Runtime *rt, const JValue *args, uint32_t argc,
+                                         JValue *result)
+{
+    JValue stored;
+
+    (void)rt;
+    if (argc < 1 || result == NULL || !java_object_check(args[0].l)) {
+        return -1;
+    }
+    memset(&stored, 0, sizeof(stored));
+    java_object_get_field(args[0].l, "value", &stored);
+    result->i = stored.i != 0;
+    fprintf(stderr, "Boolean.booleanValue %s\n", result->i != 0 ? "true" : "false");
+    return 0;
+}
+
 int native_register_string(Runtime *rt)
 {
     static const struct NativeBinding rows[] = {
@@ -479,6 +535,8 @@ int native_register_string(Runtime *rt)
         {"Ljava/lang/Integer;", "parseInt", "(Ljava/lang/String;)I", native_parse_int},
         {"Ljava/lang/Double;", "parseDouble", "(Ljava/lang/String;)D", native_parse_double},
         {"Ljava/lang/Boolean;", "parseBoolean", "(Ljava/lang/String;)Z", native_parse_boolean},
+        {"Ljava/lang/Boolean;", "valueOf", "(Z)Ljava/lang/Boolean;", native_boolean_value_of},
+        {"Ljava/lang/Boolean;", "booleanValue", "()Z", native_boolean_boolean_value},
     };
 
     return native_bind(rt, rows, sizeof(rows) / sizeof(rows[0]));

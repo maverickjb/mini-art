@@ -526,6 +526,41 @@ static int native_view_set_focusable(Runtime *rt, const JValue *args, uint32_t a
     return 0;
 }
 
+static int native_view_get_system_ui_visibility(Runtime *rt, const JValue *args, uint32_t argc,
+                                                JValue *result)
+{
+    JValue stored;
+
+    (void)rt;
+    if (argc < 1 || result == NULL || !java_object_check(args[0].l)) {
+        return -1;
+    }
+    memset(&stored, 0, sizeof(stored));
+    java_object_get_field(args[0].l, "systemUiVisibility", &stored);
+    result->i = stored.i;
+    fprintf(stderr, "View.getSystemUiVisibility %#x\n", result->i);
+    return 0;
+}
+
+static int native_view_set_system_ui_visibility(Runtime *rt, const JValue *args, uint32_t argc,
+                                                JValue *result)
+{
+    JValue stored;
+
+    (void)rt;
+    (void)result;
+    if (argc < 2 || !java_object_check(args[0].l)) {
+        return -1;
+    }
+    memset(&stored, 0, sizeof(stored));
+    stored.i = args[1].i;
+    if (java_object_set_field(args[0].l, "systemUiVisibility", stored) != 0) {
+        return -1;
+    }
+    fprintf(stderr, "View.setSystemUiVisibility %#x\n", args[1].i);
+    return 0;
+}
+
 static int native_surface_holder_add_callback(Runtime *rt, const JValue *args, uint32_t argc,
                                               JValue *result)
 {
@@ -820,6 +855,23 @@ static int native_set_click_listener(Runtime *rt, const JValue *args, uint32_t a
     return 0;
 }
 
+static int native_color_argb(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    unsigned color;
+
+    (void)rt;
+    if (argc < 4 || result == NULL) {
+        return -1;
+    }
+    color = ((unsigned)args[0].i << 24) | ((unsigned)args[1].i << 16) | ((unsigned)args[2].i << 8) |
+            (unsigned)args[3].i;
+    memset(result, 0, sizeof(*result));
+    result->i = (int32_t)color;
+    fprintf(stderr, "Color.argb %d,%d,%d,%d -> %#x\n", args[0].i, args[1].i, args[2].i, args[3].i,
+            color);
+    return 0;
+}
+
 int native_register_widget(Runtime *rt)
 {
     static const struct NativeBinding rows[] = {
@@ -829,6 +881,7 @@ int native_register_widget(Runtime *rt)
          "(Landroid/content/Context;Ljava/lang/CharSequence;I)Landroid/widget/Toast;",
          native_toast_make_char_sequence},
         {"Landroid/widget/Toast;", "show", "()V", native_toast_show},
+        {"Landroid/graphics/Color;", "argb", "(IIII)I", native_color_argb},
         {"Landroid/widget/TextView;", "getText", "()Ljava/lang/CharSequence;", native_get_text},
         {"Landroid/widget/TextView;", "setText", "(Ljava/lang/CharSequence;)V", native_set_text},
         {"Landroid/widget/Button;", "getText", "()Ljava/lang/CharSequence;", native_get_text},
@@ -861,6 +914,8 @@ int native_register_widget(Runtime *rt)
         {"Landroid/view/MotionEvent;", "getY", "()F", native_motion_get_y},
         {"Landroid/view/MotionEvent;", "getAction", "()I", native_motion_get_action},
         {"Landroid/view/View;", "setFocusable", "(Z)V", native_view_set_focusable},
+        {"Landroid/view/View;", "getSystemUiVisibility", "()I", native_view_get_system_ui_visibility},
+        {"Landroid/view/View;", "setSystemUiVisibility", "(I)V", native_view_set_system_ui_visibility},
         {"Landroid/graphics/Paint;", "<init>", "(I)V", native_paint_init},
         {"Landroid/graphics/Paint;", "setShader", "(Landroid/graphics/Shader;)Landroid/graphics/Shader;",
          native_paint_set_shader},

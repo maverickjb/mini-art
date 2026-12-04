@@ -481,12 +481,108 @@ static int native_get_layout_inflater(Runtime *rt, const JValue *args, uint32_t 
 
 static int native_window_add_flags(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
+    JValue stored;
+
     (void)rt;
     (void)result;
-    if (argc < 2) {
+    if (argc < 2 || !java_object_check(args[0].l)) {
         return -1;
     }
-    fprintf(stderr, "Window.addFlags %#x\n", (unsigned)args[1].i);
+    memset(&stored, 0, sizeof(stored));
+    java_object_get_field(args[0].l, "flags", &stored);
+    stored.i |= args[1].i;
+    if (java_object_set_field(args[0].l, "flags", stored) != 0) {
+        return -1;
+    }
+    fprintf(stderr, "Window.addFlags %#x -> %#x\n", (unsigned)args[1].i, (unsigned)stored.i);
+    return 0;
+}
+
+static int native_window_clear_flags(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    JValue stored;
+
+    (void)rt;
+    (void)result;
+    if (argc < 2 || !java_object_check(args[0].l)) {
+        return -1;
+    }
+    memset(&stored, 0, sizeof(stored));
+    java_object_get_field(args[0].l, "flags", &stored);
+    stored.i &= ~args[1].i;
+    if (java_object_set_field(args[0].l, "flags", stored) != 0) {
+        return -1;
+    }
+    fprintf(stderr, "Window.clearFlags %#x -> %#x\n", (unsigned)args[1].i, (unsigned)stored.i);
+    return 0;
+}
+
+static int native_window_get_attributes(Runtime *rt, const JValue *args, uint32_t argc,
+                                        JValue *result)
+{
+    JavaObject *attributes;
+    JValue stored;
+    JValue cutout;
+
+    if (argc < 1 || result == NULL || !java_object_check(args[0].l)) {
+        return -1;
+    }
+    memset(&stored, 0, sizeof(stored));
+    java_object_get_field(args[0].l, "attributes", &stored);
+    if (!java_object_check(stored.l)) {
+        attributes = java_object_new(rt, "Landroid/view/WindowManager$LayoutParams;");
+        if (attributes == NULL) {
+            return -1;
+        }
+        memset(&cutout, 0, sizeof(cutout));
+        if (java_object_set_field(attributes, "layoutInDisplayCutoutMode", cutout) != 0) {
+            return -1;
+        }
+        stored.l = attributes;
+        if (java_object_set_field(args[0].l, "attributes", stored) != 0) {
+            return -1;
+        }
+    }
+    fprintf(stderr, "Window.getAttributes\n");
+    result->l = stored.l;
+    return 0;
+}
+
+static int native_window_set_status_bar_color(Runtime *rt, const JValue *args, uint32_t argc,
+                                              JValue *result)
+{
+    JValue stored;
+
+    (void)rt;
+    (void)result;
+    if (argc < 2 || !java_object_check(args[0].l)) {
+        return -1;
+    }
+    memset(&stored, 0, sizeof(stored));
+    stored.i = args[1].i;
+    if (java_object_set_field(args[0].l, "statusBarColor", stored) != 0) {
+        return -1;
+    }
+    fprintf(stderr, "Window.setStatusBarColor %#x\n", (unsigned)args[1].i);
+    return 0;
+}
+
+static int native_window_set_navigation_bar_color(Runtime *rt, const JValue *args, uint32_t argc,
+                                                  JValue *result)
+{
+    JValue stored;
+
+    (void)rt;
+    (void)result;
+    if (argc < 2 || !java_object_check(args[0].l)) {
+        return -1;
+    }
+    memset(&stored, 0, sizeof(stored));
+    stored.i = args[1].i;
+    if (java_object_set_field(args[0].l, "navigationBarColor", stored) != 0) {
+        return -1;
+    }
+    fprintf(stderr, "Window.setNavigationBarColor %#x\n", (unsigned)args[1].i);
     return 0;
 }
 
@@ -502,6 +598,32 @@ static int native_peek_decor_view(Runtime *rt, const JValue *args, uint32_t argc
     java_object_get_field(args[0].l, "decor", &stored);
     result->l = java_object_check(stored.l) ? stored.l : NULL;
     fprintf(stderr, "Window.peekDecorView %s\n", result->l != NULL ? "view" : "null");
+    return 0;
+}
+
+static int native_get_decor_view(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    JavaObject *decor;
+    JValue stored;
+
+    if (argc < 1 || result == NULL || !java_object_check(args[0].l)) {
+        return -1;
+    }
+    memset(&stored, 0, sizeof(stored));
+    java_object_get_field(args[0].l, "decor", &stored);
+    if (!java_object_check(stored.l)) {
+        decor = java_object_new(rt, "Landroid/view/View;");
+        if (decor == NULL) {
+            return -1;
+        }
+        memset(&stored, 0, sizeof(stored));
+        stored.l = decor;
+        if (java_object_set_field(args[0].l, "decor", stored) != 0) {
+            return -1;
+        }
+    }
+    fprintf(stderr, "Window.getDecorView\n");
+    result->l = stored.l;
     return 0;
 }
 
@@ -611,6 +733,17 @@ static int native_get_resources(Runtime *rt, const JValue *args, uint32_t argc, 
     fprintf(stderr, "getResources\n");
     result->l = stored.l;
     return 0;
+}
+
+static int native_view_get_resources(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    int status;
+
+    status = native_get_resources(rt, args, argc, result);
+    if (status == 0) {
+        fprintf(stderr, "View.getResources\n");
+    }
+    return status;
 }
 
 static int native_resources_get_configuration(Runtime *rt, const JValue *args, uint32_t argc,
@@ -828,7 +961,14 @@ int native_register_activity(Runtime *rt)
         {"Landroid/app/Activity;", "getLayoutInflater", "()Landroid/view/LayoutInflater;",
          native_get_layout_inflater},
         {"Landroid/view/Window;", "addFlags", "(I)V", native_window_add_flags},
+        {"Landroid/view/Window;", "clearFlags", "(I)V", native_window_clear_flags},
+        {"Landroid/view/Window;", "getAttributes", "()Landroid/view/WindowManager$LayoutParams;",
+         native_window_get_attributes},
+        {"Landroid/view/Window;", "setStatusBarColor", "(I)V", native_window_set_status_bar_color},
+        {"Landroid/view/Window;", "setNavigationBarColor", "(I)V",
+         native_window_set_navigation_bar_color},
         {"Landroid/view/Window;", "peekDecorView", "()Landroid/view/View;", native_peek_decor_view},
+        {"Landroid/view/Window;", "getDecorView", "()Landroid/view/View;", native_get_decor_view},
         {"Landroid/app/Activity;", "finish", "()V", native_return_void},
         {"Landroid/app/Activity;", "setTitle", "(Ljava/lang/CharSequence;)V", native_set_title},
         {"Landroid/app/Activity;", "setTitle", "(I)V", native_set_title_resource},
@@ -848,6 +988,8 @@ int native_register_activity(Runtime *rt)
          native_get_package_name},
         {"Landroid/content/Context;", "getResources", "()Landroid/content/res/Resources;",
          native_get_resources},
+        {"Landroid/view/View;", "getResources", "()Landroid/content/res/Resources;",
+         native_view_get_resources},
         {"Landroid/content/res/Resources;", "getString", "(I)Ljava/lang/String;",
          native_resources_get_string},
         {"Landroid/content/Context;", "getString", "(I)Ljava/lang/String;",
