@@ -23,6 +23,21 @@ static int native_current_time_millis(Runtime *rt, const JValue *args, uint32_t 
     return 0;
 }
 
+static int native_uptime_millis(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    struct timespec ts;
+
+    (void)rt;
+    (void)args;
+    (void)argc;
+    if (result == NULL || clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
+        return -1;
+    }
+    result->j = (int64_t)ts.tv_sec * 1000 + (int64_t)ts.tv_nsec / 1000000;
+    fprintf(stderr, "SystemClock.uptimeMillis %lld\n", (long long)result->j);
+    return 0;
+}
+
 static int native_weak_reference_init(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     JValue stored;
@@ -39,6 +54,95 @@ static int native_weak_reference_init(Runtime *rt, const JValue *args, uint32_t 
     }
     fprintf(stderr, "WeakReference.<init> %s\n",
             java_object_check(args[1].l) ? java_object_class(args[1].l) : "null");
+    return 0;
+}
+
+static int native_atomic_integer_init(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    JValue stored;
+
+    (void)rt;
+    (void)result;
+    if (argc < 2 || !java_object_check(args[0].l)) {
+        return -1;
+    }
+    memset(&stored, 0, sizeof(stored));
+    stored.i = args[1].i;
+    if (java_object_set_field(args[0].l, "value", stored) != 0) {
+        return -1;
+    }
+    fprintf(stderr, "AtomicInteger.<init> %d\n", args[1].i);
+    return 0;
+}
+
+struct HashEntry {
+    JavaObject *map;
+    void *key;
+    void *value;
+    struct HashEntry *next;
+};
+
+static struct HashEntry *hash_entries;
+
+static struct HashEntry *hash_find(JavaObject *map, void *key)
+{
+    struct HashEntry *entry;
+
+    for (entry = hash_entries; entry != NULL; entry = entry->next) {
+        if (entry->map == map && entry->key == key) {
+            return entry;
+        }
+    }
+    return NULL;
+}
+
+static const char *ref_class(void *value)
+{
+    return java_object_check(value) ? java_object_class(value) : "null";
+}
+
+static int native_hash_map_get(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    struct HashEntry *entry;
+
+    (void)rt;
+    if (argc < 2 || result == NULL || !java_object_check(args[0].l)) {
+        return -1;
+    }
+    entry = hash_find(args[0].l, args[1].l);
+    memset(result, 0, sizeof(*result));
+    result->l = entry != NULL ? entry->value : NULL;
+    fprintf(stderr, "HashMap.get %s -> %s\n", ref_class(args[1].l), ref_class(result->l));
+    return 0;
+}
+
+static int native_hash_map_put(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    struct HashEntry *entry;
+    void *previous = NULL;
+
+    (void)rt;
+    if (argc < 3 || result == NULL || !java_object_check(args[0].l)) {
+        return -1;
+    }
+    entry = hash_find(args[0].l, args[1].l);
+    if (entry != NULL) {
+        previous = entry->value;
+        entry->value = args[2].l;
+    } else {
+        entry = calloc(1, sizeof(*entry));
+        if (entry == NULL) {
+            return -1;
+        }
+        entry->map = args[0].l;
+        entry->key = args[1].l;
+        entry->value = args[2].l;
+        entry->next = hash_entries;
+        hash_entries = entry;
+    }
+    memset(result, 0, sizeof(*result));
+    result->l = previous;
+    fprintf(stderr, "HashMap.put %s -> %s\n", ref_class(args[1].l), ref_class(args[2].l));
     return 0;
 }
 
@@ -273,8 +377,14 @@ int native_register_system(Runtime *rt)
     static const struct NativeBinding rows[] = {
         {"Ljava/lang/System;", "currentTimeMillis", "()J", native_current_time_millis},
         {"Ljava/lang/System;", "loadLibrary", "(Ljava/lang/String;)V", native_load_library},
+        {"Landroid/os/SystemClock;", "uptimeMillis", "()J", native_uptime_millis},
         {"Ljava/lang/ref/WeakReference;", "<init>", "(Ljava/lang/Object;)V",
          native_weak_reference_init},
+        {"Ljava/util/concurrent/atomic/AtomicInteger;", "<init>", "(I)V",
+         native_atomic_integer_init},
+        {"Ljava/util/HashMap;", "get", "(Ljava/lang/Object;)Ljava/lang/Object;", native_hash_map_get},
+        {"Ljava/util/HashMap;", "put", "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
+         native_hash_map_put},
     };
 
     return native_bind(rt, rows, sizeof(rows) / sizeof(rows[0]));

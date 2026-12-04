@@ -29,6 +29,26 @@ static const char *const abstract_set_interfaces[] = {
     "Ljava/util/Set;",
 };
 
+static const char *const map_interfaces[] = {
+    "Ljava/util/Map;",
+};
+
+static const char *const list_interfaces[] = {
+    "Ljava/util/Collection;",
+};
+
+static const char *const abstract_list_interfaces[] = {
+    "Ljava/util/List;",
+};
+
+static const char *const executor_service_interfaces[] = {
+    "Ljava/util/concurrent/Executor;",
+};
+
+static const char *const abstract_executor_interfaces[] = {
+    "Ljava/util/concurrent/ExecutorService;",
+};
+
 /* Relations that hold for the API levels mini-art runs. A later level that
  * changes a superclass or interface gets its own FrameworkMetadata row. */
 static const FrameworkClassDef kClasses[] = {
@@ -45,6 +65,19 @@ static const FrameworkClassDef kClasses[] = {
     {"Ljava/util/AbstractCollection;", "Ljava/lang/Object;", abstract_collection_interfaces, 1},
     {"Ljava/util/AbstractSet;", "Ljava/util/AbstractCollection;", abstract_set_interfaces, 1},
     {"Ljava/util/concurrent/CopyOnWriteArraySet;", "Ljava/util/AbstractSet;", NULL, 0},
+    {"Ljava/util/Map;", "Ljava/lang/Object;", NULL, 0},
+    {"Ljava/util/AbstractMap;", "Ljava/lang/Object;", map_interfaces, 1},
+    {"Ljava/util/HashMap;", "Ljava/util/AbstractMap;", map_interfaces, 1},
+    {"Ljava/util/LinkedHashMap;", "Ljava/util/HashMap;", map_interfaces, 1},
+    {"Ljava/util/List;", "Ljava/lang/Object;", list_interfaces, 1},
+    {"Ljava/util/AbstractList;", "Ljava/util/AbstractCollection;", abstract_list_interfaces, 1},
+    {"Ljava/util/ArrayList;", "Ljava/util/AbstractList;", abstract_list_interfaces, 1},
+    {"Ljava/util/concurrent/Executor;", "Ljava/lang/Object;", NULL, 0},
+    {"Ljava/util/concurrent/ExecutorService;", "Ljava/lang/Object;", executor_service_interfaces, 1},
+    {"Ljava/util/concurrent/AbstractExecutorService;", "Ljava/lang/Object;",
+     abstract_executor_interfaces, 1},
+    {"Ljava/util/concurrent/ThreadPoolExecutor;", "Ljava/util/concurrent/AbstractExecutorService;",
+     abstract_executor_interfaces, 1},
     {"Landroid/content/Context;", "Ljava/lang/Object;", NULL, 0},
     {"Landroid/app/Activity;", "Landroid/content/Context;", NULL, 0},
     {"Landroid/view/View;", "Ljava/lang/Object;", NULL, 0},

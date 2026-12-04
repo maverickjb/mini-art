@@ -198,6 +198,110 @@ static int native_thread_sleep(Runtime *rt, const JValue *args, uint32_t argc, J
     return 0;
 }
 
+static int native_new_fixed_thread_pool(Runtime *rt, const JValue *args, uint32_t argc,
+                                        JValue *result)
+{
+    JavaObject *pool;
+    JValue stored;
+
+    if (argc < 2 || result == NULL || args[0].i <= 0) {
+        return -1;
+    }
+    pool = java_object_new(rt, "Ljava/util/concurrent/ThreadPoolExecutor;");
+    if (pool == NULL) {
+        return -1;
+    }
+    memset(&stored, 0, sizeof(stored));
+    stored.i = args[0].i;
+    if (java_object_set_field(pool, "nThreads", stored) != 0) {
+        return -1;
+    }
+    memset(&stored, 0, sizeof(stored));
+    stored.l = args[1].l;
+    if (java_object_set_field(pool, "factory", stored) != 0) {
+        return -1;
+    }
+    fprintf(stderr, "Executors.newFixedThreadPool %d\n", args[0].i);
+    result->l = pool;
+    return 0;
+}
+
+static int native_looper_get_main(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    static JavaObject *main_looper;
+
+    (void)args;
+    (void)argc;
+    if (result == NULL) {
+        return -1;
+    }
+    if (main_looper == NULL) {
+        main_looper = java_object_new(rt, "Landroid/os/Looper;");
+        if (main_looper == NULL) {
+            return -1;
+        }
+    }
+    fprintf(stderr, "Looper.getMainLooper\n");
+    result->l = main_looper;
+    return 0;
+}
+
+static JavaObject *java_main_thread(Runtime *rt)
+{
+    static JavaObject *main_thread;
+
+    if (main_thread == NULL) {
+        main_thread = java_object_new(rt, "Ljava/lang/Thread;");
+        if (main_thread != NULL) {
+            java_object_set_text(main_thread, "main");
+        }
+    }
+    return main_thread;
+}
+
+static int native_looper_get_thread(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    JavaObject *thread;
+    JValue stored;
+
+    if (argc < 1 || result == NULL || !java_object_check(args[0].l)) {
+        return -1;
+    }
+    memset(&stored, 0, sizeof(stored));
+    java_object_get_field(args[0].l, "thread", &stored);
+    if (!java_object_check(stored.l)) {
+        thread = java_main_thread(rt);
+        if (thread == NULL) {
+            return -1;
+        }
+        stored.l = thread;
+        if (java_object_set_field(args[0].l, "thread", stored) != 0) {
+            return -1;
+        }
+    }
+    fprintf(stderr, "Looper.getThread %s\n", java_object_text(stored.l));
+    result->l = stored.l;
+    return 0;
+}
+
+static int native_current_thread(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    JavaObject *thread;
+
+    (void)args;
+    (void)argc;
+    if (result == NULL) {
+        return -1;
+    }
+    thread = java_main_thread(rt);
+    if (thread == NULL) {
+        return -1;
+    }
+    fprintf(stderr, "Thread.currentThread %s\n", java_object_text(thread));
+    result->l = thread;
+    return 0;
+}
+
 int native_register_thread(Runtime *rt)
 {
     static const struct NativeBinding rows[] = {
@@ -205,6 +309,12 @@ int native_register_thread(Runtime *rt)
         {"Ljava/lang/Thread;", "start", "()V", native_thread_start},
         {"Ljava/lang/Thread;", "join", "()V", native_thread_join},
         {"Ljava/lang/Thread;", "sleep", "(J)V", native_thread_sleep},
+        {"Ljava/lang/Thread;", "currentThread", "()Ljava/lang/Thread;", native_current_thread},
+        {"Ljava/util/concurrent/Executors;", "newFixedThreadPool",
+         "(ILjava/util/concurrent/ThreadFactory;)Ljava/util/concurrent/ExecutorService;",
+         native_new_fixed_thread_pool},
+        {"Landroid/os/Looper;", "getMainLooper", "()Landroid/os/Looper;", native_looper_get_main},
+        {"Landroid/os/Looper;", "getThread", "()Ljava/lang/Thread;", native_looper_get_thread},
     };
 
     return native_bind(rt, rows, sizeof(rows) / sizeof(rows[0]));
