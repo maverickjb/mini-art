@@ -975,8 +975,6 @@ int native_register_activity(Runtime *rt)
         {"Landroid/app/Activity;", "startActivityIfNeeded", "(Landroid/content/Intent;I)Z",
          native_start_activity_if_needed},
         {"Landroidx/appcompat/app/AppCompatActivity;", "<init>", "()V", native_return_void},
-        {"Landroidx/appcompat/app/AppCompatActivity;", "onCreate", "(Landroid/os/Bundle;)V",
-         native_return_void},
         {"Landroidx/appcompat/app/AppCompatActivity;", "getLayoutInflater",
          "()Landroid/view/LayoutInflater;", native_get_layout_inflater},
         {"Landroidx/appcompat/app/AppCompatActivity;", "setTitle", "(Ljava/lang/CharSequence;)V",

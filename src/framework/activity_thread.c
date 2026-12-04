@@ -38,6 +38,7 @@ int activity_thread_launch(Runtime *rt, LoadedApk *loaded)
     size_t dex_count;
     size_t i;
     char descriptor[512];
+    ArtMethod *init;
     ArtMethod *on_create;
     JValue args[2];
     void *activity;
@@ -98,7 +99,6 @@ int activity_thread_launch(Runtime *rt, LoadedApk *loaded)
         class_descriptor(launcher, descriptor, sizeof(descriptor)) != 0) {
         goto out;
     }
-    fprintf(stderr, "call %s->onCreate(Landroid/os/Bundle;)V\n", descriptor);
     on_create = runtime_find_method(rt, descriptor, "onCreate", "(Landroid/os/Bundle;)V");
     if (on_create == NULL) {
         fprintf(stderr, "failed to find %s.onCreate\n", launcher);
@@ -113,8 +113,18 @@ int activity_thread_launch(Runtime *rt, LoadedApk *loaded)
     if (activity == NULL) {
         goto out;
     }
+    init = runtime_find_method(rt, descriptor, "<init>", "()V");
+    if (init == NULL) {
+        fprintf(stderr, "failed to find %s.<init>\n", launcher);
+        goto out;
+    }
     memset(args, 0, sizeof(args));
     args[0].l = activity;
+    if (runtime_invoke(rt, init, args, NULL) != 0) {
+        fprintf(stderr, "failed to run %s.<init>\n", launcher);
+        goto out;
+    }
+    fprintf(stderr, "call %s->onCreate(Landroid/os/Bundle;)V\n", descriptor);
     if (runtime_invoke(rt, on_create, args, NULL) != 0) {
         fprintf(stderr, "failed to run %s.onCreate\n", launcher);
         goto out;
