@@ -57,6 +57,23 @@ static int native_weak_reference_init(Runtime *rt, const JValue *args, uint32_t 
     return 0;
 }
 
+static int native_weak_reference_get(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    JValue stored;
+
+    (void)rt;
+    if (argc < 1 || result == NULL || !java_object_check(args[0].l)) {
+        return -1;
+    }
+    memset(&stored, 0, sizeof(stored));
+    java_object_get_field(args[0].l, "referent", &stored);
+    memset(result, 0, sizeof(*result));
+    result->l = stored.l;
+    fprintf(stderr, "WeakReference.get %s\n",
+            java_object_check(stored.l) ? java_object_class(stored.l) : "null");
+    return 0;
+}
+
 static int native_atomic_integer_init(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     JValue stored;
@@ -380,6 +397,7 @@ int native_register_system(Runtime *rt)
         {"Landroid/os/SystemClock;", "uptimeMillis", "()J", native_uptime_millis},
         {"Ljava/lang/ref/WeakReference;", "<init>", "(Ljava/lang/Object;)V",
          native_weak_reference_init},
+        {"Ljava/lang/ref/WeakReference;", "get", "()Ljava/lang/Object;", native_weak_reference_get},
         {"Ljava/util/concurrent/atomic/AtomicInteger;", "<init>", "(I)V",
          native_atomic_integer_init},
         {"Ljava/util/HashMap;", "get", "(Ljava/lang/Object;)Ljava/lang/Object;", native_hash_map_get},

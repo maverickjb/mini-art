@@ -353,11 +353,6 @@ int native_register_content(Runtime *rt)
         {"Landroid/app/Activity;", "setContentView", "(Landroid/view/View;)V",
          native_set_content_view_object},
         {"Landroid/app/Activity;", "findViewById", "(I)Landroid/view/View;", native_find_view_by_id},
-        {"Landroidx/appcompat/app/AppCompatActivity;", "setContentView", "(I)V", native_set_content_view},
-        {"Landroidx/appcompat/app/AppCompatActivity;", "setContentView", "(Landroid/view/View;)V",
-         native_set_content_view_object},
-        {"Landroidx/appcompat/app/AppCompatActivity;", "findViewById", "(I)Landroid/view/View;",
-         native_find_view_by_id},
     };
 
     return native_bind(rt, rows, sizeof(rows) / sizeof(rows[0]));
