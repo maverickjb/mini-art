@@ -63,6 +63,7 @@ SRCS := \
 	src/runtime/mirror.c \
 	src/framework/activity_thread.c \
 	src/framework/android_compat.c \
+	src/framework/framework_classes.c \
 	src/framework/loaded_apk.c \
 	src/framework/native/native_registry.c \
 	src/framework/native/native_random.c \

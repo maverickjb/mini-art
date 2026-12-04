@@ -2,6 +2,7 @@
 
 #include "art_field.h"
 #include "art_method.h"
+#include "framework_classes.h"
 #include "java_object.h"
 
 #include <stdlib.h>
@@ -38,6 +39,9 @@ struct ArtClass {
     int kind;
     int super_unknown;
     int descriptor_owned;
+    int interfaces_known;
+    const char *const *interfaces;
+    size_t interface_count;
     JavaObject *class_object;
     ArtClass *next;
 };
@@ -199,6 +203,15 @@ ArtClass *class_linker_ensure(ClassLinker *linker, const char *descriptor)
         return NULL;
     }
     klass->descriptor_owned = 1;
+    {
+        const FrameworkClassDef *def = framework_find_class(descriptor);
+
+        if (def != NULL) {
+            klass->interfaces = def->interfaces;
+            klass->interface_count = def->interface_count;
+            klass->interfaces_known = 1;
+        }
+    }
     if (super_name != NULL) {
         parent = class_linker_ensure(linker, super_name);
         if (parent == NULL) {
@@ -407,44 +420,42 @@ ArtClassInitFn class_linker_native_clinit(const ArtClass *klass)
 
 const char *class_linker_framework_superclass(const char *descriptor)
 {
+    const FrameworkClassDef *def;
+
     if (descriptor == NULL || strcmp(descriptor, "Ljava/lang/Object;") == 0) {
         return NULL;
     }
-    if (strcmp(descriptor, "Ljava/lang/Throwable;") == 0) {
-        return "Ljava/lang/Object;";
-    }
-    if (strcmp(descriptor, "Ljava/lang/Exception;") == 0 ||
-        strcmp(descriptor, "Ljava/lang/Error;") == 0) {
-        return "Ljava/lang/Throwable;";
-    }
-    if (strcmp(descriptor, "Ljava/lang/RuntimeException;") == 0) {
-        return "Ljava/lang/Exception;";
-    }
-    if (strcmp(descriptor, "Ljava/lang/NullPointerException;") == 0 ||
-        strcmp(descriptor, "Ljava/lang/IllegalMonitorStateException;") == 0) {
-        return "Ljava/lang/RuntimeException;";
-    }
-    if (strcmp(descriptor, "Landroid/app/Activity;") == 0) {
-        return "Landroid/content/Context;";
-    }
-    if (strcmp(descriptor, "Landroid/view/SurfaceView;") == 0 ||
-        strcmp(descriptor, "Landroid/view/ViewGroup;") == 0 ||
-        strcmp(descriptor, "Landroid/widget/TextView;") == 0) {
-        return "Landroid/view/View;";
-    }
-    if (strcmp(descriptor, "Landroid/widget/Button;") == 0) {
-        return "Landroid/widget/TextView;";
-    }
-    if (strcmp(descriptor, "Landroid/content/Context;") == 0 ||
-        strcmp(descriptor, "Landroid/view/View;") == 0 ||
-        strcmp(descriptor, "Landroid/widget/Toast;") == 0 ||
-        strcmp(descriptor, "Landroid/os/Bundle;") == 0) {
-        return "Ljava/lang/Object;";
+    def = framework_find_class(descriptor);
+    if (def != NULL) {
+        return def->super_class;
     }
     if (descriptor[0] == 'L' || descriptor[0] == '[') {
         return "Ljava/lang/Object;";
     }
     return NULL;
+}
+
+int class_linker_visit_interfaces(const ClassLinker *linker, const char *descriptor,
+                                  int (*visit)(void *user, const char *iface), void *user)
+{
+    ArtClass *klass = class_linker_find(linker, descriptor);
+    size_t i;
+
+    if (visit == NULL) {
+        return -1;
+    }
+    if (klass != NULL && klass->kind == CLASS_KIND_DEX) {
+        return 1;
+    }
+    if (klass != NULL && klass->interfaces_known) {
+        for (i = 0; i < klass->interface_count; i++) {
+            if (klass->interfaces[i] == NULL || visit(user, klass->interfaces[i]) != 0) {
+                return klass->interfaces[i] == NULL ? -1 : 0;
+            }
+        }
+        return 0;
+    }
+    return framework_visit_interfaces(descriptor, visit, user);
 }
 
 static int insert_class(ClassLinker *linker, ArtClass *klass)

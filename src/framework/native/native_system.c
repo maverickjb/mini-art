@@ -23,6 +23,25 @@ static int native_current_time_millis(Runtime *rt, const JValue *args, uint32_t 
     return 0;
 }
 
+static int native_weak_reference_init(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    JValue stored;
+
+    (void)rt;
+    (void)result;
+    if (argc < 2 || !java_object_check(args[0].l)) {
+        return -1;
+    }
+    memset(&stored, 0, sizeof(stored));
+    stored.l = args[1].l;
+    if (java_object_set_field(args[0].l, "referent", stored) != 0) {
+        return -1;
+    }
+    fprintf(stderr, "WeakReference.<init> %s\n",
+            java_object_check(args[1].l) ? java_object_class(args[1].l) : "null");
+    return 0;
+}
+
 enum {
     JNI_OK = 0,
     JNI_VERSION_1_6 = 0x00010006,
@@ -254,6 +273,8 @@ int native_register_system(Runtime *rt)
     static const struct NativeBinding rows[] = {
         {"Ljava/lang/System;", "currentTimeMillis", "()J", native_current_time_millis},
         {"Ljava/lang/System;", "loadLibrary", "(Ljava/lang/String;)V", native_load_library},
+        {"Ljava/lang/ref/WeakReference;", "<init>", "(Ljava/lang/Object;)V",
+         native_weak_reference_init},
     };
 
     return native_bind(rt, rows, sizeof(rows) / sizeof(rows[0]));

@@ -6,6 +6,8 @@
 /* NULL means the parent is not known yet. java.lang.Object also returns NULL
  * because its missing parent is the root. */
 const char *class_linker_framework_superclass(const char *descriptor);
+int class_linker_visit_interfaces(const ClassLinker *linker, const char *descriptor,
+                                  int (*visit)(void *user, const char *iface), void *user);
 int class_linker_add_dex(ClassLinker *linker, DexFile *dex);
 ArtClass *class_linker_find(const ClassLinker *linker, const char *descriptor);
 /* Returns loaded metadata, or creates it for a primitive, an array of a resolved

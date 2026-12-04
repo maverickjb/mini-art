@@ -1,4 +1,5 @@
 #include "framework.h"
+#include "framework_classes.h"
 #include "java_object.h"
 
 #include <stdio.h>
@@ -13,6 +14,7 @@ int android_compat_init(Runtime *rt, const RuntimeConfig *config)
     if (rt == NULL || config == NULL || config->sdk_version <= 0) {
         return -1;
     }
+    framework_set_sdk(config->sdk_version);
     fingerprint = java_object_new(rt, "Ljava/lang/String;");
     if (fingerprint == NULL) {
         return -1;

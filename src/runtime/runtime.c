@@ -519,6 +519,16 @@ static int assignable_from(const Runtime *rt, const char *object_desc, const cha
             break;
         }
     }
+    if (i == rt->dex_count) {
+        int visited = class_linker_visit_interfaces(rt->linker, object_desc, iface_matches, &match);
+
+        if (visited < 0) {
+            return 0;
+        }
+        if (match.found) {
+            return 1;
+        }
+    }
     return assignable_from(rt, super_of(rt, object_desc), target, depth + 1);
 }
 
@@ -528,10 +538,6 @@ int runtime_is_assignable(Runtime *rt, const char *object_desc, const char *targ
         return 0;
     }
     if (strcmp(target, "Ljava/lang/Object;") == 0) {
-        return 1;
-    }
-    if (strcmp(target, "Ljava/lang/CharSequence;") == 0 &&
-        strcmp(object_desc, "Ljava/lang/String;") == 0) {
         return 1;
     }
     return assignable_from(rt, object_desc, target, 0);
