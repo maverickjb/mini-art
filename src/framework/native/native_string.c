@@ -24,21 +24,7 @@ JavaObject *native_new_string(Runtime *rt, const char *text)
 
 static int utf8_decode(const unsigned char *text, uint32_t *code)
 {
-    if (text[0] < 0x80) {
-        *code = text[0];
-        return text[0] == 0 ? 0 : 1;
-    }
-    if ((text[0] & 0xe0) == 0xc0 && (text[1] & 0xc0) == 0x80) {
-        *code = ((uint32_t)(text[0] & 0x1f) << 6) | (text[1] & 0x3f);
-        return 2;
-    }
-    if ((text[0] & 0xf0) == 0xe0 && (text[1] & 0xc0) == 0x80 && (text[2] & 0xc0) == 0x80) {
-        *code = ((uint32_t)(text[0] & 0x0f) << 12) | ((uint32_t)(text[1] & 0x3f) << 6) |
-                (text[2] & 0x3f);
-        return 3;
-    }
-    *code = text[0];
-    return 1;
+    return java_utf8_decode(text, code);
 }
 
 static int utf8_encode(uint32_t code, char *out)
@@ -58,19 +44,6 @@ static int utf8_encode(uint32_t code, char *out)
     return 3;
 }
 
-static int utf16_length(const char *text)
-{
-    const unsigned char *cursor = (const unsigned char *)text;
-    int count = 0;
-
-    while (*cursor != 0) {
-        uint32_t code;
-        cursor += utf8_decode(cursor, &code);
-        count += code > 0xffff ? 2 : 1;
-    }
-    return count;
-}
-
 static int utf16_offset(const char *text, int index)
 {
     const unsigned char *cursor = (const unsigned char *)text;
@@ -83,6 +56,9 @@ static int utf16_offset(const char *text, int index)
     while (cursor[offset] != 0 && count < index) {
         uint32_t code;
         int size = utf8_decode(cursor + offset, &code);
+        if (size <= 0) {
+            return -1;
+        }
         count += code > 0xffff ? 2 : 1;
         offset += size;
     }
@@ -141,35 +117,18 @@ static int native_string_contains(Runtime *rt, const JValue *args, uint32_t argc
     return 0;
 }
 
-static int native_string_length(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
-{
-    (void)rt;
-    if (argc < 1 || result == NULL) {
-        return -1;
-    }
-    result->i = utf16_length(native_arg_text(args, 0));
-    return 0;
-}
-
 static int native_string_char_at(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
-    const char *text;
-    int index;
-    uint32_t code;
-    int offset;
+    uint16_t unit;
 
     (void)rt;
-    if (argc < 2 || result == NULL) {
+    if (argc < 2 || result == NULL || !java_object_check(args[0].l)) {
         return -1;
     }
-    text = native_arg_text(args, 0);
-    index = args[1].i;
-    offset = utf16_offset(text, index);
-    if (offset < 0 || text[offset] == '\0') {
+    if (java_object_utf16_at(args[0].l, args[1].i, &unit) != 0) {
         return -1;
     }
-    utf8_decode((const unsigned char *)text + offset, &code);
-    result->i = (int32_t)code;
+    result->i = unit;
     return 0;
 }
 
@@ -235,7 +194,12 @@ static int native_string_replace(Runtime *rt, const JValue *args, uint32_t argc,
     used = 0;
     while (*cursor != 0) {
         uint32_t code;
-        cursor += utf8_decode(cursor, &code);
+        int size = utf8_decode(cursor, &code);
+        if (size <= 0) {
+            free(copy);
+            return -1;
+        }
+        cursor += size;
         if (code == old_char) {
             code = new_char;
         }
@@ -510,7 +474,6 @@ int native_register_string(Runtime *rt)
     static const struct NativeBinding rows[] = {
         {"Ljava/lang/String;", "equals", "(Ljava/lang/Object;)Z", native_string_equals},
         {"Ljava/lang/String;", "contains", "(Ljava/lang/CharSequence;)Z", native_string_contains},
-        {"Ljava/lang/String;", "length", "()I", native_string_length},
         {"Ljava/lang/String;", "charAt", "(I)C", native_string_char_at},
         {"Ljava/lang/String;", "substring", "(II)Ljava/lang/String;", native_string_substring},
         {"Ljava/lang/String;", "replace", "(CC)Ljava/lang/String;", native_string_replace},

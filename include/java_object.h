@@ -14,6 +14,12 @@ int java_object_check(const void *value);
 const char *java_object_class(const JavaObject *object);
 void java_object_set_text(JavaObject *object, const char *text);
 const char *java_object_text(const JavaObject *object);
+/* One UTF-8 sequence. Returns its byte length, 0 at the terminator, or -1. */
+int java_utf8_decode(const unsigned char *text, uint32_t *code);
+/* UTF-16 code unit at index. 0 on success. */
+int java_object_utf16_at(const JavaObject *object, int32_t index, uint16_t *unit);
+/* Stable non-zero identity hash. 0 when object is not a JavaObject. */
+uint32_t java_object_identity_hash_code(JavaObject *object);
 int java_object_set_field(JavaObject *object, const char *name, JValue value);
 int java_object_get_field(const JavaObject *object, const char *name, JValue *out);
 void java_object_set_listener(JavaObject *object, JavaObject *listener);

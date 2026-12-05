@@ -1,6 +1,7 @@
 #include "java_object.h"
 
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -35,6 +36,8 @@ struct JavaObject {
     int has_id;
     ArtClass *represented_class;
     struct ObjectMonitor *monitor;
+    /* Identity hash lives here, not in shadow$_monitor_. Monitors use ObjectMonitor. */
+    _Atomic uint32_t identity_hash_code;
 };
 
 JavaObject *java_object_new(Runtime *rt, const char *class_desc)
@@ -139,6 +142,90 @@ const char *java_object_class(const JavaObject *object)
     return object->class_desc;
 }
 
+int java_utf8_decode(const unsigned char *text, uint32_t *code)
+{
+    unsigned char lead;
+
+    if (text == NULL || code == NULL) {
+        return -1;
+    }
+    lead = text[0];
+    if (lead == 0) {
+        return 0;
+    }
+    if (lead < 0x80) {
+        *code = lead;
+        return 1;
+    }
+    if ((lead & 0xe0) == 0xc0) {
+        if (lead < 0xc2 || (text[1] & 0xc0) != 0x80) {
+            return -1;
+        }
+        *code = ((uint32_t)(lead & 0x1f) << 6) | (text[1] & 0x3f);
+        return 2;
+    }
+    if ((lead & 0xf0) == 0xe0) {
+        if ((text[1] & 0xc0) != 0x80 || (text[2] & 0xc0) != 0x80) {
+            return -1;
+        }
+        *code = ((uint32_t)(lead & 0x0f) << 12) | ((uint32_t)(text[1] & 0x3f) << 6) | (text[2] & 0x3f);
+        /* Overlong encodings and UTF-8 encoded surrogates are not code points. */
+        if (*code < 0x800 || (*code >= 0xd800 && *code <= 0xdfff)) {
+            return -1;
+        }
+        return 3;
+    }
+    if ((lead & 0xf8) == 0xf0) {
+        if ((text[1] & 0xc0) != 0x80 || (text[2] & 0xc0) != 0x80 || (text[3] & 0xc0) != 0x80) {
+            return -1;
+        }
+        *code = ((uint32_t)(lead & 0x07) << 18) | ((uint32_t)(text[1] & 0x3f) << 12) |
+                ((uint32_t)(text[2] & 0x3f) << 6) | (text[3] & 0x3f);
+        if (*code < 0x10000 || *code > 0x10ffff) {
+            return -1;
+        }
+        return 4;
+    }
+    return -1;
+}
+
+static int utf16_length(const char *text)
+{
+    const unsigned char *cursor = (const unsigned char *)text;
+    int count = 0;
+
+    while (*cursor != 0) {
+        uint32_t code;
+        int size = java_utf8_decode(cursor, &code);
+
+        if (size <= 0) {
+            return -1;
+        }
+        cursor += size;
+        count += code > 0xffffu ? 2 : 1;
+    }
+    return count;
+}
+
+/* Android 9 stores UTF-16 length in count >>> 1. Bit 0 is kUncompressed (1). Empty stays 0. */
+static void string_set_count(JavaObject *object)
+{
+    JValue stored;
+    int units;
+
+    if (strcmp(object->class_desc, "Ljava/lang/String;") != 0) {
+        return;
+    }
+    units = utf16_length(object->text);
+    memset(&stored, 0, sizeof(stored));
+    if (units > 0) {
+        stored.i = (units << 1) | 1;
+    }
+    java_object_set_field(object, "count", stored);
+    stored.i = 0;
+    java_object_set_field(object, "hash", stored);
+}
+
 void java_object_set_text(JavaObject *object, const char *text)
 {
     char *copy;
@@ -152,6 +239,69 @@ void java_object_set_text(JavaObject *object, const char *text)
     }
     free(object->text);
     object->text = copy;
+    string_set_count(object);
+}
+
+int java_object_utf16_at(const JavaObject *object, int32_t index, uint16_t *unit)
+{
+    const unsigned char *cursor;
+    int count = 0;
+
+    if (!java_object_check(object) || unit == NULL || index < 0) {
+        return -1;
+    }
+    cursor = (const unsigned char *)java_object_text(object);
+    while (*cursor != 0) {
+        uint32_t code;
+        int size = java_utf8_decode(cursor, &code);
+
+        if (size <= 0) {
+            return -1;
+        }
+        cursor += size;
+        if (code <= 0xffffu) {
+            if (count == index) {
+                *unit = (uint16_t)code;
+                return 0;
+            }
+            count++;
+            continue;
+        }
+        if (count == index) {
+            *unit = (uint16_t)(0xd800u + ((code - 0x10000u) >> 10));
+            return 0;
+        }
+        count++;
+        if (count == index) {
+            *unit = (uint16_t)(0xdc00u + ((code - 0x10000u) & 0x3ffu));
+            return 0;
+        }
+        count++;
+    }
+    return -1;
+}
+
+uint32_t java_object_identity_hash_code(JavaObject *object)
+{
+    static _Atomic uint32_t next_hash = 1;
+    uint32_t hash;
+
+    if (!java_object_check(object)) {
+        return 0;
+    }
+    hash = atomic_load_explicit(&object->identity_hash_code, memory_order_acquire);
+    while (hash == 0) {
+        uint32_t fresh = atomic_fetch_add_explicit(&next_hash, 1, memory_order_relaxed);
+
+        if (fresh == 0) {
+            continue;
+        }
+        if (atomic_compare_exchange_strong_explicit(&object->identity_hash_code, &hash, fresh,
+                                                    memory_order_acq_rel, memory_order_acquire)) {
+            return fresh;
+        }
+    }
+    return hash;
 }
 
 const char *java_object_text(const JavaObject *object)

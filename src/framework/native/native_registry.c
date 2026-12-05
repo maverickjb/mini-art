@@ -331,58 +331,27 @@ static int native_class_get_name(Runtime *rt, const JValue *args, uint32_t argc,
     return 0;
 }
 
-static int32_t java_string_hash(const char *text)
+/*
+ * Object.identityHashCode reads shadow$_monitor_ and, when the top two bits are
+ * kStateHash (0x80000000), returns the low 28 bits. This runtime keeps monitors
+ * on ObjectMonitor and leaves that field at 0, so the Java method always reaches
+ * this native. The value stored on the object stays put if the object moves.
+ */
+static int native_identity_hash_code(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
-    const unsigned char *cursor = (const unsigned char *)(text != NULL ? text : "");
-    uint32_t hash = 0;
-
-    while (*cursor != '\0') {
-        uint32_t unit;
-
-        if (*cursor < 0x80) {
-            unit = *cursor++;
-        } else if ((*cursor & 0xe0) == 0xc0 && cursor[1] != '\0') {
-            unit = ((uint32_t)(cursor[0] & 0x1f) << 6) | (cursor[1] & 0x3f);
-            cursor += 2;
-        } else if ((*cursor & 0xf0) == 0xe0 && cursor[1] != '\0' && cursor[2] != '\0') {
-            unit = ((uint32_t)(cursor[0] & 0x0f) << 12) | ((uint32_t)(cursor[1] & 0x3f) << 6) |
-                   (cursor[2] & 0x3f);
-            cursor += 3;
-        } else if ((*cursor & 0xf8) == 0xf0 && cursor[1] != '\0' && cursor[2] != '\0' &&
-                   cursor[3] != '\0') {
-            uint32_t point = ((uint32_t)(cursor[0] & 0x07) << 18) |
-                             ((uint32_t)(cursor[1] & 0x3f) << 12) |
-                             ((uint32_t)(cursor[2] & 0x3f) << 6) | (cursor[3] & 0x3f);
-
-            cursor += 4;
-            hash = hash * 31u + (0xD800u + ((point - 0x10000u) >> 10));
-            unit = 0xDC00u + ((point - 0x10000u) & 0x3ffu);
-        } else {
-            unit = *cursor++;
-        }
-        hash = hash * 31u + unit;
-    }
-    return (int32_t)hash;
-}
-
-static int native_object_hash_code(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
-{
-    const char *desc;
-    int32_t hash;
+    uint32_t hash;
 
     (void)rt;
     if (argc < 1 || result == NULL || !java_object_check(args[0].l)) {
         return -1;
     }
-    desc = java_object_class(args[0].l);
-    if (desc != NULL && strcmp(desc, "Ljava/lang/String;") == 0) {
-        hash = java_string_hash(java_object_text(args[0].l));
-    } else {
-        hash = (int32_t)(uintptr_t)args[0].l;
+    hash = java_object_identity_hash_code(args[0].l);
+    if (hash == 0) {
+        return -1;
     }
     memset(result, 0, sizeof(*result));
-    result->i = hash;
-    fprintf(stderr, "hashCode %s %#x\n", desc != NULL ? desc : "?", (unsigned)hash);
+    result->i = (int32_t)hash;
+    fprintf(stderr, "identityHashCode %s %#x\n", java_object_class(args[0].l), (unsigned)hash);
     return 0;
 }
 
@@ -430,10 +399,9 @@ static int define_time_units(Runtime *rt)
 int native_register_framework(Runtime *rt)
 {
     static const struct NativeBinding core[] = {
-        {"Ljava/lang/Object;", "<init>", "()V", native_return_void},
         {"Ljava/lang/Object;", "getClass", "()Ljava/lang/Class;", native_object_get_class},
-        {"Ljava/lang/Object;", "hashCode", "()I", native_object_hash_code},
-        {"Ljava/lang/String;", "hashCode", "()I", native_object_hash_code},
+        {"Ljava/lang/Object;", "identityHashCodeNative", "(Ljava/lang/Object;)I",
+         native_identity_hash_code},
         {"Ljava/lang/Class;", "getDeclaredField", "(Ljava/lang/String;)Ljava/lang/reflect/Field;",
          native_class_get_declared_field},
         {"Ljava/lang/Class;", "getEnumConstants", "()[Ljava/lang/Object;",

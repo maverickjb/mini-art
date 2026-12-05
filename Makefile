@@ -127,22 +127,106 @@ $(HOST_TOOLS)/jdk-overlay/bin/javac: $(HOST_TOOLS)/openjdk-21-jdk-headless.deb
 	cp -as $(JAVA_HOME)/. $(HOST_TOOLS)/jdk-overlay/
 	cp -a $(HOST_TOOLS)/deb-root/usr/lib/jvm/java-21-openjdk-amd64/. $(HOST_TOOLS)/jdk-overlay/
 
-FRAMEWORK_JAVA := $(shell find framework/java third_party/aosp-libcore -name '*.java' ! -name 'Arrays.java' ! -name 'Unsafe.java' | sort)
+FRAMEWORK_JAVA := $(shell find framework/java third_party/aosp-libcore -name '*.java' ! -name 'Arrays.java' ! -name 'Unsafe.java' ! -name 'Object.java' ! -name 'String.java' ! -name 'System.java' | sort)
 # copyOf is compiled on its own so it does not hide the host JDK Arrays methods
 # that the other libcore sources call while they are being compiled.
 ARRAYS_JAVA := third_party/aosp-libcore/ojluni/src/main/java/java/util/Arrays.java
 UNSAFE_JAVA := third_party/aosp-libcore/ojluni/src/main/java/sun/misc/Unsafe.java
+OBJECT_JAVA := third_party/aosp-libcore/ojluni/src/main/java/java/lang/Object.java
+STRING_JAVA := third_party/aosp-libcore/ojluni/src/main/java/java/lang/String.java
+SYSTEM_JAVA := third_party/aosp-libcore/ojluni/src/main/java/java/lang/System.java
 
-$(FRAMEWORK_DEX): $(FRAMEWORK_JAVA) $(ARRAYS_JAVA) $(UNSAFE_JAVA) $(HOST_TOOLS)/jdk-overlay/bin/javac $(HOST_TOOLS)/r8.jar
-	rm -rf $(BUILD)/framework-classes $(BUILD)/aosp-javac $(BUILD)/javac-stubs
-	mkdir -p $(BUILD)/framework-classes $(BUILD)/aosp-javac/sun/misc \
-		$(BUILD)/javac-stubs/src/dalvik/system $(dir $@)
+$(FRAMEWORK_DEX): $(FRAMEWORK_JAVA) $(ARRAYS_JAVA) $(UNSAFE_JAVA) $(OBJECT_JAVA) $(STRING_JAVA) $(SYSTEM_JAVA) $(HOST_TOOLS)/jdk-overlay/bin/javac $(HOST_TOOLS)/r8.jar
+	rm -rf $(BUILD)/framework-classes $(BUILD)/aosp-javac $(BUILD)/javac-stubs $(BUILD)/lang-classes
+	mkdir -p $(BUILD)/framework-classes $(BUILD)/aosp-javac/java/lang $(BUILD)/aosp-javac/sun/misc \
+		$(BUILD)/javac-stubs/src/dalvik/system $(BUILD)/javac-stubs/src/sun/reflect \
+		$(BUILD)/javac-stubs/src/libcore/util $(BUILD)/javac-stubs/src/libcore/io \
+		$(BUILD)/javac-stubs/src/libcore/icu $(BUILD)/javac-stubs/src/android/system \
+		$(BUILD)/javac-stubs/src/sun/security/util $(BUILD)/javac-stubs/src/java/lang $(dir $@)
 	printf '%s\n' 'package dalvik.system;' 'public final class VMRuntime {' \
 		'public static VMRuntime getRuntime() { return null; }' \
 		'public int getTargetSdkVersion() { return 28; }' \
+		'public String bootClassPath() { return ""; }' \
+		'public String classPath() { return ""; }' \
+		'public String vmVersion() { return ""; }' \
+		'public String[] properties() { return new String[0]; }' \
 		'}' > $(BUILD)/javac-stubs/src/dalvik/system/VMRuntime.java
+	printf '%s\n' 'package sun.reflect;' 'import java.lang.annotation.ElementType;' \
+		'import java.lang.annotation.Retention;' 'import java.lang.annotation.RetentionPolicy;' \
+		'import java.lang.annotation.Target;' '@Retention(RetentionPolicy.RUNTIME)' \
+		'@Target(ElementType.METHOD)' 'public @interface CallerSensitive {}' \
+		> $(BUILD)/javac-stubs/src/sun/reflect/CallerSensitive.java
+	printf '%s\n' 'package libcore.util;' 'public final class CharsetUtils {' \
+		'public static byte[] toUtf8Bytes(String s, int off, int len) { return null; }' \
+		'public static byte[] toIsoLatin1Bytes(String s, int off, int len) { return null; }' \
+		'public static byte[] toAsciiBytes(String s, int off, int len) { return null; }' \
+		'public static byte[] toBigEndianUtf16Bytes(String s, int off, int len) { return null; }' \
+		'}' > $(BUILD)/javac-stubs/src/libcore/util/CharsetUtils.java
+	printf '%s\n' 'package libcore.util;' 'public final class TimeZoneDataFiles {' \
+		'public static String generateIcuDataPath() { return null; }' \
+		'}' > $(BUILD)/javac-stubs/src/libcore/util/TimeZoneDataFiles.java
+	printf '%s\n' 'package libcore.icu;' 'public final class ICU {' \
+		'public static String getIcuVersion() { return null; }' \
+		'public static String getUnicodeVersion() { return null; }' \
+		'public static String getCldrVersion() { return null; }' \
+		'}' > $(BUILD)/javac-stubs/src/libcore/icu/ICU.java
+	printf '%s\n' 'package android.system;' 'public final class ErrnoException extends Exception {' \
+		'public ErrnoException(String functionName, int errno) {}' \
+		'}' > $(BUILD)/javac-stubs/src/android/system/ErrnoException.java
+	printf '%s\n' 'package android.system;' 'public final class StructPasswd {' \
+		'public String pw_name;' 'public String pw_dir;' \
+		'}' > $(BUILD)/javac-stubs/src/android/system/StructPasswd.java
+	printf '%s\n' 'package android.system;' 'public final class StructUtsname {' \
+		'public String sysname;' 'public String release;' 'public String machine;' \
+		'}' > $(BUILD)/javac-stubs/src/android/system/StructUtsname.java
+	printf '%s\n' 'package libcore.io;' 'import android.system.ErrnoException;' \
+		'import android.system.StructPasswd;' 'import android.system.StructUtsname;' \
+		'public final class Libcore {' 'public static final Os os = null;' \
+		'public static final class Os {' \
+		'public StructPasswd getpwuid(int uid) throws ErrnoException { return null; }' \
+		'public int getuid() { return 0; }' 'public StructUtsname uname() { return null; }' \
+		'public String getenv(String name) { return null; }' '}' '}' \
+		> $(BUILD)/javac-stubs/src/libcore/io/Libcore.java
+	printf '%s\n' 'package sun.security.util;' 'public final class SecurityConstants {' \
+		'public static final String PROPERTY_WRITE_ACTION = "write";' \
+		'}' > $(BUILD)/javac-stubs/src/sun/security/util/SecurityConstants.java
+	printf '%s\n' 'package java.lang;' 'abstract class AbstractStringBuilder implements CharSequence {' \
+		'char[] getValue() { return null; }' 'public int length() { return 0; }' \
+		'public char charAt(int index) { return 0; }' \
+		'public CharSequence subSequence(int start, int end) { return null; }' \
+		'public String toString() { return null; }' '}' \
+		> $(BUILD)/javac-stubs/src/java/lang/AbstractStringBuilder.java
+	printf '%s\n' 'package java.lang;' 'final class StringFactory {' \
+		'static String newStringFromChars(char[] data) { return null; }' \
+		'static String newStringFromChars(char[] data, int offset, int count) { return null; }' \
+		'static String newStringFromChars(int offset, int count, char[] data) { return null; }' \
+		'}' > $(BUILD)/javac-stubs/src/java/lang/StringFactory.java
+	printf '%s\n' 'package java.lang;' \
+		'class StringIndexOutOfBoundsException extends IndexOutOfBoundsException {' \
+		'StringIndexOutOfBoundsException() {}' \
+		'StringIndexOutOfBoundsException(int index) {}' \
+		'StringIndexOutOfBoundsException(String s) {}' \
+		'StringIndexOutOfBoundsException(String s, int index) {}' \
+		'StringIndexOutOfBoundsException(String s, int begin, int end) {}' '}' \
+		> $(BUILD)/javac-stubs/src/java/lang/StringIndexOutOfBoundsException.java
+	printf '%s\n' 'package java.lang;' 'import java.util.Locale;' 'final class CaseMapper {' \
+		'static String toLowerCase(Locale locale, String s) { return s; }' \
+		'static String toUpperCase(Locale locale, String s, int length) { return s; }' \
+		'}' > $(BUILD)/javac-stubs/src/java/lang/CaseMapper.java
+	printf '%s\n' 'package java.lang;' 'final class AndroidHardcodedSystemProperties {' \
+		'static final String[][] STATIC_PROPERTIES = {};' \
+		'}' > $(BUILD)/javac-stubs/src/java/lang/AndroidHardcodedSystemProperties.java
 	$(HOST_TOOLS)/jdk-overlay/bin/javac -Xlint:-options -source 8 -target 8 \
-		-d $(BUILD)/javac-stubs $(BUILD)/javac-stubs/src/dalvik/system/VMRuntime.java
+		-d $(BUILD)/javac-stubs $(BUILD)/javac-stubs/src/dalvik/system/VMRuntime.java \
+		$(BUILD)/javac-stubs/src/sun/reflect/CallerSensitive.java \
+		$(BUILD)/javac-stubs/src/libcore/util/CharsetUtils.java \
+		$(BUILD)/javac-stubs/src/libcore/util/TimeZoneDataFiles.java \
+		$(BUILD)/javac-stubs/src/libcore/icu/ICU.java \
+		$(BUILD)/javac-stubs/src/android/system/ErrnoException.java \
+		$(BUILD)/javac-stubs/src/android/system/StructPasswd.java \
+		$(BUILD)/javac-stubs/src/android/system/StructUtsname.java \
+		$(BUILD)/javac-stubs/src/libcore/io/Libcore.java \
+		$(BUILD)/javac-stubs/src/sun/security/util/SecurityConstants.java
 	$(HOST_TOOLS)/jdk-overlay/bin/javac -Xlint:-options -source 8 -target 8 \
 		-cp $(BUILD)/javac-stubs -d $(BUILD)/framework-classes $(FRAMEWORK_JAVA)
 	$(HOST_TOOLS)/jdk-overlay/bin/javac -Xlint:-options -source 8 -target 8 \
@@ -155,6 +239,30 @@ $(FRAMEWORK_DEX): $(FRAMEWORK_JAVA) $(ARRAYS_JAVA) $(UNSAFE_JAVA) $(HOST_TOOLS)/
 	$(HOST_TOOLS)/jdk-overlay/bin/javac -Xlint:-options -source 8 -target 8 \
 		-cp $(BUILD)/framework-classes \
 		-d $(BUILD)/framework-classes $(BUILD)/aosp-javac/sun/misc/Unsafe.java
+	sed -e 's/Charset.forNameUEE(charsetName)/Charset.forName(charsetName)/' \
+	    -e 's/Pattern.fastSplit(regex, this, limit)/null/' \
+	    $(STRING_JAVA) > $(BUILD)/aosp-javac/java/lang/String.java
+	sed -e 's/cons = Console.console();/cons = null;/' \
+	    -e 's/Runtime.runFinalizersOnExit(value);/Runtime.getRuntime().runFinalization();/' \
+	    -e 's/Runtime.getRuntime().load0(VMStack.getStackClass1(), filename);/Runtime.getRuntime().load(filename);/' \
+	    -e 's/Runtime.getRuntime().loadLibrary0(VMStack.getCallingClassLoader(), libname);/Runtime.getRuntime().loadLibrary(libname);/' \
+	    -e '/import dalvik.system.VMStack;/d' \
+	    -e '/sun.misc.Version.initSystemProperties();/d' \
+	    -e '/sun.misc.VM.initializeOSEnvironment();/d' \
+	    -e '/sun.misc.VM.booted();/d' \
+	    $(SYSTEM_JAVA) > $(BUILD)/aosp-javac/java/lang/System.java
+	$(HOST_TOOLS)/jdk-overlay/bin/javac -Xlint:-options -source 8 -target 8 \
+		-cp $(BUILD)/framework-classes:$(BUILD)/javac-stubs -d $(BUILD)/lang-classes \
+		$(BUILD)/javac-stubs/src/java/lang/AbstractStringBuilder.java \
+		$(BUILD)/javac-stubs/src/java/lang/StringFactory.java \
+		$(BUILD)/javac-stubs/src/java/lang/StringIndexOutOfBoundsException.java \
+		$(BUILD)/javac-stubs/src/java/lang/CaseMapper.java \
+		$(BUILD)/javac-stubs/src/java/lang/AndroidHardcodedSystemProperties.java \
+		$(OBJECT_JAVA) $(BUILD)/aosp-javac/java/lang/String.java \
+		$(BUILD)/aosp-javac/java/lang/System.java
+	mkdir -p $(BUILD)/framework-classes/java/lang
+	cp $(BUILD)/lang-classes/java/lang/Object.class $(BUILD)/lang-classes/java/lang/String.class \
+		$(BUILD)/lang-classes/java/lang/System.class $(BUILD)/framework-classes/java/lang/
 	set -- $$(find $(BUILD)/framework-classes -name '*.class'); \
 	java -cp $(HOST_TOOLS)/r8.jar com.android.tools.r8.D8 --min-api 24 --output $(dir $@) "$$@"
 
