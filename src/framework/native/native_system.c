@@ -92,77 +92,6 @@ static int native_atomic_integer_init(Runtime *rt, const JValue *args, uint32_t 
     return 0;
 }
 
-struct HashEntry {
-    JavaObject *map;
-    void *key;
-    void *value;
-    struct HashEntry *next;
-};
-
-static struct HashEntry *hash_entries;
-
-static struct HashEntry *hash_find(JavaObject *map, void *key)
-{
-    struct HashEntry *entry;
-
-    for (entry = hash_entries; entry != NULL; entry = entry->next) {
-        if (entry->map == map && entry->key == key) {
-            return entry;
-        }
-    }
-    return NULL;
-}
-
-static const char *ref_class(void *value)
-{
-    return java_object_check(value) ? java_object_class(value) : "null";
-}
-
-static int native_hash_map_get(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
-{
-    struct HashEntry *entry;
-
-    (void)rt;
-    if (argc < 2 || result == NULL || !java_object_check(args[0].l)) {
-        return -1;
-    }
-    entry = hash_find(args[0].l, args[1].l);
-    memset(result, 0, sizeof(*result));
-    result->l = entry != NULL ? entry->value : NULL;
-    fprintf(stderr, "HashMap.get %s -> %s\n", ref_class(args[1].l), ref_class(result->l));
-    return 0;
-}
-
-static int native_hash_map_put(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
-{
-    struct HashEntry *entry;
-    void *previous = NULL;
-
-    (void)rt;
-    if (argc < 3 || result == NULL || !java_object_check(args[0].l)) {
-        return -1;
-    }
-    entry = hash_find(args[0].l, args[1].l);
-    if (entry != NULL) {
-        previous = entry->value;
-        entry->value = args[2].l;
-    } else {
-        entry = calloc(1, sizeof(*entry));
-        if (entry == NULL) {
-            return -1;
-        }
-        entry->map = args[0].l;
-        entry->key = args[1].l;
-        entry->value = args[2].l;
-        entry->next = hash_entries;
-        hash_entries = entry;
-    }
-    memset(result, 0, sizeof(*result));
-    result->l = previous;
-    fprintf(stderr, "HashMap.put %s -> %s\n", ref_class(args[1].l), ref_class(args[2].l));
-    return 0;
-}
-
 enum {
     JNI_OK = 0,
     JNI_VERSION_1_6 = 0x00010006,
@@ -354,6 +283,72 @@ static void *jni_vm(Runtime *rt)
     return &vm_object;
 }
 
+static int native_system_arraycopy(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    JavaObject *src;
+    JavaObject *dst;
+    int32_t src_pos;
+    int32_t dst_pos;
+    int32_t length;
+    int32_t src_len = 0;
+    int32_t dst_len = 0;
+    int src_width = 0;
+    int dst_width = 0;
+    void *src_data = NULL;
+    void *dst_data = NULL;
+
+    (void)rt;
+    (void)result;
+    if (argc < 5 || !java_object_check(args[0].l) || !java_object_check(args[2].l)) {
+        return -1;
+    }
+    src = args[0].l;
+    dst = args[2].l;
+    src_pos = args[1].i;
+    dst_pos = args[3].i;
+    length = args[4].i;
+    if (src_pos < 0 || dst_pos < 0 || length < 0 ||
+        java_object_array_data(src, &src_len, &src_width, &src_data) != 0 ||
+        java_object_array_data(dst, &dst_len, &dst_width, &dst_data) != 0 || src_width != dst_width ||
+        (int64_t)src_pos + length > src_len || (int64_t)dst_pos + length > dst_len) {
+        return -1;
+    }
+    if (length > 0) {
+        memmove((char *)dst_data + (size_t)dst_pos * (size_t)dst_width,
+                (char *)src_data + (size_t)src_pos * (size_t)src_width,
+                (size_t)length * (size_t)src_width);
+    }
+    fprintf(stderr, "System.arraycopy %d\n", length);
+    return 0;
+}
+
+static int native_vmstack_get_calling_class_loader(Runtime *rt, const JValue *args, uint32_t argc,
+                                                    JValue *result)
+{
+    (void)rt;
+    (void)args;
+    (void)argc;
+    if (result == NULL) {
+        return -1;
+    }
+    memset(result, 0, sizeof(*result));
+    fprintf(stderr, "VMStack.getCallingClassLoader null\n");
+    return 0;
+}
+
+static int native_unsafe_object_field_offset(Runtime *rt, const JValue *args, uint32_t argc,
+                                             JValue *result)
+{
+    (void)rt;
+    if (argc < 2 || result == NULL || !java_object_check(args[0].l)) {
+        return -1;
+    }
+    memset(result, 0, sizeof(*result));
+    result->j = 0;
+    fprintf(stderr, "Unsafe.objectFieldOffset %s\n", native_arg_text(args, 1));
+    return 0;
+}
+
 static int native_load_library(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     const char *name;
@@ -393,16 +388,19 @@ int native_register_system(Runtime *rt)
 {
     static const struct NativeBinding rows[] = {
         {"Ljava/lang/System;", "currentTimeMillis", "()J", native_current_time_millis},
+        {"Ljava/lang/System;", "arraycopy", "(Ljava/lang/Object;ILjava/lang/Object;II)V",
+         native_system_arraycopy},
         {"Ljava/lang/System;", "loadLibrary", "(Ljava/lang/String;)V", native_load_library},
+        {"Ldalvik/system/VMStack;", "getCallingClassLoader", "()Ljava/lang/ClassLoader;",
+         native_vmstack_get_calling_class_loader},
+        {"Lsun/misc/Unsafe;", "objectFieldOffset", "(Ljava/lang/reflect/Field;)J",
+         native_unsafe_object_field_offset},
         {"Landroid/os/SystemClock;", "uptimeMillis", "()J", native_uptime_millis},
         {"Ljava/lang/ref/WeakReference;", "<init>", "(Ljava/lang/Object;)V",
          native_weak_reference_init},
         {"Ljava/lang/ref/WeakReference;", "get", "()Ljava/lang/Object;", native_weak_reference_get},
         {"Ljava/util/concurrent/atomic/AtomicInteger;", "<init>", "(I)V",
          native_atomic_integer_init},
-        {"Ljava/util/HashMap;", "get", "(Ljava/lang/Object;)Ljava/lang/Object;", native_hash_map_get},
-        {"Ljava/util/HashMap;", "put", "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
-         native_hash_map_put},
     };
 
     return native_bind(rt, rows, sizeof(rows) / sizeof(rows[0]));

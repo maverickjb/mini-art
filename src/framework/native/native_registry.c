@@ -271,6 +271,25 @@ static int native_object_get_class(Runtime *rt, const JValue *args, uint32_t arg
     return 0;
 }
 
+static int native_class_get_declared_field(Runtime *rt, const JValue *args, uint32_t argc,
+                                           JValue *result)
+{
+    JavaObject *field;
+
+    if (argc < 2 || result == NULL || !java_object_check(args[0].l)) {
+        return -1;
+    }
+    field = java_object_new(rt, "Ljava/lang/reflect/Field;");
+    if (field == NULL) {
+        return -1;
+    }
+    java_object_set_text(field, native_arg_text(args, 1));
+    memset(result, 0, sizeof(*result));
+    result->l = field;
+    fprintf(stderr, "Class.getDeclaredField %s\n", java_object_text(field));
+    return 0;
+}
+
 static int native_class_get_name(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     const char *desc;
@@ -415,6 +434,8 @@ int native_register_framework(Runtime *rt)
         {"Ljava/lang/Object;", "getClass", "()Ljava/lang/Class;", native_object_get_class},
         {"Ljava/lang/Object;", "hashCode", "()I", native_object_hash_code},
         {"Ljava/lang/String;", "hashCode", "()I", native_object_hash_code},
+        {"Ljava/lang/Class;", "getDeclaredField", "(Ljava/lang/String;)Ljava/lang/reflect/Field;",
+         native_class_get_declared_field},
         {"Ljava/lang/Class;", "getEnumConstants", "()[Ljava/lang/Object;",
          native_class_get_enum_constants},
         {"Ljava/lang/Class;", "getName", "()Ljava/lang/String;", native_class_get_name},

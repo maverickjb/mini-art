@@ -127,13 +127,34 @@ $(HOST_TOOLS)/jdk-overlay/bin/javac: $(HOST_TOOLS)/openjdk-21-jdk-headless.deb
 	cp -as $(JAVA_HOME)/. $(HOST_TOOLS)/jdk-overlay/
 	cp -a $(HOST_TOOLS)/deb-root/usr/lib/jvm/java-21-openjdk-amd64/. $(HOST_TOOLS)/jdk-overlay/
 
-FRAMEWORK_JAVA := $(shell find framework/java -name '*.java' | sort)
+FRAMEWORK_JAVA := $(shell find framework/java third_party/aosp-libcore -name '*.java' ! -name 'Arrays.java' ! -name 'Unsafe.java' | sort)
+# copyOf is compiled on its own so it does not hide the host JDK Arrays methods
+# that the other libcore sources call while they are being compiled.
+ARRAYS_JAVA := third_party/aosp-libcore/ojluni/src/main/java/java/util/Arrays.java
+UNSAFE_JAVA := third_party/aosp-libcore/ojluni/src/main/java/sun/misc/Unsafe.java
 
-$(FRAMEWORK_DEX): $(FRAMEWORK_JAVA) $(HOST_TOOLS)/jdk-overlay/bin/javac $(HOST_TOOLS)/r8.jar
-	rm -rf $(BUILD)/framework-classes
-	mkdir -p $(BUILD)/framework-classes $(dir $@)
+$(FRAMEWORK_DEX): $(FRAMEWORK_JAVA) $(ARRAYS_JAVA) $(UNSAFE_JAVA) $(HOST_TOOLS)/jdk-overlay/bin/javac $(HOST_TOOLS)/r8.jar
+	rm -rf $(BUILD)/framework-classes $(BUILD)/aosp-javac $(BUILD)/javac-stubs
+	mkdir -p $(BUILD)/framework-classes $(BUILD)/aosp-javac/sun/misc \
+		$(BUILD)/javac-stubs/src/dalvik/system $(dir $@)
+	printf '%s\n' 'package dalvik.system;' 'public final class VMRuntime {' \
+		'public static VMRuntime getRuntime() { return null; }' \
+		'public int getTargetSdkVersion() { return 28; }' \
+		'}' > $(BUILD)/javac-stubs/src/dalvik/system/VMRuntime.java
 	$(HOST_TOOLS)/jdk-overlay/bin/javac -Xlint:-options -source 8 -target 8 \
-		-d $(BUILD)/framework-classes $(FRAMEWORK_JAVA)
+		-d $(BUILD)/javac-stubs $(BUILD)/javac-stubs/src/dalvik/system/VMRuntime.java
+	$(HOST_TOOLS)/jdk-overlay/bin/javac -Xlint:-options -source 8 -target 8 \
+		-cp $(BUILD)/javac-stubs -d $(BUILD)/framework-classes $(FRAMEWORK_JAVA)
+	$(HOST_TOOLS)/jdk-overlay/bin/javac -Xlint:-options -source 8 -target 8 \
+		-d $(BUILD)/framework-classes $(ARRAYS_JAVA)
+	sed -e 's/return field.getOffset();/return 0;/' \
+	    -e 's/Thread.currentThread().parkUntil\$$(time);/throw new UnsupportedOperationException();/' \
+	    -e 's/Thread.currentThread().parkFor\$$(time);/throw new UnsupportedOperationException();/' \
+	    -e 's/((Thread) obj).unpark\$$();/throw new UnsupportedOperationException();/' \
+	    $(UNSAFE_JAVA) > $(BUILD)/aosp-javac/sun/misc/Unsafe.java
+	$(HOST_TOOLS)/jdk-overlay/bin/javac -Xlint:-options -source 8 -target 8 \
+		-cp $(BUILD)/framework-classes \
+		-d $(BUILD)/framework-classes $(BUILD)/aosp-javac/sun/misc/Unsafe.java
 	set -- $$(find $(BUILD)/framework-classes -name '*.class'); \
 	java -cp $(HOST_TOOLS)/r8.jar com.android.tools.r8.D8 --min-api 24 --output $(dir $@) "$$@"
 
