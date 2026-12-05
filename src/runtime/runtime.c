@@ -27,6 +27,7 @@ struct Runtime {
     struct NativeEntry *natives;
     const char *(*res_string)(void *cookie, uint32_t res_id);
     void *res_cookie;
+    JavaObject *application;
 };
 
 static const char *super_of(const Runtime *rt, const char *desc)
@@ -640,6 +641,53 @@ JavaObject *runtime_pending_exception(const Runtime *rt)
         return NULL;
     }
     return thread_exception(rt->thread);
+}
+
+static int invoke_application(Runtime *rt, JavaObject *application, const char *name, const char *proto)
+{
+    ArtMethod *method;
+    JValue arg;
+
+    method = runtime_find_method(rt, "Landroid/app/Application;", name, proto);
+    if (method == NULL) {
+        fprintf(stderr, "unresolved Landroid/app/Application;->%s%s\n", name, proto);
+        return -1;
+    }
+    memset(&arg, 0, sizeof(arg));
+    arg.l = application;
+    return runtime_invoke(rt, method, &arg, NULL);
+}
+
+int runtime_start_application(Runtime *rt)
+{
+    JavaObject *application;
+
+    if (rt == NULL) {
+        return -1;
+    }
+    if (rt->application != NULL) {
+        return 0;
+    }
+    application = java_object_new(rt, "Landroid/app/Application;");
+    if (application == NULL || invoke_application(rt, application, "<init>", "()V") != 0 ||
+        invoke_application(rt, application, "onCreate", "()V") != 0) {
+        return -1;
+    }
+    rt->application = application;
+    fprintf(stderr, "Application %p\n", (void *)application);
+    return 0;
+}
+
+int runtime_activity_set_application(Runtime *rt, JavaObject *activity)
+{
+    JValue stored;
+
+    if (rt == NULL || rt->application == NULL || !java_object_check(activity)) {
+        return -1;
+    }
+    memset(&stored, 0, sizeof(stored));
+    stored.l = rt->application;
+    return java_object_set_field(activity, "mApplication", stored);
 }
 
 int runtime_invoke(Runtime *rt, ArtMethod *method, JValue *args, JValue *result)

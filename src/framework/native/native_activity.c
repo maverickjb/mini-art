@@ -422,7 +422,8 @@ static int native_start_activity_if_needed(Runtime *rt, const JValue *args, uint
     }
     memset(&stored, 0, sizeof(stored));
     stored.l = args[1].l;
-    if (java_object_set_field(activity, "intent", stored) != 0) {
+    if (java_object_set_field(activity, "intent", stored) != 0 ||
+        runtime_activity_set_application(rt, activity) != 0) {
         return -1;
     }
     memset(call, 0, sizeof(call));

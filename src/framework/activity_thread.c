@@ -105,6 +105,10 @@ int activity_thread_launch(Runtime *rt, LoadedApk *loaded)
         goto out;
     }
     native_activity_prepare(apk, rt);
+    if (runtime_start_application(rt) != 0) {
+        fprintf(stderr, "failed to start Application\n");
+        goto out;
+    }
     if (runtime_initialize_class(rt, descriptor) != 0) {
         fprintf(stderr, "failed to initialize %s\n", launcher);
         goto out;
@@ -122,6 +126,10 @@ int activity_thread_launch(Runtime *rt, LoadedApk *loaded)
     args[0].l = activity;
     if (runtime_invoke(rt, init, args, NULL) != 0) {
         fprintf(stderr, "failed to run %s.<init>\n", launcher);
+        goto out;
+    }
+    if (runtime_activity_set_application(rt, activity) != 0) {
+        fprintf(stderr, "failed to set Application on %s\n", launcher);
         goto out;
     }
     fprintf(stderr, "call %s->onCreate(Landroid/os/Bundle;)V\n", descriptor);

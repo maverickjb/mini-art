@@ -59,6 +59,10 @@ ArtMethod *runtime_resolve_super(Runtime *rt, const ArtMethod *caller, uint32_t 
 ArtMethod *runtime_resolve_interface(Runtime *rt, const char *class_desc, const char *name,
                                      const char *proto);
 int runtime_invoke(Runtime *rt, ArtMethod *method, JValue *args, JValue *result);
+/* Allocate the process Application and run its Java constructor and onCreate. */
+int runtime_start_application(Runtime *rt);
+/* Store that Application in Activity.mApplication. */
+int runtime_activity_set_application(Runtime *rt, JavaObject *activity);
 
 int art_method_is_native(const ArtMethod *method);
 DexFile *art_method_dex(const ArtMethod *method);
