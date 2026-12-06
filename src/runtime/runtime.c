@@ -687,7 +687,7 @@ int runtime_activity_set_application(Runtime *rt, JavaObject *activity)
     }
     memset(&stored, 0, sizeof(stored));
     stored.l = rt->application;
-    return java_object_set_field(activity, "mApplication", stored);
+    return java_object_set_field(activity, NULL, "mApplication", stored);
 }
 
 int runtime_invoke(Runtime *rt, ArtMethod *method, JValue *args, JValue *result)

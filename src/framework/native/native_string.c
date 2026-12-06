@@ -430,7 +430,7 @@ static JavaObject *boolean_instance(Runtime *rt, int value)
     java_object_set_text(object, value ? "true" : "false");
     memset(&stored, 0, sizeof(stored));
     stored.i = value;
-    if (java_object_set_field(object, "value", stored) != 0) {
+    if (java_object_set_field(object, NULL, "value", stored) != 0) {
         return NULL;
     }
     cached[value] = object;
@@ -463,7 +463,7 @@ static int native_boolean_boolean_value(Runtime *rt, const JValue *args, uint32_
         return -1;
     }
     memset(&stored, 0, sizeof(stored));
-    java_object_get_field(args[0].l, "value", &stored);
+    java_object_get_field(args[0].l, NULL, "value", &stored);
     result->i = stored.i != 0;
     fprintf(stderr, "Boolean.booleanValue %s\n", result->i != 0 ? "true" : "false");
     return 0;

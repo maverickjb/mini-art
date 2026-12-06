@@ -33,8 +33,8 @@ static int native_enum_init(Runtime *rt, const JValue *args, uint32_t argc, JVal
     name.l = args[1].l;
     memset(&ordinal, 0, sizeof(ordinal));
     ordinal.i = args[2].i;
-    if (java_object_set_field(args[0].l, "name", name) != 0 ||
-        java_object_set_field(args[0].l, "ordinal", ordinal) != 0) {
+    if (java_object_set_field(args[0].l, NULL, "name", name) != 0 ||
+        java_object_set_field(args[0].l, NULL, "ordinal", ordinal) != 0) {
         return -1;
     }
     fprintf(stderr, "Enum.<init> %s %d\n", java_object_text(args[1].l), args[2].i);
@@ -49,7 +49,7 @@ static int enum_ordinal_value(JavaObject *object, int32_t *ordinal)
         return -1;
     }
     memset(&stored, 0, sizeof(stored));
-    if (java_object_get_field(object, "ordinal", &stored) != 0) {
+    if (java_object_get_field(object, NULL, "ordinal", &stored) != 0) {
         return -1;
     }
     *ordinal = stored.i;
@@ -478,12 +478,12 @@ static int define_time_unit(Runtime *rt, const char *name, int32_t ordinal)
     java_object_set_text(unit, name);
     memset(&stored, 0, sizeof(stored));
     stored.l = label;
-    if (java_object_set_field(unit, "name", stored) != 0) {
+    if (java_object_set_field(unit, NULL, "name", stored) != 0) {
         return -1;
     }
     memset(&stored, 0, sizeof(stored));
     stored.i = ordinal;
-    if (java_object_set_field(unit, "ordinal", stored) != 0 ||
+    if (java_object_set_field(unit, NULL, "ordinal", stored) != 0 ||
         runtime_define_static_object(rt, "Ljava/util/concurrent/TimeUnit;", name,
                                      "Ljava/util/concurrent/TimeUnit;", unit) != 0) {
         return -1;

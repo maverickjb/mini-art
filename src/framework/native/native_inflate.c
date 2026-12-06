@@ -48,7 +48,7 @@ static int set_constraint(JavaObject *object, const char *name, uint32_t id)
     }
     memset(&link, 0, sizeof(link));
     link.i = (int32_t)id;
-    return java_object_set_field(object, name, link);
+    return java_object_set_field(object, NULL, name, link);
 }
 
 static int views_from_xml(Runtime *rt, const XmlView *node, JavaObject **out)
@@ -101,12 +101,12 @@ static int views_from_xml(Runtime *rt, const XmlView *node, JavaObject **out)
             }
             memset(&link, 0, sizeof(link));
             link.i = node->horizontal;
-            if (java_object_set_field(object, "horizontal", link) != 0) {
+            if (java_object_set_field(object, NULL, "horizontal", link) != 0) {
                 return -1;
             }
             memset(&link, 0, sizeof(link));
             link.l = child;
-            if (java_object_set_field(object, "child", link) != 0) {
+            if (java_object_set_field(object, NULL, "child", link) != 0) {
                 return -1;
             }
         }
@@ -116,7 +116,7 @@ static int views_from_xml(Runtime *rt, const XmlView *node, JavaObject **out)
         if (previous != NULL) {
             memset(&link, 0, sizeof(link));
             link.l = object;
-            if (java_object_set_field(previous, "next", link) != 0) {
+            if (java_object_set_field(previous, NULL, "next", link) != 0) {
                 return -1;
             }
         }
@@ -183,7 +183,7 @@ static int native_layout_inflate(Runtime *rt, const JValue *args, uint32_t argc,
     }
     memset(&link, 0, sizeof(link));
     link.i = root->horizontal;
-    if (java_object_set_field(view, "horizontal", link) != 0) {
+    if (java_object_set_field(view, NULL, "horizontal", link) != 0) {
         xml_view_free(root);
         return -1;
     }
@@ -194,7 +194,7 @@ static int native_layout_inflate(Runtime *rt, const JValue *args, uint32_t argc,
     xml_view_free(root);
     memset(&link, 0, sizeof(link));
     link.l = children;
-    if (java_object_set_field(view, "child", link) != 0 ||
+    if (java_object_set_field(view, NULL, "child", link) != 0 ||
         view_group_attach(parent, view, attach, &attached) != 0) {
         return -1;
     }
@@ -210,7 +210,7 @@ static JavaObject *child_at(JavaObject *parent, int32_t index)
     int32_t i;
 
     memset(&link, 0, sizeof(link));
-    if (index < 0 || java_object_get_field(parent, "child", &link) != 0) {
+    if (index < 0 || java_object_get_field(parent, NULL, "child", &link) != 0) {
         return NULL;
     }
     view = link.l;
@@ -219,7 +219,7 @@ static JavaObject *child_at(JavaObject *parent, int32_t index)
             return view;
         }
         memset(&link, 0, sizeof(link));
-        if (java_object_get_field(view, "next", &link) != 0) {
+        if (java_object_get_field(view, NULL, "next", &link) != 0) {
             return NULL;
         }
         view = link.l;
@@ -238,14 +238,14 @@ static JavaObject *find_in_list(JavaObject *view, uint32_t id)
             return view;
         }
         memset(&link, 0, sizeof(link));
-        if (java_object_get_field(view, "child", &link) == 0) {
+        if (java_object_get_field(view, NULL, "child", &link) == 0) {
             found = find_in_list(link.l, id);
             if (found != NULL) {
                 return found;
             }
         }
         memset(&link, 0, sizeof(link));
-        if (java_object_get_field(view, "next", &link) != 0) {
+        if (java_object_get_field(view, NULL, "next", &link) != 0) {
             break;
         }
         view = link.l;
@@ -266,7 +266,7 @@ static int native_get_child_count(Runtime *rt, const JValue *args, uint32_t argc
     count = 0;
     for (view = child_at(args[0].l, 0); java_object_check(view); view = link.l) {
         memset(&link, 0, sizeof(link));
-        java_object_get_field(view, "next", &link);
+        java_object_get_field(view, NULL, "next", &link);
         count++;
     }
     result->i = count;

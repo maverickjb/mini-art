@@ -49,7 +49,7 @@ static int native_weak_reference_init(Runtime *rt, const JValue *args, uint32_t 
     }
     memset(&stored, 0, sizeof(stored));
     stored.l = args[1].l;
-    if (java_object_set_field(args[0].l, "referent", stored) != 0) {
+    if (java_object_set_field(args[0].l, NULL, "referent", stored) != 0) {
         return -1;
     }
     fprintf(stderr, "WeakReference.<init> %s\n",
@@ -66,7 +66,7 @@ static int native_weak_reference_get(Runtime *rt, const JValue *args, uint32_t a
         return -1;
     }
     memset(&stored, 0, sizeof(stored));
-    java_object_get_field(args[0].l, "referent", &stored);
+    java_object_get_field(args[0].l, NULL, "referent", &stored);
     memset(result, 0, sizeof(*result));
     result->l = stored.l;
     fprintf(stderr, "WeakReference.get %s\n",
@@ -85,7 +85,7 @@ static int native_atomic_integer_init(Runtime *rt, const JValue *args, uint32_t 
     }
     memset(&stored, 0, sizeof(stored));
     stored.i = args[1].i;
-    if (java_object_set_field(args[0].l, "value", stored) != 0) {
+    if (java_object_set_field(args[0].l, NULL, "value", stored) != 0) {
         return -1;
     }
     fprintf(stderr, "AtomicInteger.<init> %d\n", args[1].i);

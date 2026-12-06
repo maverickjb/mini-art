@@ -63,14 +63,14 @@ static int native_get_window(Runtime *rt, const JValue *args, uint32_t argc, JVa
     }
     activity = args[0].l;
     memset(&stored, 0, sizeof(stored));
-    java_object_get_field(activity, "window", &stored);
+    java_object_get_field(activity, NULL, "window", &stored);
     if (!java_object_check(stored.l)) {
         window = java_object_new(rt, "Landroid/view/Window;");
         if (window == NULL) {
             return -1;
         }
         stored.l = window;
-        if (java_object_set_field(activity, "window", stored) != 0) {
+        if (java_object_set_field(activity, NULL, "window", stored) != 0) {
             return -1;
         }
     }
@@ -89,7 +89,7 @@ static int native_get_intent(Runtime *rt, const JValue *args, uint32_t argc, JVa
         return -1;
     }
     memset(&stored, 0, sizeof(stored));
-    java_object_get_field(args[0].l, "intent", &stored);
+    java_object_get_field(args[0].l, NULL, "intent", &stored);
     if (!java_object_check(stored.l)) {
         intent = java_object_new(rt, "Landroid/content/Intent;");
         action = native_new_string(rt, "android.intent.action.MAIN");
@@ -98,11 +98,11 @@ static int native_get_intent(Runtime *rt, const JValue *args, uint32_t argc, JVa
         }
         memset(&stored, 0, sizeof(stored));
         stored.l = action;
-        if (java_object_set_field(intent, "action", stored) != 0) {
+        if (java_object_set_field(intent, NULL, "action", stored) != 0) {
             return -1;
         }
         stored.l = intent;
-        if (java_object_set_field(args[0].l, "intent", stored) != 0) {
+        if (java_object_set_field(args[0].l, NULL, "intent", stored) != 0) {
             return -1;
         }
     }
@@ -116,7 +116,7 @@ static const char *intent_component_name(JavaObject *intent)
     JValue stored;
 
     memset(&stored, 0, sizeof(stored));
-    java_object_get_field(intent, "component", &stored);
+    java_object_get_field(intent, NULL, "component", &stored);
     if (!java_object_check(stored.l)) {
         return NULL;
     }
@@ -136,7 +136,7 @@ static int native_intent_init_class(Runtime *rt, const JValue *args, uint32_t ar
     }
     memset(&stored, 0, sizeof(stored));
     stored.l = args[2].l;
-    if (java_object_set_field(args[0].l, "component", stored) != 0) {
+    if (java_object_set_field(args[0].l, NULL, "component", stored) != 0) {
         return -1;
     }
     component = class_linker_descriptor(java_object_represented_class(args[2].l));
@@ -156,7 +156,7 @@ static int native_intent_to_string(Runtime *rt, const JValue *args, uint32_t arg
         return -1;
     }
     memset(&stored, 0, sizeof(stored));
-    java_object_get_field(args[0].l, "action", &stored);
+    java_object_get_field(args[0].l, NULL, "action", &stored);
     if (java_object_check(stored.l)) {
         action = java_object_text(stored.l);
     }
@@ -188,7 +188,7 @@ static int native_intent_get_data(Runtime *rt, const JValue *args, uint32_t argc
         return -1;
     }
     memset(&stored, 0, sizeof(stored));
-    java_object_get_field(args[0].l, "data", &stored);
+    java_object_get_field(args[0].l, NULL, "data", &stored);
     result->l = java_object_check(stored.l) ? stored.l : NULL;
     fprintf(stderr, "Intent.getData %s\n", result->l != NULL ? "uri" : "null");
     return 0;
@@ -203,7 +203,7 @@ static int native_intent_get_type(Runtime *rt, const JValue *args, uint32_t argc
         return -1;
     }
     memset(&stored, 0, sizeof(stored));
-    java_object_get_field(args[0].l, "type", &stored);
+    java_object_get_field(args[0].l, NULL, "type", &stored);
     if (java_object_check(stored.l)) {
         type = java_object_text(stored.l);
     }
@@ -232,7 +232,7 @@ static int native_intent_set_data_and_type(Runtime *rt, const JValue *args, uint
     }
     memset(&stored, 0, sizeof(stored));
     stored.l = java_object_check(args[1].l) ? args[1].l : NULL;
-    if (java_object_set_field(args[0].l, "data", stored) != 0) {
+    if (java_object_set_field(args[0].l, NULL, "data", stored) != 0) {
         return -1;
     }
     memset(&stored, 0, sizeof(stored));
@@ -240,7 +240,7 @@ static int native_intent_set_data_and_type(Runtime *rt, const JValue *args, uint
         type = java_object_text(args[2].l);
         stored.l = args[2].l;
     }
-    if (java_object_set_field(args[0].l, "type", stored) != 0) {
+    if (java_object_set_field(args[0].l, NULL, "type", stored) != 0) {
         return -1;
     }
     fprintf(stderr, "Intent.setDataAndType data=%s type=%s\n",
@@ -259,7 +259,7 @@ static int native_intent_get_action(Runtime *rt, const JValue *args, uint32_t ar
         return -1;
     }
     memset(&stored, 0, sizeof(stored));
-    java_object_get_field(args[0].l, "action", &stored);
+    java_object_get_field(args[0].l, NULL, "action", &stored);
     if (java_object_check(stored.l)) {
         action = java_object_text(stored.l);
     }
@@ -290,7 +290,7 @@ static int native_intent_set_action(Runtime *rt, const JValue *args, uint32_t ar
         action = java_object_text(args[1].l);
         stored.l = args[1].l;
     }
-    if (java_object_set_field(args[0].l, "action", stored) != 0) {
+    if (java_object_set_field(args[0].l, NULL, "action", stored) != 0) {
         return -1;
     }
     fprintf(stderr, "Intent.setAction %s\n", action != NULL && action[0] != '\0' ? action : "null");
@@ -337,7 +337,7 @@ static int native_intent_add_category(Runtime *rt, const JValue *args, uint32_t 
     }
     category = java_object_text(args[1].l);
     memset(&stored, 0, sizeof(stored));
-    java_object_get_field(args[0].l, "categories", &stored);
+    java_object_get_field(args[0].l, NULL, "categories", &stored);
     if (java_object_check(stored.l)) {
         existing = java_object_text(stored.l);
     }
@@ -363,7 +363,7 @@ static int native_intent_add_category(Runtime *rt, const JValue *args, uint32_t 
         }
         memset(&stored, 0, sizeof(stored));
         stored.l = value;
-        if (java_object_set_field(args[0].l, "categories", stored) != 0) {
+        if (java_object_set_field(args[0].l, NULL, "categories", stored) != 0) {
             return -1;
         }
     }
@@ -382,7 +382,7 @@ static int native_intent_set_flags(Runtime *rt, const JValue *args, uint32_t arg
     }
     memset(&stored, 0, sizeof(stored));
     stored.i = args[1].i;
-    if (java_object_set_field(args[0].l, "flags", stored) != 0) {
+    if (java_object_set_field(args[0].l, NULL, "flags", stored) != 0) {
         return -1;
     }
     fprintf(stderr, "Intent.setFlags %#x\n", (unsigned)args[1].i);
@@ -422,7 +422,7 @@ static int native_start_activity_if_needed(Runtime *rt, const JValue *args, uint
     }
     memset(&stored, 0, sizeof(stored));
     stored.l = args[1].l;
-    if (java_object_set_field(activity, "intent", stored) != 0 ||
+    if (java_object_set_field(activity, NULL, "intent", stored) != 0 ||
         runtime_activity_set_application(rt, activity) != 0) {
         return -1;
     }
@@ -464,14 +464,14 @@ static int native_get_layout_inflater(Runtime *rt, const JValue *args, uint32_t 
     }
     activity = args[0].l;
     memset(&stored, 0, sizeof(stored));
-    java_object_get_field(activity, "layoutInflater", &stored);
+    java_object_get_field(activity, NULL, "layoutInflater", &stored);
     if (!java_object_check(stored.l)) {
         inflater = java_object_new(rt, "Landroid/view/LayoutInflater;");
         if (inflater == NULL) {
             return -1;
         }
         stored.l = inflater;
-        if (java_object_set_field(activity, "layoutInflater", stored) != 0) {
+        if (java_object_set_field(activity, NULL, "layoutInflater", stored) != 0) {
             return -1;
         }
     }
@@ -490,9 +490,9 @@ static int native_window_add_flags(Runtime *rt, const JValue *args, uint32_t arg
         return -1;
     }
     memset(&stored, 0, sizeof(stored));
-    java_object_get_field(args[0].l, "flags", &stored);
+    java_object_get_field(args[0].l, NULL, "flags", &stored);
     stored.i |= args[1].i;
-    if (java_object_set_field(args[0].l, "flags", stored) != 0) {
+    if (java_object_set_field(args[0].l, NULL, "flags", stored) != 0) {
         return -1;
     }
     fprintf(stderr, "Window.addFlags %#x -> %#x\n", (unsigned)args[1].i, (unsigned)stored.i);
@@ -509,9 +509,9 @@ static int native_window_clear_flags(Runtime *rt, const JValue *args, uint32_t a
         return -1;
     }
     memset(&stored, 0, sizeof(stored));
-    java_object_get_field(args[0].l, "flags", &stored);
+    java_object_get_field(args[0].l, NULL, "flags", &stored);
     stored.i &= ~args[1].i;
-    if (java_object_set_field(args[0].l, "flags", stored) != 0) {
+    if (java_object_set_field(args[0].l, NULL, "flags", stored) != 0) {
         return -1;
     }
     fprintf(stderr, "Window.clearFlags %#x -> %#x\n", (unsigned)args[1].i, (unsigned)stored.i);
@@ -529,18 +529,18 @@ static int native_window_get_attributes(Runtime *rt, const JValue *args, uint32_
         return -1;
     }
     memset(&stored, 0, sizeof(stored));
-    java_object_get_field(args[0].l, "attributes", &stored);
+    java_object_get_field(args[0].l, NULL, "attributes", &stored);
     if (!java_object_check(stored.l)) {
         attributes = java_object_new(rt, "Landroid/view/WindowManager$LayoutParams;");
         if (attributes == NULL) {
             return -1;
         }
         memset(&cutout, 0, sizeof(cutout));
-        if (java_object_set_field(attributes, "layoutInDisplayCutoutMode", cutout) != 0) {
+        if (java_object_set_field(attributes, NULL, "layoutInDisplayCutoutMode", cutout) != 0) {
             return -1;
         }
         stored.l = attributes;
-        if (java_object_set_field(args[0].l, "attributes", stored) != 0) {
+        if (java_object_set_field(args[0].l, NULL, "attributes", stored) != 0) {
             return -1;
         }
     }
@@ -561,7 +561,7 @@ static int native_window_set_status_bar_color(Runtime *rt, const JValue *args, u
     }
     memset(&stored, 0, sizeof(stored));
     stored.i = args[1].i;
-    if (java_object_set_field(args[0].l, "statusBarColor", stored) != 0) {
+    if (java_object_set_field(args[0].l, NULL, "statusBarColor", stored) != 0) {
         return -1;
     }
     fprintf(stderr, "Window.setStatusBarColor %#x\n", (unsigned)args[1].i);
@@ -580,7 +580,7 @@ static int native_window_set_navigation_bar_color(Runtime *rt, const JValue *arg
     }
     memset(&stored, 0, sizeof(stored));
     stored.i = args[1].i;
-    if (java_object_set_field(args[0].l, "navigationBarColor", stored) != 0) {
+    if (java_object_set_field(args[0].l, NULL, "navigationBarColor", stored) != 0) {
         return -1;
     }
     fprintf(stderr, "Window.setNavigationBarColor %#x\n", (unsigned)args[1].i);
@@ -596,7 +596,7 @@ static int native_peek_decor_view(Runtime *rt, const JValue *args, uint32_t argc
         return -1;
     }
     memset(&stored, 0, sizeof(stored));
-    java_object_get_field(args[0].l, "decor", &stored);
+    java_object_get_field(args[0].l, NULL, "decor", &stored);
     result->l = java_object_check(stored.l) ? stored.l : NULL;
     fprintf(stderr, "Window.peekDecorView %s\n", result->l != NULL ? "view" : "null");
     return 0;
@@ -611,7 +611,7 @@ static int native_get_decor_view(Runtime *rt, const JValue *args, uint32_t argc,
         return -1;
     }
     memset(&stored, 0, sizeof(stored));
-    java_object_get_field(args[0].l, "decor", &stored);
+    java_object_get_field(args[0].l, NULL, "decor", &stored);
     if (!java_object_check(stored.l)) {
         decor = java_object_new(rt, "Landroid/view/View;");
         if (decor == NULL) {
@@ -619,7 +619,7 @@ static int native_get_decor_view(Runtime *rt, const JValue *args, uint32_t argc,
         }
         memset(&stored, 0, sizeof(stored));
         stored.l = decor;
-        if (java_object_set_field(args[0].l, "decor", stored) != 0) {
+        if (java_object_set_field(args[0].l, NULL, "decor", stored) != 0) {
             return -1;
         }
     }
@@ -720,14 +720,14 @@ static int native_get_resources(Runtime *rt, const JValue *args, uint32_t argc, 
         return -1;
     }
     memset(&stored, 0, sizeof(stored));
-    java_object_get_field(args[0].l, "resources", &stored);
+    java_object_get_field(args[0].l, NULL, "resources", &stored);
     if (!java_object_check(stored.l)) {
         resources = java_object_new(rt, "Landroid/content/res/Resources;");
         if (resources == NULL) {
             return -1;
         }
         stored.l = resources;
-        if (java_object_set_field(args[0].l, "resources", stored) != 0) {
+        if (java_object_set_field(args[0].l, NULL, "resources", stored) != 0) {
             return -1;
         }
     }
@@ -758,7 +758,7 @@ static int native_resources_get_configuration(Runtime *rt, const JValue *args, u
         return -1;
     }
     memset(&stored, 0, sizeof(stored));
-    java_object_get_field(args[0].l, "configuration", &stored);
+    java_object_get_field(args[0].l, NULL, "configuration", &stored);
     if (!java_object_check(stored.l)) {
         configuration = java_object_new(rt, "Landroid/content/res/Configuration;");
         if (configuration == NULL) {
@@ -766,11 +766,11 @@ static int native_resources_get_configuration(Runtime *rt, const JValue *args, u
         }
         memset(&ui_mode, 0, sizeof(ui_mode));
         ui_mode.i = 0x11;
-        if (java_object_set_field(configuration, "uiMode", ui_mode) != 0) {
+        if (java_object_set_field(configuration, NULL, "uiMode", ui_mode) != 0) {
             return -1;
         }
         stored.l = configuration;
-        if (java_object_set_field(args[0].l, "configuration", stored) != 0) {
+        if (java_object_set_field(args[0].l, NULL, "configuration", stored) != 0) {
             return -1;
         }
     }
@@ -832,14 +832,14 @@ static int native_get_theme(Runtime *rt, const JValue *args, uint32_t argc, JVal
         return -1;
     }
     memset(&stored, 0, sizeof(stored));
-    java_object_get_field(args[0].l, "theme", &stored);
+    java_object_get_field(args[0].l, NULL, "theme", &stored);
     if (!java_object_check(stored.l)) {
         theme = java_object_new(rt, "Landroid/content/res/Resources$Theme;");
         if (theme == NULL) {
             return -1;
         }
         stored.l = theme;
-        if (java_object_set_field(args[0].l, "theme", stored) != 0) {
+        if (java_object_set_field(args[0].l, NULL, "theme", stored) != 0) {
             return -1;
         }
     }
@@ -859,7 +859,7 @@ static int native_set_theme(Runtime *rt, const JValue *args, uint32_t argc, JVal
     }
     memset(&stored, 0, sizeof(stored));
     stored.i = args[1].i;
-    if (java_object_set_field(args[0].l, "themeId", stored) != 0) {
+    if (java_object_set_field(args[0].l, NULL, "themeId", stored) != 0) {
         return -1;
     }
     fprintf(stderr, "setTheme %#x\n", (unsigned)args[1].i);

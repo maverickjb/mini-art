@@ -135,14 +135,14 @@ static int native_surface_view_get_holder(Runtime *rt, const JValue *args, uint3
     }
     view = args[0].l;
     memset(&stored, 0, sizeof(stored));
-    java_object_get_field(view, "holder", &stored);
+    java_object_get_field(view, NULL, "holder", &stored);
     if (!java_object_check(stored.l)) {
         holder = java_object_new(rt, "Landroid/view/SurfaceHolder;");
         if (holder == NULL) {
             return -1;
         }
         stored.l = holder;
-        if (java_object_set_field(view, "holder", stored) != 0) {
+        if (java_object_set_field(view, NULL, "holder", stored) != 0) {
             return -1;
         }
     }
@@ -163,7 +163,7 @@ static int native_surface_holder_get_surface(Runtime *rt, const JValue *args, ui
     }
     holder = args[0].l;
     memset(&stored, 0, sizeof(stored));
-    if (java_object_get_field(holder, "surface", &stored) != 0) {
+    if (java_object_get_field(holder, NULL, "surface", &stored) != 0) {
         return -1;
     }
     if (!java_object_check(stored.l)) {
@@ -172,7 +172,7 @@ static int native_surface_holder_get_surface(Runtime *rt, const JValue *args, ui
             return -1;
         }
         stored.l = surface;
-        if (java_object_set_field(holder, "surface", stored) != 0) {
+        if (java_object_set_field(holder, NULL, "surface", stored) != 0) {
             return -1;
         }
     }
@@ -194,7 +194,7 @@ static int native_surface_holder_lock_canvas(Runtime *rt, const JValue *args, ui
     }
     holder = args[0].l;
     memset(&stored, 0, sizeof(stored));
-    if (java_object_get_field(holder, "canvas", &stored) != 0) {
+    if (java_object_get_field(holder, NULL, "canvas", &stored) != 0) {
         return -1;
     }
     if (!java_object_check(stored.l)) {
@@ -204,15 +204,15 @@ static int native_surface_holder_lock_canvas(Runtime *rt, const JValue *args, ui
         }
         memset(&size, 0, sizeof(size));
         size.i = 480;
-        if (java_object_set_field(canvas, "width", size) != 0) {
+        if (java_object_set_field(canvas, NULL, "width", size) != 0) {
             return -1;
         }
         size.i = 800;
-        if (java_object_set_field(canvas, "height", size) != 0) {
+        if (java_object_set_field(canvas, NULL, "height", size) != 0) {
             return -1;
         }
         stored.l = canvas;
-        if (java_object_set_field(holder, "canvas", stored) != 0) {
+        if (java_object_set_field(holder, NULL, "canvas", stored) != 0) {
             return -1;
         }
     }
@@ -244,7 +244,7 @@ static int native_canvas_get_width(Runtime *rt, const JValue *args, uint32_t arg
         return -1;
     }
     memset(&stored, 0, sizeof(stored));
-    if (java_object_get_field(args[0].l, "width", &stored) != 0) {
+    if (java_object_get_field(args[0].l, NULL, "width", &stored) != 0) {
         return -1;
     }
     memset(result, 0, sizeof(*result));
@@ -262,7 +262,7 @@ static int native_canvas_get_height(Runtime *rt, const JValue *args, uint32_t ar
         return -1;
     }
     memset(&stored, 0, sizeof(stored));
-    if (java_object_get_field(args[0].l, "height", &stored) != 0) {
+    if (java_object_get_field(args[0].l, NULL, "height", &stored) != 0) {
         return -1;
     }
     memset(result, 0, sizeof(*result));
@@ -278,19 +278,19 @@ static uint32_t paint_argb(JavaObject *paint, uint32_t *second)
     uint32_t other = color;
 
     memset(&field, 0, sizeof(field));
-    if (java_object_get_field(paint, "shader", &field) == 0 && java_object_check(field.l)) {
+    if (java_object_get_field(paint, NULL, "shader", &field) == 0 && java_object_check(field.l)) {
         JValue first;
         JValue next;
 
         memset(&first, 0, sizeof(first));
         memset(&next, 0, sizeof(next));
-        java_object_get_field(field.l, "color0", &first);
-        java_object_get_field(field.l, "color1", &next);
+        java_object_get_field(field.l, NULL, "color0", &first);
+        java_object_get_field(field.l, NULL, "color1", &next);
         color = (uint32_t)first.i | 0xff000000u;
         other = (uint32_t)next.i | 0xff000000u;
     } else {
         memset(&field, 0, sizeof(field));
-        java_object_get_field(paint, "color", &field);
+        java_object_get_field(paint, NULL, "color", &field);
         color = (uint32_t)field.i;
         if ((color & 0xff000000u) == 0) {
             color |= 0xff000000u;
@@ -298,7 +298,7 @@ static uint32_t paint_argb(JavaObject *paint, uint32_t *second)
         other = color;
     }
     memset(&field, 0, sizeof(field));
-    java_object_get_field(paint, "alpha", &field);
+    java_object_get_field(paint, NULL, "alpha", &field);
     if (field.i != 0) {
         uint32_t alpha = ((uint32_t)field.i & 0xffu) << 24;
         color = (color & 0x00ffffffu) | alpha;
@@ -321,24 +321,24 @@ static int native_canvas_draw_rect(Runtime *rt, const JValue *args, uint32_t arg
     }
     memset(&field, 0, sizeof(field));
     field.f = args[1].f;
-    if (java_object_set_field(args[0].l, "left", field) != 0) {
+    if (java_object_set_field(args[0].l, NULL, "left", field) != 0) {
         return -1;
     }
     field.f = args[2].f;
-    if (java_object_set_field(args[0].l, "top", field) != 0) {
+    if (java_object_set_field(args[0].l, NULL, "top", field) != 0) {
         return -1;
     }
     field.f = args[3].f;
-    if (java_object_set_field(args[0].l, "right", field) != 0) {
+    if (java_object_set_field(args[0].l, NULL, "right", field) != 0) {
         return -1;
     }
     field.f = args[4].f;
-    if (java_object_set_field(args[0].l, "bottom", field) != 0) {
+    if (java_object_set_field(args[0].l, NULL, "bottom", field) != 0) {
         return -1;
     }
     memset(&field, 0, sizeof(field));
     field.l = args[5].l;
-    if (java_object_set_field(args[0].l, "paint", field) != 0) {
+    if (java_object_set_field(args[0].l, NULL, "paint", field) != 0) {
         return -1;
     }
     {
@@ -367,19 +367,19 @@ static int native_canvas_draw_round_rect(Runtime *rt, const JValue *args, uint32
         return -1;
     }
     memset(&edge, 0, sizeof(edge));
-    if (java_object_get_field(args[1].l, "left", &edge) != 0) {
+    if (java_object_get_field(args[1].l, NULL, "left", &edge) != 0) {
         return -1;
     }
     left = edge.f;
-    if (java_object_get_field(args[1].l, "top", &edge) != 0) {
+    if (java_object_get_field(args[1].l, NULL, "top", &edge) != 0) {
         return -1;
     }
     top = edge.f;
-    if (java_object_get_field(args[1].l, "right", &edge) != 0) {
+    if (java_object_get_field(args[1].l, NULL, "right", &edge) != 0) {
         return -1;
     }
     right = edge.f;
-    if (java_object_get_field(args[1].l, "bottom", &edge) != 0) {
+    if (java_object_get_field(args[1].l, NULL, "bottom", &edge) != 0) {
         return -1;
     }
     bottom = edge.f;
@@ -404,7 +404,7 @@ static int native_canvas_draw_line(Runtime *rt, const JValue *args, uint32_t arg
         return -1;
     }
     memset(&field, 0, sizeof(field));
-    if (java_object_get_field(args[5].l, "strokeWidth", &field) == 0 && field.f > 0.0f) {
+    if (java_object_get_field(args[5].l, NULL, "strokeWidth", &field) == 0 && field.f > 0.0f) {
         stroke = field.f;
     }
     {
@@ -427,25 +427,25 @@ static int native_canvas_draw_text(Runtime *rt, const JValue *args, uint32_t arg
     }
     memset(&field, 0, sizeof(field));
     field.l = args[1].l;
-    if (java_object_set_field(args[0].l, "text", field) != 0) {
+    if (java_object_set_field(args[0].l, NULL, "text", field) != 0) {
         return -1;
     }
     memset(&field, 0, sizeof(field));
     field.f = args[2].f;
-    if (java_object_set_field(args[0].l, "textX", field) != 0) {
+    if (java_object_set_field(args[0].l, NULL, "textX", field) != 0) {
         return -1;
     }
     field.f = args[3].f;
-    if (java_object_set_field(args[0].l, "textY", field) != 0) {
+    if (java_object_set_field(args[0].l, NULL, "textY", field) != 0) {
         return -1;
     }
     memset(&field, 0, sizeof(field));
     field.l = args[4].l;
-    if (java_object_set_field(args[0].l, "textPaint", field) != 0) {
+    if (java_object_set_field(args[0].l, NULL, "textPaint", field) != 0) {
         return -1;
     }
     memset(&field, 0, sizeof(field));
-    java_object_get_field(args[4].l, "textSize", &field);
+    java_object_get_field(args[4].l, NULL, "textSize", &field);
     ui_canvas_text(java_object_text(args[1].l), args[2].f, args[3].f, field.f,
                    paint_argb(args[4].l, NULL));
     fprintf(stderr, "Canvas.drawText %s %g %g size %g\n", java_object_text(args[1].l), args[2].f,
@@ -473,7 +473,7 @@ static int native_motion_get_x(Runtime *rt, const JValue *args, uint32_t argc, J
         return -1;
     }
     memset(&stored, 0, sizeof(stored));
-    if (java_object_get_field(args[0].l, "x", &stored) != 0) {
+    if (java_object_get_field(args[0].l, NULL, "x", &stored) != 0) {
         return -1;
     }
     memset(result, 0, sizeof(*result));
@@ -490,7 +490,7 @@ static int native_motion_get_y(Runtime *rt, const JValue *args, uint32_t argc, J
         return -1;
     }
     memset(&stored, 0, sizeof(stored));
-    if (java_object_get_field(args[0].l, "y", &stored) != 0) {
+    if (java_object_get_field(args[0].l, NULL, "y", &stored) != 0) {
         return -1;
     }
     memset(result, 0, sizeof(*result));
@@ -507,7 +507,7 @@ static int native_motion_get_action(Runtime *rt, const JValue *args, uint32_t ar
         return -1;
     }
     memset(&stored, 0, sizeof(stored));
-    if (java_object_get_field(args[0].l, "action", &stored) != 0) {
+    if (java_object_get_field(args[0].l, NULL, "action", &stored) != 0) {
         return -1;
     }
     memset(result, 0, sizeof(*result));
@@ -536,7 +536,7 @@ static int native_view_get_system_ui_visibility(Runtime *rt, const JValue *args,
         return -1;
     }
     memset(&stored, 0, sizeof(stored));
-    java_object_get_field(args[0].l, "systemUiVisibility", &stored);
+    java_object_get_field(args[0].l, NULL, "systemUiVisibility", &stored);
     result->i = stored.i;
     fprintf(stderr, "View.getSystemUiVisibility %#x\n", result->i);
     return 0;
@@ -554,7 +554,7 @@ static int native_view_set_system_ui_visibility(Runtime *rt, const JValue *args,
     }
     memset(&stored, 0, sizeof(stored));
     stored.i = args[1].i;
-    if (java_object_set_field(args[0].l, "systemUiVisibility", stored) != 0) {
+    if (java_object_set_field(args[0].l, NULL, "systemUiVisibility", stored) != 0) {
         return -1;
     }
     fprintf(stderr, "View.setSystemUiVisibility %#x\n", args[1].i);
@@ -602,12 +602,12 @@ static int native_paint_set_shader(Runtime *rt, const JValue *args, uint32_t arg
         return -1;
     }
     memset(&stored, 0, sizeof(stored));
-    if (java_object_get_field(args[0].l, "shader", &stored) != 0) {
+    if (java_object_get_field(args[0].l, NULL, "shader", &stored) != 0) {
         return -1;
     }
     memset(&field, 0, sizeof(field));
     field.l = args[1].l;
-    if (java_object_set_field(args[0].l, "shader", field) != 0) {
+    if (java_object_set_field(args[0].l, NULL, "shader", field) != 0) {
         return -1;
     }
     memset(result, 0, sizeof(*result));
@@ -628,7 +628,7 @@ static int native_paint_set_text_align(Runtime *rt, const JValue *args, uint32_t
     }
     memset(&field, 0, sizeof(field));
     field.l = args[1].l;
-    if (java_object_set_field(args[0].l, "textAlign", field) != 0) {
+    if (java_object_set_field(args[0].l, NULL, "textAlign", field) != 0) {
         return -1;
     }
     fprintf(stderr, "Paint.setTextAlign %p\n", args[1].l);
@@ -646,7 +646,7 @@ static int native_paint_set_style(Runtime *rt, const JValue *args, uint32_t argc
     }
     memset(&field, 0, sizeof(field));
     field.l = args[1].l;
-    if (java_object_set_field(args[0].l, "style", field) != 0) {
+    if (java_object_set_field(args[0].l, NULL, "style", field) != 0) {
         return -1;
     }
     fprintf(stderr, "Paint.setStyle %p\n", args[1].l);
@@ -665,7 +665,7 @@ static int native_paint_set_stroke_width(Runtime *rt, const JValue *args, uint32
     }
     memset(&field, 0, sizeof(field));
     field.f = args[1].f;
-    if (java_object_set_field(args[0].l, "strokeWidth", field) != 0) {
+    if (java_object_set_field(args[0].l, NULL, "strokeWidth", field) != 0) {
         return -1;
     }
     fprintf(stderr, "Paint.setStrokeWidth %g\n", args[1].f);
@@ -683,7 +683,7 @@ static int native_paint_set_text_size(Runtime *rt, const JValue *args, uint32_t 
     }
     memset(&field, 0, sizeof(field));
     field.f = args[1].f;
-    if (java_object_set_field(args[0].l, "textSize", field) != 0) {
+    if (java_object_set_field(args[0].l, NULL, "textSize", field) != 0) {
         return -1;
     }
     fprintf(stderr, "Paint.setTextSize %g\n", args[1].f);
@@ -701,12 +701,12 @@ static int native_paint_set_color(Runtime *rt, const JValue *args, uint32_t argc
     }
     memset(&field, 0, sizeof(field));
     field.i = args[1].i;
-    if (java_object_set_field(args[0].l, "color", field) != 0) {
+    if (java_object_set_field(args[0].l, NULL, "color", field) != 0) {
         return -1;
     }
     memset(&field, 0, sizeof(field));
     field.i = (args[1].i >> 24) & 0xff;
-    if (java_object_set_field(args[0].l, "alpha", field) != 0) {
+    if (java_object_set_field(args[0].l, NULL, "alpha", field) != 0) {
         return -1;
     }
     fprintf(stderr, "Paint.setColor %#x\n", (unsigned)args[1].i);
@@ -724,7 +724,7 @@ static int native_paint_set_alpha(Runtime *rt, const JValue *args, uint32_t argc
     }
     memset(&field, 0, sizeof(field));
     field.i = args[1].i;
-    if (java_object_set_field(args[0].l, "alpha", field) != 0) {
+    if (java_object_set_field(args[0].l, NULL, "alpha", field) != 0) {
         return -1;
     }
     fprintf(stderr, "Paint.setAlpha %d\n", args[1].i);
@@ -744,12 +744,12 @@ static int native_paint_set_typeface(Runtime *rt, const JValue *args, uint32_t a
         return -1;
     }
     memset(&stored, 0, sizeof(stored));
-    if (java_object_get_field(args[0].l, "typeface", &stored) != 0) {
+    if (java_object_get_field(args[0].l, NULL, "typeface", &stored) != 0) {
         return -1;
     }
     memset(&field, 0, sizeof(field));
     field.l = args[1].l;
-    if (java_object_set_field(args[0].l, "typeface", field) != 0) {
+    if (java_object_set_field(args[0].l, NULL, "typeface", field) != 0) {
         return -1;
     }
     memset(result, 0, sizeof(*result));
@@ -770,33 +770,33 @@ static int native_linear_gradient_init(Runtime *rt, const JValue *args, uint32_t
     }
     memset(&field, 0, sizeof(field));
     field.f = args[1].f;
-    if (java_object_set_field(args[0].l, "x0", field) != 0) {
+    if (java_object_set_field(args[0].l, NULL, "x0", field) != 0) {
         return -1;
     }
     field.f = args[2].f;
-    if (java_object_set_field(args[0].l, "y0", field) != 0) {
+    if (java_object_set_field(args[0].l, NULL, "y0", field) != 0) {
         return -1;
     }
     field.f = args[3].f;
-    if (java_object_set_field(args[0].l, "x1", field) != 0) {
+    if (java_object_set_field(args[0].l, NULL, "x1", field) != 0) {
         return -1;
     }
     field.f = args[4].f;
-    if (java_object_set_field(args[0].l, "y1", field) != 0) {
+    if (java_object_set_field(args[0].l, NULL, "y1", field) != 0) {
         return -1;
     }
     memset(&field, 0, sizeof(field));
     field.i = args[5].i;
-    if (java_object_set_field(args[0].l, "color0", field) != 0) {
+    if (java_object_set_field(args[0].l, NULL, "color0", field) != 0) {
         return -1;
     }
     field.i = args[6].i;
-    if (java_object_set_field(args[0].l, "color1", field) != 0) {
+    if (java_object_set_field(args[0].l, NULL, "color1", field) != 0) {
         return -1;
     }
     memset(&field, 0, sizeof(field));
     field.l = args[7].l;
-    if (java_object_set_field(args[0].l, "tileMode", field) != 0) {
+    if (java_object_set_field(args[0].l, NULL, "tileMode", field) != 0) {
         return -1;
     }
     fprintf(stderr, "LinearGradient.<init>\n");
@@ -825,19 +825,19 @@ static int native_rectf_set(Runtime *rt, const JValue *args, uint32_t argc, JVal
     }
     memset(&field, 0, sizeof(field));
     field.f = args[1].f;
-    if (java_object_set_field(args[0].l, "left", field) != 0) {
+    if (java_object_set_field(args[0].l, NULL, "left", field) != 0) {
         return -1;
     }
     field.f = args[2].f;
-    if (java_object_set_field(args[0].l, "top", field) != 0) {
+    if (java_object_set_field(args[0].l, NULL, "top", field) != 0) {
         return -1;
     }
     field.f = args[3].f;
-    if (java_object_set_field(args[0].l, "right", field) != 0) {
+    if (java_object_set_field(args[0].l, NULL, "right", field) != 0) {
         return -1;
     }
     field.f = args[4].f;
-    if (java_object_set_field(args[0].l, "bottom", field) != 0) {
+    if (java_object_set_field(args[0].l, NULL, "bottom", field) != 0) {
         return -1;
     }
     fprintf(stderr, "RectF.set %g %g %g %g\n", args[1].f, args[2].f, args[3].f, args[4].f);

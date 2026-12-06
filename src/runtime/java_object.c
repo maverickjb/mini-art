@@ -9,6 +9,7 @@
 #define JAVA_OBJECT_MAGIC 0x4a4f424au
 
 struct FieldSlot {
+    const char *owner;
     const char *name;
     JValue value;
     struct FieldSlot *next;
@@ -221,9 +222,9 @@ static void string_set_count(JavaObject *object)
     if (units > 0) {
         stored.i = (units << 1) | 1;
     }
-    java_object_set_field(object, "count", stored);
+    java_object_set_field(object, NULL, "count", stored);
     stored.i = 0;
-    java_object_set_field(object, "hash", stored);
+    java_object_set_field(object, NULL, "hash", stored);
 }
 
 void java_object_set_text(JavaObject *object, const char *text)
@@ -312,7 +313,18 @@ const char *java_object_text(const JavaObject *object)
     return object->text;
 }
 
-int java_object_set_field(JavaObject *object, const char *name, JValue value)
+static int field_slot_matches(const struct FieldSlot *slot, const char *owner, const char *name)
+{
+    if (strcmp(slot->name, name) != 0) {
+        return 0;
+    }
+    if (owner == NULL) {
+        return 1;
+    }
+    return slot->owner != NULL && strcmp(slot->owner, owner) == 0;
+}
+
+int java_object_set_field(JavaObject *object, const char *owner, const char *name, JValue value)
 {
     struct FieldSlot *slot;
 
@@ -320,7 +332,7 @@ int java_object_set_field(JavaObject *object, const char *name, JValue value)
         return -1;
     }
     for (slot = object->fields; slot != NULL; slot = slot->next) {
-        if (strcmp(slot->name, name) == 0) {
+        if (field_slot_matches(slot, owner, name)) {
             slot->value = value;
             return 0;
         }
@@ -329,6 +341,7 @@ int java_object_set_field(JavaObject *object, const char *name, JValue value)
     if (slot == NULL) {
         return -1;
     }
+    slot->owner = owner;
     slot->name = name;
     slot->value = value;
     slot->next = object->fields;
@@ -336,7 +349,7 @@ int java_object_set_field(JavaObject *object, const char *name, JValue value)
     return 0;
 }
 
-int java_object_get_field(const JavaObject *object, const char *name, JValue *out)
+int java_object_get_field(const JavaObject *object, const char *owner, const char *name, JValue *out)
 {
     struct FieldSlot *slot;
 
@@ -347,7 +360,7 @@ int java_object_get_field(const JavaObject *object, const char *name, JValue *ou
         return -1;
     }
     for (slot = object->fields; slot != NULL; slot = slot->next) {
-        if (strcmp(slot->name, name) == 0) {
+        if (field_slot_matches(slot, owner, name)) {
             if (out != NULL) {
                 *out = slot->value;
             }
@@ -357,7 +370,7 @@ int java_object_get_field(const JavaObject *object, const char *name, JValue *ou
     return 0;
 }
 
-int java_object_has_field(const JavaObject *object, const char *name)
+int java_object_has_field(const JavaObject *object, const char *owner, const char *name)
 {
     struct FieldSlot *slot;
 
@@ -365,7 +378,7 @@ int java_object_has_field(const JavaObject *object, const char *name)
         return 0;
     }
     for (slot = object->fields; slot != NULL; slot = slot->next) {
-        if (strcmp(slot->name, name) == 0) {
+        if (field_slot_matches(slot, owner, name)) {
             return 1;
         }
     }

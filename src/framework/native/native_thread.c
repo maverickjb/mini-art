@@ -28,7 +28,7 @@ static struct ThreadPeer *thread_peer(JavaObject *thread)
     JValue value;
     struct ThreadPeer *peer;
 
-    if (java_object_get_field(thread, "peer", &value) != 0) {
+    if (java_object_get_field(thread, NULL, "peer", &value) != 0) {
         return NULL;
     }
     if (value.l != NULL) {
@@ -49,7 +49,7 @@ static struct ThreadPeer *thread_peer(JavaObject *thread)
     }
     memset(&value, 0, sizeof(value));
     value.l = peer;
-    if (java_object_set_field(thread, "peer", value) != 0) {
+    if (java_object_set_field(thread, NULL, "peer", value) != 0) {
         pthread_cond_destroy(&peer->done);
         pthread_mutex_destroy(&peer->mu);
         free(peer);
@@ -92,7 +92,7 @@ static int native_thread_init_runnable(Runtime *rt, const JValue *args, uint32_t
     }
     memset(&target, 0, sizeof(target));
     target.l = args[1].l;
-    if (java_object_set_field(args[0].l, "target", target) != 0) {
+    if (java_object_set_field(args[0].l, NULL, "target", target) != 0) {
         return -1;
     }
     fprintf(stderr, "Thread.<init> %s\n", java_object_class(args[1].l));
@@ -114,7 +114,7 @@ static int native_thread_start(Runtime *rt, const JValue *args, uint32_t argc, J
     }
     thread = args[0].l;
     peer = thread_peer(thread);
-    if (peer == NULL || java_object_get_field(thread, "target", &target) != 0 ||
+    if (peer == NULL || java_object_get_field(thread, NULL, "target", &target) != 0 ||
         !java_object_check(target.l)) {
         return -1;
     }
@@ -213,12 +213,12 @@ static int native_new_fixed_thread_pool(Runtime *rt, const JValue *args, uint32_
     }
     memset(&stored, 0, sizeof(stored));
     stored.i = args[0].i;
-    if (java_object_set_field(pool, "nThreads", stored) != 0) {
+    if (java_object_set_field(pool, NULL, "nThreads", stored) != 0) {
         return -1;
     }
     memset(&stored, 0, sizeof(stored));
     stored.l = args[1].l;
-    if (java_object_set_field(pool, "factory", stored) != 0) {
+    if (java_object_set_field(pool, NULL, "factory", stored) != 0) {
         return -1;
     }
     fprintf(stderr, "Executors.newFixedThreadPool %d\n", args[0].i);
@@ -268,14 +268,14 @@ static int native_looper_get_thread(Runtime *rt, const JValue *args, uint32_t ar
         return -1;
     }
     memset(&stored, 0, sizeof(stored));
-    java_object_get_field(args[0].l, "thread", &stored);
+    java_object_get_field(args[0].l, NULL, "thread", &stored);
     if (!java_object_check(stored.l)) {
         thread = java_main_thread(rt);
         if (thread == NULL) {
             return -1;
         }
         stored.l = thread;
-        if (java_object_set_field(args[0].l, "thread", stored) != 0) {
+        if (java_object_set_field(args[0].l, NULL, "thread", stored) != 0) {
             return -1;
         }
     }

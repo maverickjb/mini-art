@@ -1642,6 +1642,7 @@ static int execute_field(InterpreterFrame *frame, uint16_t instruction, uint8_t 
     unsigned value_reg = (instruction >> 8) & 0x0f;
     unsigned object_reg = instruction >> 12;
     uint16_t field_idx;
+    const char *owner = NULL;
     const char *name = NULL;
     const char *type = NULL;
     JValue object_slot;
@@ -1650,7 +1651,7 @@ static int execute_field(InterpreterFrame *frame, uint16_t instruction, uint8_t 
     FieldValueKind kind = field_value_kind(opcode);
 
     if (fetch_u16(frame, &field_idx) != 0 ||
-        dex_file_field_at(art_method_dex(frame->method), field_idx, NULL, &name, &type) != 0 ||
+        dex_file_field_at(art_method_dex(frame->method), field_idx, &owner, &name, &type) != 0 ||
         !field_type_matches(kind, type) || read_register(frame, object_reg, &object_slot) != 0 ||
         !java_object_check(object_slot.l)) {
         return -1;
@@ -1661,9 +1662,9 @@ static int execute_field(InterpreterFrame *frame, uint16_t instruction, uint8_t 
             return -1;
         }
         normalize_field_value(kind, &value);
-        return java_object_set_field(object, name, value);
+        return java_object_set_field(object, owner, name, value);
     }
-    if (java_object_get_field(object, name, &value) != 0) {
+    if (java_object_get_field(object, owner, name, &value) != 0) {
         return -1;
     }
     return set_register(frame, value_reg, value);

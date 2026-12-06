@@ -59,16 +59,16 @@ static void on_view_touch(float x, float y, int action)
     }
     memset(&field, 0, sizeof(field));
     field.f = x;
-    if (java_object_set_field(touch_event, "x", field) != 0) {
+    if (java_object_set_field(touch_event, NULL, "x", field) != 0) {
         return;
     }
     field.f = y;
-    if (java_object_set_field(touch_event, "y", field) != 0) {
+    if (java_object_set_field(touch_event, NULL, "y", field) != 0) {
         return;
     }
     memset(&field, 0, sizeof(field));
     field.i = action;
-    if (java_object_set_field(touch_event, "action", field) != 0) {
+    if (java_object_set_field(touch_event, NULL, "action", field) != 0) {
         return;
     }
     method = runtime_find_method(rt, java_object_class(touch_view), "onTouchEvent",
@@ -155,7 +155,7 @@ static int constraint_id(const JavaObject *object, const char *name, uint32_t *i
     JValue link;
 
     memset(&link, 0, sizeof(link));
-    if (java_object_get_field(object, name, &link) != 0 || link.i == 0) {
+    if (java_object_get_field(object, NULL, name, &link) != 0 || link.i == 0) {
         return -1;
     }
     *id = (uint32_t)link.i;
@@ -183,8 +183,8 @@ static int text_view_style(const JavaObject *view, uint32_t *color, float *size,
 {
     JValue stored;
 
-    if (!java_object_has_field(view, "textColor") && !java_object_has_field(view, "textSize") &&
-        !java_object_has_field(view, "gravity") && !java_object_has_field(view, "backgroundColor")) {
+    if (!java_object_has_field(view, NULL, "textColor") && !java_object_has_field(view, NULL, "textSize") &&
+        !java_object_has_field(view, NULL, "gravity") && !java_object_has_field(view, NULL, "backgroundColor")) {
         return 0;
     }
     *color = 0xffffffffu;
@@ -192,20 +192,20 @@ static int text_view_style(const JavaObject *view, uint32_t *color, float *size,
     *gravity = 0;
     *background = 0;
     *has_background = 0;
-    if (java_object_has_field(view, "textColor")) {
-        java_object_get_field(view, "textColor", &stored);
+    if (java_object_has_field(view, NULL, "textColor")) {
+        java_object_get_field(view, NULL, "textColor", &stored);
         *color = (uint32_t)stored.i;
     }
-    if (java_object_has_field(view, "textSize")) {
-        java_object_get_field(view, "textSize", &stored);
+    if (java_object_has_field(view, NULL, "textSize")) {
+        java_object_get_field(view, NULL, "textSize", &stored);
         *size = stored.f;
     }
-    if (java_object_has_field(view, "gravity")) {
-        java_object_get_field(view, "gravity", &stored);
+    if (java_object_has_field(view, NULL, "gravity")) {
+        java_object_get_field(view, NULL, "gravity", &stored);
         *gravity = stored.i;
     }
-    if (java_object_has_field(view, "backgroundColor")) {
-        java_object_get_field(view, "backgroundColor", &stored);
+    if (java_object_has_field(view, NULL, "backgroundColor")) {
+        java_object_get_field(view, NULL, "backgroundColor", &stored);
         *background = (uint32_t)stored.i;
         *has_background = 1;
     }
@@ -246,17 +246,17 @@ static void show_java_views(void *parent, JavaObject *view, JavaObject *containe
             int horizontal = 0;
             void *box;
             memset(&link, 0, sizeof(link));
-            if (java_object_get_field(view, "horizontal", &link) == 0) {
+            if (java_object_get_field(view, NULL, "horizontal", &link) == 0) {
                 horizontal = link.i;
             }
             box = ui_content_box(parent, horizontal);
             memset(&link, 0, sizeof(link));
-            if (java_object_get_field(view, "child", &link) == 0) {
+            if (java_object_get_field(view, NULL, "child", &link) == 0) {
                 show_java_views(box, link.l, view);
             }
         }
         memset(&link, 0, sizeof(link));
-        if (java_object_get_field(view, "next", &link) != 0) {
+        if (java_object_get_field(view, NULL, "next", &link) != 0) {
             break;
         }
         view = link.l;
@@ -322,7 +322,7 @@ static int surface_created(Runtime *rt, JavaObject *view)
     JValue result;
 
     memset(&stored, 0, sizeof(stored));
-    if (java_object_get_field(view, "holder", &stored) != 0) {
+    if (java_object_get_field(view, NULL, "holder", &stored) != 0) {
         return -1;
     }
     holder = stored.l;
@@ -355,7 +355,7 @@ static int native_set_content_view_object(Runtime *rt, const JValue *args, uint3
 
     (void)result;
     if (argc < 2 || !java_object_check(args[0].l) || !java_object_check(args[1].l) ||
-        java_object_set_field(args[0].l, "content", args[1]) != 0) {
+        java_object_set_field(args[0].l, NULL, "content", args[1]) != 0) {
         return -1;
     }
     ui_content_on_click(on_button_click);
@@ -370,7 +370,7 @@ static int native_set_content_view_object(Runtime *rt, const JValue *args, uint3
     ui_set_touch_handler(on_view_touch);
     touch_view = args[1].l;
     memset(&stored, 0, sizeof(stored));
-    if (java_object_get_field(args[1].l, "holder", &stored) == 0 && java_object_check(stored.l)) {
+    if (java_object_get_field(args[1].l, NULL, "holder", &stored) == 0 && java_object_check(stored.l)) {
         return surface_created(rt, args[1].l);
     }
     return 0;

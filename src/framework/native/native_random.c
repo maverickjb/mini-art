@@ -16,7 +16,7 @@ static int random_set_seed(JavaObject *random, int64_t seed)
 
     memset(&value, 0, sizeof(value));
     value.j = (int64_t)(((uint64_t)seed ^ RANDOM_MULTIPLIER) & RANDOM_MASK);
-    return java_object_set_field(random, "seed", value);
+    return java_object_set_field(random, NULL, "seed", value);
 }
 
 static int64_t random_fresh_seed(void)
@@ -36,13 +36,13 @@ static int random_next(JavaObject *random, int bits, int32_t *out)
     JValue value;
     uint64_t seed;
 
-    if (java_object_get_field(random, "seed", &value) != 0) {
+    if (java_object_get_field(random, NULL, "seed", &value) != 0) {
         return -1;
     }
     seed = ((uint64_t)value.j * RANDOM_MULTIPLIER + RANDOM_ADDEND) & RANDOM_MASK;
     memset(&value, 0, sizeof(value));
     value.j = (int64_t)seed;
-    if (java_object_set_field(random, "seed", value) != 0) {
+    if (java_object_set_field(random, NULL, "seed", value) != 0) {
         return -1;
     }
     *out = (int32_t)(seed >> (48 - bits));
