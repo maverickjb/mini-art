@@ -10,6 +10,9 @@ void *ui_content_begin(void);
 void *ui_content_box(void *parent, int horizontal);
 void *ui_content_label(void *parent, const char *text);
 void *ui_content_label_centered(void *parent, const char *text);
+void ui_content_set_background(void *obj, uint32_t argb);
+/* argb is the Android color. gravity uses the View Gravity axis bits. */
+void *ui_content_label_styled(void *parent, const char *text, uint32_t argb, float size, int gravity);
 void *ui_content_button(void *parent, const char *text, void *user);
 void ui_content_set_text(void *widget, const char *text);
 void ui_content_on_click(void (*fn)(void *user));

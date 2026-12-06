@@ -127,7 +127,7 @@ $(HOST_TOOLS)/jdk-overlay/bin/javac: $(HOST_TOOLS)/openjdk-21-jdk-headless.deb
 	cp -as $(JAVA_HOME)/. $(HOST_TOOLS)/jdk-overlay/
 	cp -a $(HOST_TOOLS)/deb-root/usr/lib/jvm/java-21-openjdk-amd64/. $(HOST_TOOLS)/jdk-overlay/
 
-FRAMEWORK_JAVA := $(shell find framework/java third_party/aosp-libcore -name '*.java' ! -name 'Arrays.java' ! -name 'Unsafe.java' ! -name 'Object.java' ! -name 'String.java' ! -name 'System.java' ! -name 'Activity.java' ! -name 'Application.java' ! -name 'ContextWrapper.java' ! -name 'Class.java' | sort)
+FRAMEWORK_JAVA := $(shell find framework/java third_party/aosp-libcore -name '*.java' ! -name 'Arrays.java' ! -name 'Unsafe.java' ! -name 'Object.java' ! -name 'String.java' ! -name 'System.java' ! -name 'Activity.java' ! -name 'Application.java' ! -name 'ContextWrapper.java' ! -name 'Class.java' ! -name 'View.java' ! -name 'TextView.java' | sort)
 # copyOf is compiled on its own so it does not hide the host JDK Arrays methods
 # that the other libcore sources call while they are being compiled.
 ARRAYS_JAVA := third_party/aosp-libcore/ojluni/src/main/java/java/util/Arrays.java
@@ -139,8 +139,10 @@ ACTIVITY_JAVA := framework/java/android/app/Activity.java
 APPLICATION_JAVA := framework/java/android/app/Application.java
 CONTEXT_WRAPPER_JAVA := framework/java/android/content/ContextWrapper.java
 CLASS_JAVA := framework/java/java/lang/Class.java
+VIEW_JAVA := framework/java/android/view/View.java
+TEXTVIEW_JAVA := framework/java/android/widget/TextView.java
 
-$(FRAMEWORK_DEX): $(FRAMEWORK_JAVA) $(ARRAYS_JAVA) $(UNSAFE_JAVA) $(OBJECT_JAVA) $(STRING_JAVA) $(SYSTEM_JAVA) $(ACTIVITY_JAVA) $(APPLICATION_JAVA) $(CONTEXT_WRAPPER_JAVA) $(CLASS_JAVA) $(HOST_TOOLS)/jdk-overlay/bin/javac $(HOST_TOOLS)/r8.jar
+$(FRAMEWORK_DEX): $(FRAMEWORK_JAVA) $(ARRAYS_JAVA) $(UNSAFE_JAVA) $(OBJECT_JAVA) $(STRING_JAVA) $(SYSTEM_JAVA) $(ACTIVITY_JAVA) $(APPLICATION_JAVA) $(CONTEXT_WRAPPER_JAVA) $(CLASS_JAVA) $(VIEW_JAVA) $(TEXTVIEW_JAVA) $(HOST_TOOLS)/jdk-overlay/bin/javac $(HOST_TOOLS)/r8.jar
 	rm -rf $(BUILD)/framework-classes $(BUILD)/aosp-javac $(BUILD)/javac-stubs $(BUILD)/lang-classes
 	mkdir -p $(BUILD)/framework-classes $(BUILD)/aosp-javac/java/lang $(BUILD)/aosp-javac/sun/misc \
 		$(BUILD)/javac-stubs/src/dalvik/system $(BUILD)/javac-stubs/src/sun/reflect \
@@ -266,7 +268,8 @@ $(FRAMEWORK_DEX): $(FRAMEWORK_JAVA) $(ARRAYS_JAVA) $(UNSAFE_JAVA) $(OBJECT_JAVA)
 		$(OBJECT_JAVA) $(BUILD)/aosp-javac/java/lang/String.java \
 		$(BUILD)/aosp-javac/java/lang/System.java
 	mkdir -p $(BUILD)/framework-classes/java/lang $(BUILD)/framework-classes/android/app \
-		$(BUILD)/framework-classes/android/content
+		$(BUILD)/framework-classes/android/content $(BUILD)/framework-classes/android/view \
+		$(BUILD)/framework-classes/android/widget
 	cp $(BUILD)/lang-classes/java/lang/Object.class $(BUILD)/lang-classes/java/lang/String.class \
 		$(BUILD)/lang-classes/java/lang/System.class $(BUILD)/framework-classes/java/lang/
 	printf '%s\n' 'package android.content;' 'public class Context {}' \
@@ -280,13 +283,18 @@ $(FRAMEWORK_DEX): $(FRAMEWORK_JAVA) $(ARRAYS_JAVA) $(UNSAFE_JAVA) $(OBJECT_JAVA)
 		$(CONTEXT_WRAPPER_JAVA) \
 		$(BUILD)/javac-stubs/src/android/content/ContextThemeWrapper.java \
 		$(APPLICATION_JAVA) \
-		$(ACTIVITY_JAVA)
+		$(ACTIVITY_JAVA) \
+		$(VIEW_JAVA) \
+		$(TEXTVIEW_JAVA)
 	cp $(BUILD)/javac-stubs/android/app/Activity.class \
 		$(BUILD)/javac-stubs/android/app/Activity\$$NonConfigurationInstances.class \
 		$(BUILD)/javac-stubs/android/app/Application.class \
 		$(BUILD)/framework-classes/android/app/
 	cp $(BUILD)/javac-stubs/android/content/ContextWrapper.class \
 		$(BUILD)/framework-classes/android/content/
+	cp $(BUILD)/javac-stubs/android/view/View.class $(BUILD)/framework-classes/android/view/
+	cp $(BUILD)/javac-stubs/android/widget/TextView.class \
+		$(BUILD)/framework-classes/android/widget/
 	$(HOST_TOOLS)/jdk-overlay/bin/javac -Xlint:-options -source 8 -target 8 \
 		-d $(BUILD)/framework-classes $(CLASS_JAVA)
 	set -- $$(find $(BUILD)/framework-classes -name '*.class'); \

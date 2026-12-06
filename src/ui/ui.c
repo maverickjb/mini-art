@@ -8,6 +8,8 @@
 #include <stdio.h>
 #include <string.h>
 
+static const lv_font_t *font_for_size(float size);
+
 static lv_display_t *display;
 static lv_indev_t *pointer;
 static lv_obj_t *canvas_layer;
@@ -252,6 +254,57 @@ void *ui_content_label_centered(void *parent, const char *text)
     lv_obj_set_style_text_font(label, &lv_font_montserrat_28, 0);
     lv_obj_set_style_text_color(label, lv_color_hex(0xffffff), 0);
     lv_obj_align(label, LV_ALIGN_CENTER, 0, 0);
+    return label;
+}
+
+void ui_content_set_background(void *obj, uint32_t argb)
+{
+    lv_obj_t *box = obj;
+
+    if (box == NULL) {
+        return;
+    }
+    lv_obj_set_style_bg_color(box, lv_color_hex(argb & 0x00ffffffu), 0);
+    lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
+}
+
+void *ui_content_label_styled(void *parent, const char *text, uint32_t argb, float size, int gravity)
+{
+    lv_obj_t *label;
+    char shown[64];
+    int horizontal = gravity & 0x07;
+    int vertical = gravity & 0x70;
+    const lv_font_t *font = font_for_size(size);
+    lv_text_align_t align = LV_TEXT_ALIGN_LEFT;
+
+    if (parent == NULL) {
+        return NULL;
+    }
+    display_text(text, shown, sizeof shown);
+    /* Gravity.CENTER is CENTER_HORIZONTAL (1) plus CENTER_VERTICAL (0x10). */
+    if (horizontal == 0x01 && vertical == 0x10) {
+        lv_obj_set_layout(parent, LV_LAYOUT_NONE);
+        label = lv_label_create(parent);
+        lv_label_set_text(label, shown);
+        lv_obj_set_style_text_font(label, font, 0);
+        lv_obj_set_style_text_color(label, lv_color_hex(argb & 0x00ffffffu), 0);
+        lv_obj_set_style_bg_opa(label, LV_OPA_TRANSP, 0);
+        lv_obj_align(label, LV_ALIGN_CENTER, 0, 0);
+        return label;
+    }
+    if (horizontal == 0x05) {
+        align = LV_TEXT_ALIGN_RIGHT;
+    } else if (horizontal == 0x01) {
+        align = LV_TEXT_ALIGN_CENTER;
+    }
+    label = lv_label_create(parent);
+    lv_label_set_text(label, shown);
+    lv_obj_set_width(label, lv_pct(100));
+    lv_obj_set_style_min_height(label, 36, 0);
+    lv_obj_set_style_text_font(label, font, 0);
+    lv_obj_set_style_text_color(label, lv_color_hex(argb & 0x00ffffffu), 0);
+    lv_obj_set_style_text_align(label, align, 0);
+    lv_obj_set_style_bg_opa(label, LV_OPA_TRANSP, 0);
     return label;
 }
 
@@ -521,7 +574,7 @@ static const lv_font_t *font_for_size(float size)
     if (size > 0.0f && size <= 16.0f) {
         return &lv_font_montserrat_14;
     }
-    if (size > 0.0f && size <= 24.0f) {
+    if (size > 0.0f && size <= 22.0f) {
         return &lv_font_montserrat_20;
     }
     return &lv_font_montserrat_28;

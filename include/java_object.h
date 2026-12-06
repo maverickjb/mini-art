@@ -22,6 +22,8 @@ int java_object_utf16_at(const JavaObject *object, int32_t index, uint16_t *unit
 uint32_t java_object_identity_hash_code(JavaObject *object);
 int java_object_set_field(JavaObject *object, const char *name, JValue value);
 int java_object_get_field(const JavaObject *object, const char *name, JValue *out);
+/* 1 when an iput has stored this name. A missing field still reads as zero. */
+int java_object_has_field(const JavaObject *object, const char *name);
 void java_object_set_listener(JavaObject *object, JavaObject *listener);
 JavaObject *java_object_listener(const JavaObject *object);
 void java_object_set_id(JavaObject *object, uint32_t id);

@@ -357,6 +357,21 @@ int java_object_get_field(const JavaObject *object, const char *name, JValue *ou
     return 0;
 }
 
+int java_object_has_field(const JavaObject *object, const char *name)
+{
+    struct FieldSlot *slot;
+
+    if (!java_object_check(object) || name == NULL) {
+        return 0;
+    }
+    for (slot = object->fields; slot != NULL; slot = slot->next) {
+        if (strcmp(slot->name, name) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 void java_object_set_listener(JavaObject *object, JavaObject *listener)
 {
     if (java_object_check(object)) {
