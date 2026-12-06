@@ -321,13 +321,122 @@ static int native_class_get_name(Runtime *rt, const JValue *args, uint32_t argc,
     } else {
         memcpy(name, desc, length + 1);
     }
-    fprintf(stderr, "Class.getName %s\n", name);
+    fprintf(stderr, "Class.getNameNative %s\n", name);
     value = native_new_string(rt, name);
     free(name);
     if (value == NULL) {
         return -1;
     }
     result->l = value;
+    return 0;
+}
+
+static const char *represented_descriptor(const JValue *args)
+{
+    if (args == NULL || !java_object_check(args[0].l)) {
+        return NULL;
+    }
+    return class_linker_descriptor(java_object_represented_class(args[0].l));
+}
+
+static const ArtClass *represented_class(const JValue *args)
+{
+    if (args == NULL || !java_object_check(args[0].l)) {
+        return NULL;
+    }
+    return java_object_represented_class(args[0].l);
+}
+
+/* Android 9 declares this native. The answer is the InnerClass annotation, not the descriptor. */
+static int native_class_is_anonymous(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    const ArtClass *klass;
+    const char *desc;
+
+    (void)rt;
+    if (argc < 1 || result == NULL || (klass = represented_class(args)) == NULL) {
+        return -1;
+    }
+    memset(result, 0, sizeof(*result));
+    result->i = class_linker_is_anonymous(klass);
+    desc = class_linker_descriptor(klass);
+    fprintf(stderr, "Class.isAnonymousClass %s %s\n", desc != NULL ? desc : "?",
+            result->i ? "true" : "false");
+    return 0;
+}
+
+static int native_class_get_enclosing(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    const ArtClass *klass;
+    const char *desc;
+    const char *enclosing;
+
+    if (argc < 1 || result == NULL || (klass = represented_class(args)) == NULL) {
+        return -1;
+    }
+    memset(result, 0, sizeof(*result));
+    desc = class_linker_descriptor(klass);
+    enclosing = class_linker_enclosing_class(klass);
+    if (enclosing == NULL) {
+        fprintf(stderr, "Class.getEnclosingClass %s null\n", desc != NULL ? desc : "?");
+        return 0;
+    }
+    result->l = runtime_class_object(rt, enclosing);
+    fprintf(stderr, "Class.getEnclosingClass %s %s\n", desc != NULL ? desc : "?", enclosing);
+    return result->l != NULL ? 0 : -1;
+}
+
+static int native_class_get_declaring(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    const ArtClass *klass;
+    const char *desc;
+    const char *declaring;
+
+    if (argc < 1 || result == NULL || (klass = represented_class(args)) == NULL) {
+        return -1;
+    }
+    memset(result, 0, sizeof(*result));
+    desc = class_linker_descriptor(klass);
+    declaring = class_linker_declaring_class(klass);
+    if (declaring == NULL) {
+        fprintf(stderr, "Class.getDeclaringClass %s null\n", desc != NULL ? desc : "?");
+        return 0;
+    }
+    result->l = runtime_class_object(rt, declaring);
+    fprintf(stderr, "Class.getDeclaringClass %s %s\n", desc != NULL ? desc : "?", declaring);
+    return result->l != NULL ? 0 : -1;
+}
+
+static int native_class_inner_name(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    const ArtClass *klass;
+    const char *inner;
+
+    if (argc < 1 || result == NULL || (klass = represented_class(args)) == NULL) {
+        return -1;
+    }
+    memset(result, 0, sizeof(*result));
+    inner = class_linker_inner_name(klass);
+    if (inner == NULL) {
+        return 0;
+    }
+    result->l = native_new_string(rt, inner);
+    return result->l != NULL ? 0 : -1;
+}
+
+/* EnclosingMethod is stored on the class. A java.lang.reflect.Method or Constructor
+ * is not built from it yet, so this stays null. */
+static int native_class_enclosing_member(Runtime *rt, const JValue *args, uint32_t argc,
+                                         JValue *result)
+{
+    const char *desc;
+
+    (void)rt;
+    if (argc < 1 || result == NULL || (desc = represented_descriptor(args)) == NULL) {
+        return -1;
+    }
+    memset(result, 0, sizeof(*result));
+    fprintf(stderr, "Class.getEnclosingMethod/Constructor %s unimplemented\n", desc);
     return 0;
 }
 
@@ -406,7 +515,15 @@ int native_register_framework(Runtime *rt)
          native_class_get_declared_field},
         {"Ljava/lang/Class;", "getEnumConstants", "()[Ljava/lang/Object;",
          native_class_get_enum_constants},
-        {"Ljava/lang/Class;", "getName", "()Ljava/lang/String;", native_class_get_name},
+        {"Ljava/lang/Class;", "getNameNative", "()Ljava/lang/String;", native_class_get_name},
+    {"Ljava/lang/Class;", "isAnonymousClass", "()Z", native_class_is_anonymous},
+    {"Ljava/lang/Class;", "getEnclosingClass", "()Ljava/lang/Class;", native_class_get_enclosing},
+    {"Ljava/lang/Class;", "getDeclaringClass", "()Ljava/lang/Class;", native_class_get_declaring},
+    {"Ljava/lang/Class;", "getInnerClassName", "()Ljava/lang/String;", native_class_inner_name},
+        {"Ljava/lang/Class;", "getEnclosingMethodNative", "()Ljava/lang/reflect/Method;",
+         native_class_enclosing_member},
+        {"Ljava/lang/Class;", "getEnclosingConstructorNative", "()Ljava/lang/reflect/Constructor;",
+         native_class_enclosing_member},
         {"Ljava/lang/Enum;", "<init>", "(Ljava/lang/String;I)V", native_enum_init},
         {"Ljava/lang/Enum;", "ordinal", "()I", native_enum_ordinal},
         {"Ljava/lang/Enum;", "compareTo", "(Ljava/lang/Enum;)I", native_enum_compare_to},

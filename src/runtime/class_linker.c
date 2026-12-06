@@ -43,6 +43,13 @@ struct ArtClass {
     const char *const *interfaces;
     size_t interface_count;
     JavaObject *class_object;
+    int has_inner_class;
+    const char *inner_name;
+    const char *enclosing_class;
+    int has_enclosing_method;
+    const char *enclosing_method_class;
+    const char *enclosing_method_name;
+    const char *enclosing_method_proto;
     ArtClass *next;
 };
 
@@ -251,6 +258,38 @@ const char *class_linker_descriptor(const ArtClass *klass)
         return NULL;
     }
     return klass->descriptor;
+}
+
+int class_linker_is_anonymous(const ArtClass *klass)
+{
+    return klass != NULL && klass->has_inner_class && klass->inner_name == NULL;
+}
+
+const char *class_linker_enclosing_class(const ArtClass *klass)
+{
+    if (klass == NULL) {
+        return NULL;
+    }
+    if (klass->enclosing_class != NULL) {
+        return klass->enclosing_class;
+    }
+    return klass->enclosing_method_class;
+}
+
+const char *class_linker_declaring_class(const ArtClass *klass)
+{
+    if (klass == NULL || !klass->has_inner_class || klass->inner_name == NULL) {
+        return NULL;
+    }
+    return klass->enclosing_class;
+}
+
+const char *class_linker_inner_name(const ArtClass *klass)
+{
+    if (klass == NULL) {
+        return NULL;
+    }
+    return klass->inner_name;
 }
 
 ArtMethod *class_linker_find_declared(const ArtClass *klass, const char *name, const char *proto)
@@ -686,6 +725,26 @@ static int link_supers(ClassLinker *linker)
     return -1;
 }
 
+static void attach_nesting(ArtClass *klass, DexFile *dex)
+{
+    const struct DexClassNesting *nest;
+
+    if (klass == NULL || dex == NULL) {
+        return;
+    }
+    nest = dex_file_class_nesting(dex, klass->descriptor);
+    if (nest == NULL) {
+        return;
+    }
+    klass->has_inner_class = nest->has_inner_class;
+    klass->inner_name = nest->inner_name;
+    klass->enclosing_class = nest->enclosing_class;
+    klass->has_enclosing_method = nest->has_enclosing_method;
+    klass->enclosing_method_class = nest->method_class;
+    klass->enclosing_method_name = nest->method_name;
+    klass->enclosing_method_proto = nest->method_proto;
+}
+
 static int on_dex_class(void *user, const char *descriptor, const char *superclass,
                         const struct DexStaticField *statics, uint32_t static_count,
                         const struct DexDeclaredMethod *methods, uint32_t method_count)
@@ -707,12 +766,17 @@ static int on_dex_class(void *user, const char *descriptor, const char *supercla
         existing->superclass = superclass;
         existing->super = NULL;
         existing->super_unknown = 0;
+        attach_nesting(existing, state->dex);
         return 0;
     }
-    if (create_class(state->linker, descriptor, superclass, state->dex, statics, static_count,
-                     methods, method_count, CLASS_KIND_DEX) == NULL) {
-        state->failed = 1;
-        return -1;
+    {
+        ArtClass *created = create_class(state->linker, descriptor, superclass, state->dex, statics,
+                                         static_count, methods, method_count, CLASS_KIND_DEX);
+        if (created == NULL) {
+            state->failed = 1;
+            return -1;
+        }
+        attach_nesting(created, state->dex);
     }
     return 0;
 }

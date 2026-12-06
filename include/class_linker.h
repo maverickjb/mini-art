@@ -17,6 +17,13 @@ JavaObject *class_linker_class_object(const ArtClass *klass);
 void class_linker_set_class_object(ArtClass *klass, JavaObject *object);
 ArtClass *class_linker_super(const ArtClass *klass);
 const char *class_linker_descriptor(const ArtClass *klass);
+/* InnerClass with a null name. A '$' in the descriptor is not enough. */
+int class_linker_is_anonymous(const ArtClass *klass);
+/* EnclosingClass annotation, or the class of EnclosingMethod. */
+const char *class_linker_enclosing_class(const ArtClass *klass);
+/* EnclosingClass when InnerClass names a member. Local and anonymous classes return NULL. */
+const char *class_linker_declaring_class(const ArtClass *klass);
+const char *class_linker_inner_name(const ArtClass *klass);
 ArtMethod *class_linker_find_declared(const ArtClass *klass, const char *name, const char *proto);
 ArtField *class_linker_find_static(ArtClass *klass, const char *name);
 ArtField *class_linker_find_static_type(ArtClass *klass, const char *type);

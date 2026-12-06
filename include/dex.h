@@ -70,6 +70,21 @@ struct DexStaticField {
     struct DexEncodedValue value;
 };
 
+/* Class-file InnerClasses / EnclosingMethod, as dx writes them onto the class.
+ * inner_name is NULL when the InnerClass annotation is present and its name is null. */
+struct DexClassNesting {
+    const char *descriptor;
+    int has_inner_class;
+    const char *inner_name;
+    const char *enclosing_class;
+    int has_enclosing_method;
+    const char *method_class;
+    const char *method_name;
+    const char *method_proto;
+};
+
+const struct DexClassNesting *dex_file_class_nesting(const DexFile *dex, const char *descriptor);
+
 int dex_file_visit_classes(const DexFile *dex,
                            int (*visit)(void *user, const char *descriptor, const char *superclass,
                                         const struct DexStaticField *statics, uint32_t static_count,

@@ -25,6 +25,7 @@ struct DexFile {
     CodeItem *code;
     unsigned char *field_has_value;
     struct DexEncodedValue *field_value;
+    struct DexClassNesting *nesting;
     struct DexCache {
         ArtMethod **resolved_methods;
         size_t num_methods;
@@ -296,7 +297,206 @@ static int read_encoded_value(const DexFile *dex, size_t *off, struct DexEncoded
     return 0;
 }
 
-static int scan_class(DexFile *dex, uint32_t class_def_off)
+static int skip_encoded_value(const DexFile *dex, size_t *off)
+{
+    uint8_t header;
+    unsigned type;
+    unsigned arg;
+    uint32_t count;
+    uint32_t size;
+    uint32_t i;
+    uint32_t name;
+
+    if (*off >= dex->size) {
+        return -1;
+    }
+    header = dex->bytes[(*off)++];
+    type = header & 0x1fu;
+    arg = header >> 5;
+    if (type == 0x1e || type == 0x1f) {
+        return 0;
+    }
+    if (type == 0x1c) {
+        if (read_uleb(dex, off, &count) != 0) {
+            return -1;
+        }
+        for (i = 0; i < count; i++) {
+            if (skip_encoded_value(dex, off) != 0) {
+                return -1;
+            }
+        }
+        return 0;
+    }
+    if (type == 0x1d) {
+        if (read_uleb(dex, off, &count) != 0 || read_uleb(dex, off, &size) != 0) {
+            return -1;
+        }
+        for (i = 0; i < size; i++) {
+            if (read_uleb(dex, off, &name) != 0 || skip_encoded_value(dex, off) != 0) {
+                return -1;
+            }
+        }
+        return 0;
+    }
+    if (arg > 7 || *off + (size_t)arg + 1 > dex->size) {
+        return -1;
+    }
+    *off += (size_t)arg + 1;
+    return 0;
+}
+
+/* 0 skip, 1 null, 2 int, 3 string id, 4 type id, 5 method id. */
+static int read_annotation_value(const DexFile *dex, size_t *off, int *kind, uint32_t *index)
+{
+    uint8_t header;
+    unsigned type;
+    unsigned arg;
+    size_t nbytes;
+    size_t i;
+    uint64_t raw;
+
+    if (*off >= dex->size) {
+        return -1;
+    }
+    header = dex->bytes[*off];
+    type = header & 0x1fu;
+    arg = header >> 5;
+    if (type == 0x1c || type == 0x1d) {
+        if (skip_encoded_value(dex, off) != 0) {
+            return -1;
+        }
+        *kind = 0;
+        return 0;
+    }
+    if (type == 0x1e || type == 0x1f) {
+        (*off)++;
+        *kind = type == 0x1e ? 1 : 0;
+        return 0;
+    }
+    (*off)++;
+    nbytes = (size_t)arg + 1;
+    if (nbytes > 8 || *off + nbytes > dex->size) {
+        return -1;
+    }
+    raw = 0;
+    for (i = 0; i < nbytes; i++) {
+        raw |= (uint64_t)dex->bytes[(*off)++] << (8 * i);
+    }
+    *index = (uint32_t)raw;
+    if (type == 0x17) {
+        *kind = 3;
+    } else if (type == 0x18) {
+        *kind = 4;
+    } else if (type == 0x1a) {
+        *kind = 5;
+    } else if (type <= 0x04 || type == 0x06) {
+        *kind = 2;
+    } else {
+        *kind = 0;
+    }
+    return 0;
+}
+
+static int read_class_nesting(DexFile *dex, uint32_t class_def_off, struct DexClassNesting *nest)
+{
+    uint32_t class_idx;
+    uint32_t annotations_off;
+    uint32_t class_annotations_off;
+    uint32_t size;
+    uint32_t i;
+
+    memset(nest, 0, sizeof(*nest));
+    if (read_u32(dex, class_def_off, &class_idx) != 0 ||
+        read_u32(dex, class_def_off + 20, &annotations_off) != 0) {
+        return -1;
+    }
+    nest->descriptor = type_descriptor(dex, class_idx);
+    if (nest->descriptor == NULL) {
+        return -1;
+    }
+    if (annotations_off == 0) {
+        return 0;
+    }
+    if (read_u32(dex, annotations_off, &class_annotations_off) != 0) {
+        return -1;
+    }
+    if (class_annotations_off == 0) {
+        return 0;
+    }
+    if (read_u32(dex, class_annotations_off, &size) != 0) {
+        return -1;
+    }
+    for (i = 0; i < size; i++) {
+        uint32_t item_off;
+        size_t cursor;
+        uint32_t type_idx;
+        uint32_t element_count;
+        uint32_t element;
+        const char *type_desc;
+        int which;
+
+        if (read_u32(dex, class_annotations_off + 4 + i * 4, &item_off) != 0) {
+            return -1;
+        }
+        cursor = item_off;
+        if (cursor >= dex->size) {
+            return -1;
+        }
+        cursor++;
+        if (read_uleb(dex, &cursor, &type_idx) != 0 ||
+            read_uleb(dex, &cursor, &element_count) != 0) {
+            return -1;
+        }
+        type_desc = type_descriptor(dex, type_idx);
+        if (type_desc == NULL) {
+            return -1;
+        }
+        which = 0;
+        if (strcmp(type_desc, "Ldalvik/annotation/InnerClass;") == 0) {
+            nest->has_inner_class = 1;
+            which = 1;
+        } else if (strcmp(type_desc, "Ldalvik/annotation/EnclosingClass;") == 0) {
+            which = 2;
+        } else if (strcmp(type_desc, "Ldalvik/annotation/EnclosingMethod;") == 0) {
+            nest->has_enclosing_method = 1;
+            which = 3;
+        }
+        for (element = 0; element < element_count; element++) {
+            uint32_t name_idx;
+            int kind;
+            uint32_t index;
+            const char *name;
+
+            if (read_uleb(dex, &cursor, &name_idx) != 0 ||
+                read_annotation_value(dex, &cursor, &kind, &index) != 0) {
+                return -1;
+            }
+            name = dex_string(dex, name_idx);
+            if (name == NULL) {
+                return -1;
+            }
+            if (which == 1 && strcmp(name, "name") == 0 && kind == 3) {
+                nest->inner_name = dex_string(dex, index);
+                if (nest->inner_name == NULL) {
+                    return -1;
+                }
+            } else if (which == 2 && strcmp(name, "value") == 0 && kind == 4) {
+                nest->enclosing_class = type_descriptor(dex, index);
+                if (nest->enclosing_class == NULL) {
+                    return -1;
+                }
+            } else if (which == 3 && strcmp(name, "value") == 0 && kind == 5) {
+                if (dex_file_method_at(dex, index, &nest->method_class, &nest->method_name,
+                                       &nest->method_proto) != 0) {
+                    return -1;
+                }
+            }
+        }
+    }
+    return 0;
+}
+
+static int scan_class(DexFile *dex, uint32_t class_def_off, uint32_t index)
 {
     uint32_t class_data_off;
     uint32_t static_values_off;
@@ -312,6 +512,10 @@ static int scan_class(DexFile *dex, uint32_t class_def_off)
     size_t value_cursor = 0;
     uint32_t value_index = 0;
 
+    if (index >= dex->class_defs_size || dex->nesting == NULL ||
+        read_class_nesting(dex, class_def_off, &dex->nesting[index]) != 0) {
+        return -1;
+    }
     if (read_u32(dex, class_def_off + 24, &class_data_off) != 0 ||
         read_u32(dex, class_def_off + 28, &static_values_off) != 0) {
         return -1;
@@ -497,9 +701,16 @@ DexFile *dex_file_open(const uint8_t *bytes, size_t size)
         dex_file_close(dex);
         return NULL;
     }
+    if (dex->class_defs_size > 0) {
+        dex->nesting = calloc(dex->class_defs_size, sizeof(*dex->nesting));
+        if (dex->nesting == NULL) {
+            dex_file_close(dex);
+            return NULL;
+        }
+    }
 
     for (i = 0; i < dex->class_defs_size; i++) {
-        if (scan_class(dex, dex->class_defs_off + i * 32) != 0) {
+        if (scan_class(dex, dex->class_defs_off + i * 32, i) != 0) {
             dex_file_close(dex);
             return NULL;
         }
@@ -524,6 +735,7 @@ void dex_file_close(DexFile *dex)
     free(dex->code);
     free(dex->field_has_value);
     free(dex->field_value);
+    free(dex->nesting);
     dex_cache_destroy(dex);
     free(dex->bytes);
     free(dex);
@@ -731,6 +943,22 @@ int dex_file_find_method(const DexFile *dex, const char *class_desc,
         }
     }
     return -1;
+}
+
+const struct DexClassNesting *dex_file_class_nesting(const DexFile *dex, const char *descriptor)
+{
+    uint32_t i;
+
+    if (dex == NULL || descriptor == NULL || dex->nesting == NULL) {
+        return NULL;
+    }
+    for (i = 0; i < dex->class_defs_size; i++) {
+        if (dex->nesting[i].descriptor != NULL &&
+            strcmp(dex->nesting[i].descriptor, descriptor) == 0) {
+            return &dex->nesting[i];
+        }
+    }
+    return NULL;
 }
 
 int dex_file_visit_classes(const DexFile *dex,
