@@ -97,16 +97,6 @@ static int append_text(JavaObject *builder, const char *extra)
     return 0;
 }
 
-static int native_string_contains(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
-{
-    (void)rt;
-    if (argc < 2 || result == NULL) {
-        return -1;
-    }
-    result->i = strstr(native_arg_text(args, 0), native_arg_text(args, 1)) != NULL;
-    return 0;
-}
-
 static int native_string_char_at(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     JValue stored;
@@ -471,7 +461,6 @@ static int native_boolean_boolean_value(Runtime *rt, const JValue *args, uint32_
 int native_register_string(Runtime *rt)
 {
     static const struct NativeBinding rows[] = {
-        {"Ljava/lang/String;", "contains", "(Ljava/lang/CharSequence;)Z", native_string_contains},
         {"Ljava/lang/String;", "charAt", "(I)C", native_string_char_at},
         {"Ljava/lang/String;", "substring", "(II)Ljava/lang/String;", native_string_substring},
         {"Ljava/lang/String;", "replace", "(CC)Ljava/lang/String;", native_string_replace},
