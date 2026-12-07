@@ -27,11 +27,6 @@ JavaObject *native_new_string(Runtime *rt, const char *text)
     return object;
 }
 
-static int utf8_decode(const unsigned char *text, uint32_t *code)
-{
-    return java_utf8_decode(text, code);
-}
-
 static int utf8_encode(uint32_t code, char *out)
 {
     if (code < 0x80) {
@@ -162,44 +157,64 @@ static int native_string_char_at(Runtime *rt, const JValue *args, uint32_t argc,
     return 0;
 }
 
-static int native_string_replace(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+static int native_string_do_replace(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
-    const char *text;
-    const unsigned char *cursor;
-    uint32_t old_char;
-    uint32_t new_char;
-    char *copy;
+    JValue stored;
+    uint16_t old_char;
+    uint16_t new_char;
+    int32_t count;
+    int width;
+    void *data;
+    uint16_t *units;
+    char *utf8;
     size_t used;
+    int32_t i;
     JavaObject *object;
 
-    if (argc < 3 || result == NULL) {
+    if (argc < 3 || result == NULL || !java_object_check(args[0].l)) {
         return -1;
     }
-    text = native_arg_text(args, 0);
-    old_char = (uint32_t)args[1].i & 0xffffu;
-    new_char = (uint32_t)args[2].i & 0xffffu;
-    copy = malloc(strlen(text) * 3 + 1);
-    if (copy == NULL) {
+    old_char = (uint16_t)args[1].i;
+    new_char = (uint16_t)args[2].i;
+    memset(&stored, 0, sizeof(stored));
+    if (java_object_get_field(args[0].l, "Ljava/lang/String;", "value", &stored) != 0 ||
+        !java_object_check(stored.l) || strcmp(java_object_class(stored.l), "[C") != 0 ||
+        java_object_array_data(stored.l, &count, &width, &data) != 0 || width != 2 || count < 0) {
         return -1;
     }
-    cursor = (const unsigned char *)text;
+    units = malloc((size_t)count * sizeof(*units));
+    utf8 = malloc((size_t)count * 3 + 1);
+    if ((count > 0 && units == NULL) || utf8 == NULL) {
+        free(units);
+        free(utf8);
+        return -1;
+    }
+    if (count > 0) {
+        memcpy(units, data, (size_t)count * sizeof(*units));
+    }
+    for (i = 0; i < count; i++) {
+        if (units[i] == old_char) {
+            units[i] = new_char;
+        }
+    }
     used = 0;
-    while (*cursor != 0) {
-        uint32_t code;
-        int size = utf8_decode(cursor, &code);
-        if (size <= 0) {
-            free(copy);
-            return -1;
+    for (i = 0; i < count;) {
+        uint32_t code = units[i++];
+
+        if (code >= 0xd800u && code <= 0xdbffu && i < count) {
+            uint32_t low = units[i];
+
+            if (low >= 0xdc00u && low <= 0xdfffu) {
+                i++;
+                code = 0x10000u + ((code - 0xd800u) << 10) + (low - 0xdc00u);
+            }
         }
-        cursor += size;
-        if (code == old_char) {
-            code = new_char;
-        }
-        used += (size_t)utf8_encode(code, copy + used);
+        used += (size_t)utf8_encode(code, utf8 + used);
     }
-    copy[used] = '\0';
-    object = native_new_string(rt, copy);
-    free(copy);
+    utf8[used] = '\0';
+    object = native_new_string(rt, utf8);
+    free(units);
+    free(utf8);
     if (object == NULL) {
         return -1;
     }
@@ -466,7 +481,7 @@ int native_register_string(Runtime *rt)
     static const struct NativeBinding rows[] = {
         {"Ljava/lang/String;", "charAt", "(I)C", native_string_char_at},
         {"Ljava/lang/String;", "fastSubstring", "(II)Ljava/lang/String;", native_string_fast_substring},
-        {"Ljava/lang/String;", "replace", "(CC)Ljava/lang/String;", native_string_replace},
+        {"Ljava/lang/String;", "doReplace", "(CC)Ljava/lang/String;", native_string_do_replace},
         {"Ljava/lang/String;", "valueOf", "(I)Ljava/lang/String;", native_string_value_of_int},
         {"Ljava/lang/String;", "valueOf", "(D)Ljava/lang/String;", native_string_value_of_double},
         {"Ljava/lang/CharSequence;", "toString", "()Ljava/lang/String;", native_string_to_string},
