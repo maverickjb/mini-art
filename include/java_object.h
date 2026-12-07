@@ -18,8 +18,6 @@ const char *java_object_text(const JavaObject *object);
 void java_string_set_value(Runtime *rt, JavaObject *string, const char *text);
 /* One UTF-8 sequence. Returns its byte length, 0 at the terminator, or -1. */
 int java_utf8_decode(const unsigned char *text, uint32_t *code);
-/* UTF-16 code unit at index. 0 on success. */
-int java_object_utf16_at(const JavaObject *object, int32_t index, uint16_t *unit);
 /* Stable non-zero identity hash. 0 when object is not a JavaObject. */
 uint32_t java_object_identity_hash_code(JavaObject *object);
 /* owner is the declaring class descriptor. NULL matches the name alone. */

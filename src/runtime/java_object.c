@@ -297,45 +297,6 @@ void java_object_set_text(JavaObject *object, const char *text)
     string_set_count(object);
 }
 
-int java_object_utf16_at(const JavaObject *object, int32_t index, uint16_t *unit)
-{
-    const unsigned char *cursor;
-    int count = 0;
-
-    if (!java_object_check(object) || unit == NULL || index < 0) {
-        return -1;
-    }
-    cursor = (const unsigned char *)java_object_text(object);
-    while (*cursor != 0) {
-        uint32_t code;
-        int size = java_utf8_decode(cursor, &code);
-
-        if (size <= 0) {
-            return -1;
-        }
-        cursor += size;
-        if (code <= 0xffffu) {
-            if (count == index) {
-                *unit = (uint16_t)code;
-                return 0;
-            }
-            count++;
-            continue;
-        }
-        if (count == index) {
-            *unit = (uint16_t)(0xd800u + ((code - 0x10000u) >> 10));
-            return 0;
-        }
-        count++;
-        if (count == index) {
-            *unit = (uint16_t)(0xdc00u + ((code - 0x10000u) & 0x3ffu));
-            return 0;
-        }
-        count++;
-    }
-    return -1;
-}
-
 uint32_t java_object_identity_hash_code(JavaObject *object)
 {
     static _Atomic uint32_t next_hash = 1;

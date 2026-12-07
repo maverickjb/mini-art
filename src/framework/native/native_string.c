@@ -124,16 +124,25 @@ static int native_string_contains(Runtime *rt, const JValue *args, uint32_t argc
 
 static int native_string_char_at(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
-    uint16_t unit;
+    JValue stored;
+    int32_t index;
+    int32_t length;
+    int width;
+    void *data;
 
     (void)rt;
     if (argc < 2 || result == NULL || !java_object_check(args[0].l)) {
         return -1;
     }
-    if (java_object_utf16_at(args[0].l, args[1].i, &unit) != 0) {
+    index = args[1].i;
+    memset(&stored, 0, sizeof(stored));
+    if (java_object_get_field(args[0].l, "Ljava/lang/String;", "value", &stored) != 0 ||
+        !java_object_check(stored.l) || strcmp(java_object_class(stored.l), "[C") != 0 ||
+        java_object_array_data(stored.l, &length, &width, &data) != 0 || width != 2 ||
+        index < 0 || index >= length) {
         return -1;
     }
-    result->i = unit;
+    result->i = ((const uint16_t *)data)[index];
     return 0;
 }
 
