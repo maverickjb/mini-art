@@ -466,7 +466,6 @@ int native_register_string(Runtime *rt)
         {"Ljava/lang/String;", "replace", "(CC)Ljava/lang/String;", native_string_replace},
         {"Ljava/lang/String;", "valueOf", "(I)Ljava/lang/String;", native_string_value_of_int},
         {"Ljava/lang/String;", "valueOf", "(D)Ljava/lang/String;", native_string_value_of_double},
-        {"Ljava/lang/String;", "toString", "()Ljava/lang/String;", native_string_to_string},
         {"Ljava/lang/CharSequence;", "toString", "()Ljava/lang/String;", native_string_to_string},
         {"Ljava/lang/StringBuilder;", "<init>", "()V", native_builder_init},
         {"Ljava/lang/StringBuilder;", "<init>", "(I)V", native_builder_init_capacity},
