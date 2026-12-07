@@ -157,6 +157,48 @@ static int native_string_char_at(Runtime *rt, const JValue *args, uint32_t argc,
     return 0;
 }
 
+static int native_string_get_chars_no_check(Runtime *rt, const JValue *args, uint32_t argc,
+                                            JValue *result)
+{
+    JValue stored;
+    int32_t start;
+    int32_t end;
+    int32_t index;
+    int32_t count;
+    int32_t src_length;
+    int32_t dst_length;
+    int width;
+    void *src_data;
+    void *dst_data;
+
+    (void)rt;
+    (void)result;
+    if (argc < 5 || !java_object_check(args[0].l) || !java_object_check(args[3].l)) {
+        return -1;
+    }
+    start = args[1].i;
+    end = args[2].i;
+    index = args[4].i;
+    memset(&stored, 0, sizeof(stored));
+    if (java_object_get_field(args[0].l, "Ljava/lang/String;", "value", &stored) != 0 ||
+        !java_object_check(stored.l) || strcmp(java_object_class(stored.l), "[C") != 0 ||
+        java_object_array_data(stored.l, &src_length, &width, &src_data) != 0 || width != 2 ||
+        strcmp(java_object_class(args[3].l), "[C") != 0 ||
+        java_object_array_data(args[3].l, &dst_length, &width, &dst_data) != 0 || width != 2 ||
+        start < 0 || end < start || index < 0 || start > src_length || index > dst_length) {
+        return -1;
+    }
+    count = end - start;
+    if (count > src_length - start || count > dst_length - index) {
+        return -1;
+    }
+    if (count > 0) {
+        memcpy((uint16_t *)dst_data + index, (const uint16_t *)src_data + start,
+               (size_t)count * sizeof(uint16_t));
+    }
+    return 0;
+}
+
 static int native_string_do_replace(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     JValue stored;
@@ -480,6 +522,7 @@ int native_register_string(Runtime *rt)
 {
     static const struct NativeBinding rows[] = {
         {"Ljava/lang/String;", "charAt", "(I)C", native_string_char_at},
+        {"Ljava/lang/String;", "getCharsNoCheck", "(II[CI)V", native_string_get_chars_no_check},
         {"Ljava/lang/String;", "fastSubstring", "(II)Ljava/lang/String;", native_string_fast_substring},
         {"Ljava/lang/String;", "doReplace", "(CC)Ljava/lang/String;", native_string_do_replace},
         {"Ljava/lang/CharSequence;", "toString", "()Ljava/lang/String;", native_string_to_string},
