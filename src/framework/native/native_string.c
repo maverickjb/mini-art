@@ -239,8 +239,8 @@ static int native_integer_to_string(Runtime *rt, const JValue *args, uint32_t ar
     return 0;
 }
 
-static int native_string_value_of_double(Runtime *rt, const JValue *args, uint32_t argc,
-                                         JValue *result)
+static int native_double_to_string(Runtime *rt, const JValue *args, uint32_t argc,
+                                   JValue *result)
 {
     char buf[64];
     JavaObject *object;
@@ -482,7 +482,6 @@ int native_register_string(Runtime *rt)
         {"Ljava/lang/String;", "charAt", "(I)C", native_string_char_at},
         {"Ljava/lang/String;", "fastSubstring", "(II)Ljava/lang/String;", native_string_fast_substring},
         {"Ljava/lang/String;", "doReplace", "(CC)Ljava/lang/String;", native_string_do_replace},
-        {"Ljava/lang/String;", "valueOf", "(D)Ljava/lang/String;", native_string_value_of_double},
         {"Ljava/lang/CharSequence;", "toString", "()Ljava/lang/String;", native_string_to_string},
         {"Ljava/lang/StringBuilder;", "<init>", "()V", native_builder_init},
         {"Ljava/lang/StringBuilder;", "<init>", "(I)V", native_builder_init_capacity},
@@ -500,6 +499,7 @@ int native_register_string(Runtime *rt)
         {"Ljava/lang/StringBuilder;", "toString", "()Ljava/lang/String;", native_string_to_string},
         {"Ljava/lang/Integer;", "toString", "(I)Ljava/lang/String;", native_integer_to_string},
         {"Ljava/lang/Integer;", "parseInt", "(Ljava/lang/String;)I", native_parse_int},
+        {"Ljava/lang/Double;", "toString", "(D)Ljava/lang/String;", native_double_to_string},
         {"Ljava/lang/Double;", "parseDouble", "(Ljava/lang/String;)D", native_parse_double},
         {"Ljava/lang/Boolean;", "parseBoolean", "(Ljava/lang/String;)Z", native_parse_boolean},
         {"Ljava/lang/Boolean;", "valueOf", "(Z)Ljava/lang/Boolean;", native_boolean_value_of},
