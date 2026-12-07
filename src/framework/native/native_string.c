@@ -16,8 +16,13 @@ const char *native_arg_text(const JValue *args, uint32_t index)
 JavaObject *native_new_string(Runtime *rt, const char *text)
 {
     JavaObject *object = java_object_new(rt, "Ljava/lang/String;");
+
+    if (text == NULL) {
+        text = "";
+    }
     if (object != NULL) {
-        java_object_set_text(object, text != NULL ? text : "");
+        java_string_set_value(rt, object, text);
+        java_object_set_text(object, text);
     }
     return object;
 }

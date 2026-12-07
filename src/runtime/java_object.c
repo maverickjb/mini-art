@@ -208,6 +208,60 @@ static int utf16_length(const char *text)
     return count;
 }
 
+static int store_utf16(uint16_t *units, const unsigned char *text)
+{
+    while (*text != 0) {
+        uint32_t code;
+        int size = java_utf8_decode(text, &code);
+
+        if (size <= 0) {
+            return -1;
+        }
+        text += size;
+        if (code <= 0xffffu) {
+            *units++ = (uint16_t)code;
+            continue;
+        }
+        code -= 0x10000u;
+        *units++ = (uint16_t)(0xd800u + (code >> 10));
+        *units++ = (uint16_t)(0xdc00u + (code & 0x3ffu));
+    }
+    return 0;
+}
+
+/* The char[] is mini-art's copy. Android 9 String does not declare this field. */
+void java_string_set_value(Runtime *rt, JavaObject *string, const char *text)
+{
+    int units;
+    JavaObject *chars;
+    int32_t length;
+    int width;
+    void *data;
+    JValue stored;
+
+    if (!java_object_check(string)) {
+        return;
+    }
+    if (text == NULL) {
+        text = "";
+    }
+    units = utf16_length(text);
+    if (units < 0) {
+        return;
+    }
+    chars = java_object_new_array(rt, "[C", units);
+    if (chars == NULL || (units > 0 && (java_object_array_data(chars, &length, &width, &data) != 0 ||
+                                        data == NULL || width != 2 || length != units))) {
+        return;
+    }
+    if (units > 0 && store_utf16(data, (const unsigned char *)text) != 0) {
+        return;
+    }
+    memset(&stored, 0, sizeof(stored));
+    stored.l = chars;
+    java_object_set_field(string, "Ljava/lang/String;", "value", stored);
+}
+
 /* Android 9 stores UTF-16 length in count >>> 1. Bit 0 is kUncompressed (1). Empty stays 0. */
 static void string_set_count(JavaObject *object)
 {

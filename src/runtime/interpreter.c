@@ -1178,71 +1178,6 @@ static int execute_const(InterpreterFrame *frame, uint16_t instruction)
     return set_int_register(frame, dest, value);
 }
 
-static int utf16_unit_count(const unsigned char *text, int32_t *units)
-{
-    int32_t count = 0;
-
-    while (*text != 0) {
-        uint32_t code;
-        int size = java_utf8_decode(text, &code);
-
-        if (size <= 0 || count > INT32_MAX - 2) {
-            return -1;
-        }
-        text += size;
-        count += code > 0xffffu ? 2 : 1;
-    }
-    *units = count;
-    return 0;
-}
-
-static int store_utf16(uint16_t *units, const unsigned char *text)
-{
-    while (*text != 0) {
-        uint32_t code;
-        int size = java_utf8_decode(text, &code);
-
-        if (size <= 0) {
-            return -1;
-        }
-        text += size;
-        if (code <= 0xffffu) {
-            *units++ = (uint16_t)code;
-            continue;
-        }
-        code -= 0x10000u;
-        *units++ = (uint16_t)(0xd800u + (code >> 10));
-        *units++ = (uint16_t)(0xdc00u + (code & 0x3ffu));
-    }
-    return 0;
-}
-
-/* The char[] is mini-art's copy. Android 9 String does not declare this field. */
-static void string_set_value(Runtime *rt, JavaObject *string, const char *text)
-{
-    int32_t units;
-    JavaObject *chars;
-    int32_t length;
-    int width;
-    void *data;
-    JValue stored;
-
-    if (utf16_unit_count((const unsigned char *)text, &units) != 0) {
-        return;
-    }
-    chars = java_object_new_array(rt, "[C", units);
-    if (chars == NULL || (units > 0 && (java_object_array_data(chars, &length, &width, &data) != 0 ||
-                                        data == NULL || width != 2 || length != units))) {
-        return;
-    }
-    if (units > 0 && store_utf16(data, (const unsigned char *)text) != 0) {
-        return;
-    }
-    memset(&stored, 0, sizeof(stored));
-    stored.l = chars;
-    java_object_set_field(string, "Ljava/lang/String;", "value", stored);
-}
-
 static int load_string(InterpreterFrame *frame, unsigned dest, uint32_t string_idx)
 {
     const char *text;
@@ -1257,7 +1192,7 @@ static int load_string(InterpreterFrame *frame, unsigned dest, uint32_t string_i
     if (object == NULL) {
         return -1;
     }
-    string_set_value(frame->runtime, object, text);
+    java_string_set_value(frame->runtime, object, text);
     java_object_set_text(object, text);
     memset(&value, 0, sizeof(value));
     value.l = object;

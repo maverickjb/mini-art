@@ -14,6 +14,8 @@ int java_object_check(const void *value);
 const char *java_object_class(const JavaObject *object);
 void java_object_set_text(JavaObject *object, const char *text);
 const char *java_object_text(const JavaObject *object);
+/* UTF-16 char[] stored as String.value. text is left unchanged. */
+void java_string_set_value(Runtime *rt, JavaObject *string, const char *text);
 /* One UTF-8 sequence. Returns its byte length, 0 at the terminator, or -1. */
 int java_utf8_decode(const unsigned char *text, uint32_t *code);
 /* UTF-16 code unit at index. 0 on success. */

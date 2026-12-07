@@ -19,6 +19,7 @@ int android_compat_init(Runtime *rt, const RuntimeConfig *config)
     if (fingerprint == NULL) {
         return -1;
     }
+    java_string_set_value(rt, fingerprint, "mini-art/mini-art/mini-art:9/mini-art/0:user/release-keys");
     java_object_set_text(fingerprint, "mini-art/mini-art/mini-art:9/mini-art/0:user/release-keys");
     if (runtime_define_static_int(rt, "Landroid/os/Build$VERSION;", "SDK_INT",
                                   config->sdk_version) != 0 ||
