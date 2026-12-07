@@ -259,26 +259,17 @@ void java_string_set_value(Runtime *rt, JavaObject *string, const char *text)
     }
     memset(&stored, 0, sizeof(stored));
     stored.l = chars;
-    java_object_set_field(string, "Ljava/lang/String;", "value", stored);
-}
-
-/* Android 9 stores UTF-16 length in count >>> 1. Bit 0 is kUncompressed (1). Empty stays 0. */
-static void string_set_count(JavaObject *object)
-{
-    JValue stored;
-    int units;
-
-    if (strcmp(object->class_desc, "Ljava/lang/String;") != 0) {
+    if (java_object_set_field(string, "Ljava/lang/String;", "value", stored) != 0) {
         return;
     }
-    units = utf16_length(object->text);
+    /* Android 9 length() is count >>> 1. Bit 0 means the units are not compressed. */
     memset(&stored, 0, sizeof(stored));
     if (units > 0) {
         stored.i = (units << 1) | 1;
     }
-    java_object_set_field(object, NULL, "count", stored);
+    java_object_set_field(string, "Ljava/lang/String;", "count", stored);
     stored.i = 0;
-    java_object_set_field(object, NULL, "hash", stored);
+    java_object_set_field(string, "Ljava/lang/String;", "hash", stored);
 }
 
 void java_object_set_text(JavaObject *object, const char *text)
@@ -294,7 +285,6 @@ void java_object_set_text(JavaObject *object, const char *text)
     }
     free(object->text);
     object->text = copy;
-    string_set_count(object);
 }
 
 uint32_t java_object_identity_hash_code(JavaObject *object)
