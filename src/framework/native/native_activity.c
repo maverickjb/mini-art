@@ -147,6 +147,7 @@ static int native_intent_init_class(Runtime *rt, const JValue *args, uint32_t ar
 static int native_intent_to_string(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     JValue stored;
+    char *encoded = NULL;
     const char *action = NULL;
     const char *component;
     char text[256];
@@ -158,7 +159,8 @@ static int native_intent_to_string(Runtime *rt, const JValue *args, uint32_t arg
     memset(&stored, 0, sizeof(stored));
     java_object_get_field(args[0].l, NULL, "action", &stored);
     if (java_object_check(stored.l)) {
-        action = java_object_text(stored.l);
+        encoded = java_string_utf8(stored.l);
+        action = encoded != NULL ? encoded : java_object_text(stored.l);
     }
     component = intent_component_name(args[0].l);
     if (action != NULL && action[0] != '\0' && component != NULL) {
@@ -170,6 +172,7 @@ static int native_intent_to_string(Runtime *rt, const JValue *args, uint32_t arg
     } else {
         snprintf(text, sizeof(text), "Intent { }");
     }
+    free(encoded);
     value = native_new_string(rt, text);
     if (value == NULL) {
         return -1;
@@ -197,6 +200,7 @@ static int native_intent_get_data(Runtime *rt, const JValue *args, uint32_t argc
 static int native_intent_get_type(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     JValue stored;
+    char *encoded = NULL;
     const char *type = NULL;
 
     if (argc < 1 || result == NULL || !java_object_check(args[0].l)) {
@@ -205,18 +209,22 @@ static int native_intent_get_type(Runtime *rt, const JValue *args, uint32_t argc
     memset(&stored, 0, sizeof(stored));
     java_object_get_field(args[0].l, NULL, "type", &stored);
     if (java_object_check(stored.l)) {
-        type = java_object_text(stored.l);
+        encoded = java_string_utf8(stored.l);
+        type = encoded != NULL ? encoded : java_object_text(stored.l);
     }
     if (type == NULL || type[0] == '\0') {
         fprintf(stderr, "Intent.getType null\n");
         result->l = NULL;
+        free(encoded);
         return 0;
     }
     result->l = native_new_string(rt, type);
     if (result->l == NULL) {
+        free(encoded);
         return -1;
     }
     fprintf(stderr, "Intent.getType %s\n", type);
+    free(encoded);
     return 0;
 }
 
@@ -224,6 +232,7 @@ static int native_intent_set_data_and_type(Runtime *rt, const JValue *args, uint
                                            JValue *result)
 {
     JValue stored;
+    char *encoded = NULL;
     const char *type = NULL;
 
     (void)rt;
@@ -237,22 +246,26 @@ static int native_intent_set_data_and_type(Runtime *rt, const JValue *args, uint
     }
     memset(&stored, 0, sizeof(stored));
     if (java_object_check(args[2].l)) {
-        type = java_object_text(args[2].l);
+        encoded = java_string_utf8(args[2].l);
+        type = encoded != NULL ? encoded : java_object_text(args[2].l);
         stored.l = args[2].l;
     }
     if (java_object_set_field(args[0].l, NULL, "type", stored) != 0) {
+        free(encoded);
         return -1;
     }
     fprintf(stderr, "Intent.setDataAndType data=%s type=%s\n",
             java_object_check(args[1].l) ? "uri" : "null",
             type != NULL && type[0] != '\0' ? type : "null");
     result->l = args[0].l;
+    free(encoded);
     return 0;
 }
 
 static int native_intent_get_action(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     JValue stored;
+    char *encoded = NULL;
     const char *action = NULL;
 
     if (argc < 1 || result == NULL || !java_object_check(args[0].l)) {
@@ -261,24 +274,29 @@ static int native_intent_get_action(Runtime *rt, const JValue *args, uint32_t ar
     memset(&stored, 0, sizeof(stored));
     java_object_get_field(args[0].l, NULL, "action", &stored);
     if (java_object_check(stored.l)) {
-        action = java_object_text(stored.l);
+        encoded = java_string_utf8(stored.l);
+        action = encoded != NULL ? encoded : java_object_text(stored.l);
     }
     if (action == NULL || action[0] == '\0') {
         fprintf(stderr, "Intent.getAction null\n");
         result->l = NULL;
+        free(encoded);
         return 0;
     }
     result->l = native_new_string(rt, action);
     if (result->l == NULL) {
+        free(encoded);
         return -1;
     }
     fprintf(stderr, "Intent.getAction %s\n", action);
+    free(encoded);
     return 0;
 }
 
 static int native_intent_set_action(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     JValue stored;
+    char *encoded = NULL;
     const char *action = NULL;
 
     (void)rt;
@@ -287,14 +305,17 @@ static int native_intent_set_action(Runtime *rt, const JValue *args, uint32_t ar
     }
     memset(&stored, 0, sizeof(stored));
     if (java_object_check(args[1].l)) {
-        action = java_object_text(args[1].l);
+        encoded = java_string_utf8(args[1].l);
+        action = encoded != NULL ? encoded : java_object_text(args[1].l);
         stored.l = args[1].l;
     }
     if (java_object_set_field(args[0].l, NULL, "action", stored) != 0) {
+        free(encoded);
         return -1;
     }
     fprintf(stderr, "Intent.setAction %s\n", action != NULL && action[0] != '\0' ? action : "null");
     result->l = args[0].l;
+    free(encoded);
     return 0;
 }
 
@@ -326,6 +347,8 @@ static int category_present(const char *list, const char *category)
 static int native_intent_add_category(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     JValue stored;
+    char *encoded_category = NULL;
+    char *encoded_existing = NULL;
     const char *category;
     const char *existing = "";
     char *joined = NULL;
@@ -335,11 +358,13 @@ static int native_intent_add_category(Runtime *rt, const JValue *args, uint32_t 
         !java_object_check(args[1].l)) {
         return -1;
     }
-    category = java_object_text(args[1].l);
+    encoded_category = java_string_utf8(args[1].l);
+    category = encoded_category != NULL ? encoded_category : java_object_text(args[1].l);
     memset(&stored, 0, sizeof(stored));
     java_object_get_field(args[0].l, NULL, "categories", &stored);
     if (java_object_check(stored.l)) {
-        existing = java_object_text(stored.l);
+        encoded_existing = java_string_utf8(stored.l);
+        existing = encoded_existing != NULL ? encoded_existing : java_object_text(stored.l);
     }
     if (!category_present(existing, category)) {
         size_t existing_len = strlen(existing);
@@ -347,6 +372,8 @@ static int native_intent_add_category(Runtime *rt, const JValue *args, uint32_t 
 
         joined = malloc(existing_len + category_len + 2);
         if (joined == NULL) {
+            free(encoded_category);
+            free(encoded_existing);
             return -1;
         }
         if (existing_len == 0) {
@@ -359,16 +386,22 @@ static int native_intent_add_category(Runtime *rt, const JValue *args, uint32_t 
         value = native_new_string(rt, joined);
         free(joined);
         if (value == NULL) {
+            free(encoded_category);
+            free(encoded_existing);
             return -1;
         }
         memset(&stored, 0, sizeof(stored));
         stored.l = value;
         if (java_object_set_field(args[0].l, NULL, "categories", stored) != 0) {
+            free(encoded_category);
+            free(encoded_existing);
             return -1;
         }
     }
     fprintf(stderr, "Intent.addCategory %s\n", category);
     result->l = args[0].l;
+    free(encoded_category);
+    free(encoded_existing);
     return 0;
 }
 
@@ -930,6 +963,7 @@ void native_activity_clear(void)
 
 static int native_set_title(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
+    char *encoded = NULL;
     const char *text;
 
     (void)rt;
@@ -937,9 +971,11 @@ static int native_set_title(Runtime *rt, const JValue *args, uint32_t argc, JVal
     if (argc < 2 || !java_object_check(args[1].l)) {
         return -1;
     }
-    text = java_object_text(args[1].l);
+    encoded = java_string_utf8(args[1].l);
+    text = encoded != NULL ? encoded : java_object_text(args[1].l);
     ui_set_title(text);
     fprintf(stderr, "Activity.setTitle %s\n", text);
+    free(encoded);
     return 0;
 }
 

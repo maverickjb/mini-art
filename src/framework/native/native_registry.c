@@ -23,6 +23,8 @@ static int native_enum_init(Runtime *rt, const JValue *args, uint32_t argc, JVal
 {
     JValue name;
     JValue ordinal;
+    char *encoded = NULL;
+    const char *text;
 
     (void)rt;
     (void)result;
@@ -37,7 +39,10 @@ static int native_enum_init(Runtime *rt, const JValue *args, uint32_t argc, JVal
         java_object_set_field(args[0].l, NULL, "ordinal", ordinal) != 0) {
         return -1;
     }
-    fprintf(stderr, "Enum.<init> %s %d\n", java_object_text(args[1].l), args[2].i);
+    encoded = java_string_utf8(args[1].l);
+    text = encoded != NULL ? encoded : java_object_text(args[1].l);
+    fprintf(stderr, "Enum.<init> %s %d\n", text, args[2].i);
+    free(encoded);
     return 0;
 }
 
