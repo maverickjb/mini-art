@@ -101,7 +101,7 @@ static void build_views(void *parent, const XmlView *node)
             if (object == NULL) {
                 continue;
             }
-            java_object_set_text(object, node->text);
+            java_string_set_value(rt, object, node->text);
             if (node->id != 0) {
                 java_object_set_id(object, node->id);
             }
@@ -227,19 +227,26 @@ static void show_java_views(void *parent, JavaObject *view, JavaObject *containe
             int gravity;
             int has_background;
 
-            if (strcmp(class_desc, "Landroid/widget/Button;") == 0) {
-                widget = ui_content_button(parent, java_object_text(view), view);
-            } else if (text_view_style(view, &color, &size, &gravity, &background, &has_background)) {
-                if (has_background) {
-                    ui_content_set_background(parent, background);
+            {
+                char *label = java_string_utf8(view);
+                const char *text = label != NULL ? label : "";
+
+                if (strcmp(class_desc, "Landroid/widget/Button;") == 0) {
+                    widget = ui_content_button(parent, text, view);
+                } else if (text_view_style(view, &color, &size, &gravity, &background,
+                                           &has_background)) {
+                    if (has_background) {
+                        ui_content_set_background(parent, background);
+                    }
+                    fprintf(stderr, "TextView style size=%g color=%#x bg=%#x gravity=%#x\n", size,
+                            color, has_background ? background : 0u, gravity);
+                    widget = ui_content_label_styled(parent, text, color, size, gravity);
+                } else if (centered_in_parent(view, container)) {
+                    widget = ui_content_label_centered(parent, text);
+                } else {
+                    widget = ui_content_label(parent, text);
                 }
-                fprintf(stderr, "TextView style size=%g color=%#x bg=%#x gravity=%#x\n", size, color,
-                        has_background ? background : 0u, gravity);
-                widget = ui_content_label_styled(parent, java_object_text(view), color, size, gravity);
-            } else if (centered_in_parent(view, container)) {
-                widget = ui_content_label_centered(parent, java_object_text(view));
-            } else {
-                widget = ui_content_label(parent, java_object_text(view));
+                free(label);
             }
             java_object_set_widget(view, widget);
         } else {

@@ -5,14 +5,6 @@
 #include <string.h>
 #include <strings.h>
 
-const char *native_arg_text(const JValue *args, uint32_t index)
-{
-    if (args == NULL || !java_object_check(args[index].l)) {
-        return "";
-    }
-    return java_object_text(args[index].l);
-}
-
 JavaObject *native_new_string(Runtime *rt, const char *text)
 {
     JavaObject *object = java_object_new(rt, "Ljava/lang/String;");
@@ -22,7 +14,6 @@ JavaObject *native_new_string(Runtime *rt, const char *text)
     }
     if (object != NULL) {
         java_string_set_value(rt, object, text);
-        java_object_set_text(object, text);
     }
     return object;
 }
@@ -106,8 +97,9 @@ static int native_string_fast_substring(Runtime *rt, const JValue *args, uint32_
     return 0;
 }
 
-static int append_text(JavaObject *builder, const char *extra)
+static int append_text(Runtime *rt, JavaObject *builder, const char *extra)
 {
+    char *current_buf = NULL;
     const char *current;
     size_t current_len;
     size_t extra_len;
@@ -116,11 +108,13 @@ static int append_text(JavaObject *builder, const char *extra)
     if (!java_object_check(builder)) {
         return -1;
     }
-    current = java_object_text(builder);
+    current_buf = java_string_utf8(builder);
+    current = current_buf != NULL ? current_buf : "";
     current_len = strlen(current);
     extra_len = extra != NULL ? strlen(extra) : 0;
     combined = malloc(current_len + extra_len + 1);
     if (combined == NULL) {
+        free(current_buf);
         return -1;
     }
     memcpy(combined, current, current_len);
@@ -128,8 +122,9 @@ static int append_text(JavaObject *builder, const char *extra)
         memcpy(combined + current_len, extra, extra_len);
     }
     combined[current_len + extra_len] = '\0';
-    java_object_set_text(builder, combined);
+    java_string_set_value(rt, builder, combined);
     free(combined);
+    free(current_buf);
     return 0;
 }
 
@@ -310,7 +305,13 @@ static int native_string_to_string(Runtime *rt, const JValue *args, uint32_t arg
         result->l = (void *)args[0].l;
         return 0;
     }
-    object = native_new_string(rt, java_object_text(args[0].l));
+    {
+        char *encoded = java_string_utf8(args[0].l);
+        const char *text = encoded != NULL ? encoded : "";
+
+        object = native_new_string(rt, text);
+        free(encoded);
+    }
     if (object == NULL) {
         return -1;
     }
@@ -320,51 +321,61 @@ static int native_string_to_string(Runtime *rt, const JValue *args, uint32_t arg
 
 static int native_builder_init(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
-    (void)rt;
     (void)result;
     if (argc < 1 || !java_object_check(args[0].l)) {
         return -1;
     }
-    java_object_set_text(args[0].l, "");
+    java_string_set_value(rt, args[0].l, "");
     return 0;
 }
 
 static int native_builder_init_capacity(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
-    (void)rt;
     (void)result;
     if (argc < 2 || !java_object_check(args[0].l) || args[1].i < 0) {
         return -1;
     }
-    java_object_set_text(args[0].l, "");
+    java_string_set_value(rt, args[0].l, "");
     fprintf(stderr, "StringBuilder.<init> capacity %d\n", args[1].i);
     return 0;
 }
 
 static int native_builder_init_string(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
-    (void)rt;
+    char *encoded = NULL;
+    const char *text;
+
     (void)result;
     if (argc < 2 || !java_object_check(args[0].l) || !java_object_check(args[1].l)) {
         return -1;
     }
-    java_object_set_text(args[0].l, java_object_text(args[1].l));
-    fprintf(stderr, "StringBuilder.<init> %s\n", java_object_text(args[0].l));
+    encoded = java_string_utf8(args[1].l);
+    text = encoded != NULL ? encoded : "";
+    java_string_set_value(rt, args[0].l, text);
+    fprintf(stderr, "StringBuilder.<init> %s\n", text);
+    free(encoded);
     return 0;
 }
 
 static int native_builder_append_text(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
+    char *encoded = NULL;
     const char *extra;
 
-    (void)rt;
     if (argc < 2 || result == NULL) {
         return -1;
     }
-    extra = java_object_check(args[1].l) ? java_object_text(args[1].l) : "null";
-    if (append_text(args[0].l, extra) != 0) {
+    if (java_object_check(args[1].l)) {
+        encoded = java_string_utf8(args[1].l);
+        extra = encoded != NULL ? encoded : "";
+    } else {
+        extra = "null";
+    }
+    if (append_text(rt, args[0].l, extra) != 0) {
+        free(encoded);
         return -1;
     }
+    free(encoded);
     result->l = (void *)args[0].l;
     return 0;
 }
@@ -374,13 +385,12 @@ static int native_builder_append_char(Runtime *rt, const JValue *args, uint32_t 
     char extra[4];
     int size;
 
-    (void)rt;
     if (argc < 2 || result == NULL) {
         return -1;
     }
     size = utf8_encode((uint32_t)args[1].i & 0xffffu, extra);
     extra[size] = '\0';
-    if (append_text(args[0].l, extra) != 0) {
+    if (append_text(rt, args[0].l, extra) != 0) {
         return -1;
     }
     result->l = (void *)args[0].l;
@@ -391,12 +401,11 @@ static int native_builder_append_int(Runtime *rt, const JValue *args, uint32_t a
 {
     char buf[32];
 
-    (void)rt;
     if (argc < 2 || result == NULL) {
         return -1;
     }
     snprintf(buf, sizeof(buf), "%d", args[1].i);
-    if (append_text(args[0].l, buf) != 0) {
+    if (append_text(rt, args[0].l, buf) != 0) {
         return -1;
     }
     result->l = (void *)args[0].l;
@@ -408,12 +417,11 @@ static int native_builder_append_double(Runtime *rt, const JValue *args, uint32_
 {
     char buf[64];
 
-    (void)rt;
     if (argc < 2 || result == NULL) {
         return -1;
     }
     snprintf(buf, sizeof(buf), "%.12g", args[1].d);
-    if (append_text(args[0].l, buf) != 0) {
+    if (append_text(rt, args[0].l, buf) != 0) {
         return -1;
     }
     result->l = (void *)args[0].l;
@@ -434,7 +442,7 @@ static int native_parse_int(Runtime *rt, const JValue *args, uint32_t argc, JVal
     if (java_object_check(args[0].l)) {
         encoded = java_string_utf8(args[0].l);
     }
-    text = encoded != NULL ? encoded : java_object_text(args[0].l);
+    text = encoded != NULL ? encoded : "";
     value = strtol(text, &end, 10);
     if (end == text) {
         free(encoded);
@@ -458,7 +466,7 @@ static int native_parse_double(Runtime *rt, const JValue *args, uint32_t argc, J
     if (java_object_check(args[0].l)) {
         encoded = java_string_utf8(args[0].l);
     }
-    text = encoded != NULL ? encoded : java_object_text(args[0].l);
+    text = encoded != NULL ? encoded : "";
     result->d = strtod(text, &end);
     if (end == text) {
         free(encoded);
@@ -480,7 +488,7 @@ static int native_parse_boolean(Runtime *rt, const JValue *args, uint32_t argc, 
     if (java_object_check(args[0].l)) {
         encoded = java_string_utf8(args[0].l);
     }
-    text = encoded != NULL ? encoded : java_object_text(args[0].l);
+    text = encoded != NULL ? encoded : "";
     result->i = strcasecmp(text, "true") == 0;
     free(encoded);
     return 0;
@@ -500,7 +508,6 @@ static JavaObject *boolean_instance(Runtime *rt, int value)
     if (object == NULL) {
         return NULL;
     }
-    java_object_set_text(object, value ? "true" : "false");
     memset(&stored, 0, sizeof(stored));
     stored.i = value;
     if (java_object_set_field(object, NULL, "value", stored) != 0) {

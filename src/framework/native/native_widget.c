@@ -60,7 +60,7 @@ static int native_toast_make_char_sequence(Runtime *rt, const JValue *args, uint
         return -1;
     }
     encoded = java_string_utf8(args[1].l);
-    text = encoded != NULL ? encoded : java_object_text(args[1].l);
+    text = encoded != NULL ? encoded : "";
     fprintf(stderr, "Toast.makeText %s duration=%d\n", text, args[2].i);
     rc = toast_new(rt, text, args[2].i, result);
     free(encoded);
@@ -95,7 +95,12 @@ static int native_get_text(Runtime *rt, const JValue *args, uint32_t argc, JValu
     if (argc < 1 || result == NULL || !java_object_check(args[0].l)) {
         return -1;
     }
-    text = native_new_string(rt, java_object_text(args[0].l));
+    {
+        char *encoded = java_string_utf8(args[0].l);
+
+        text = native_new_string(rt, encoded != NULL ? encoded : "");
+        free(encoded);
+    }
     if (text == NULL) {
         return -1;
     }
@@ -108,18 +113,17 @@ static int native_set_text(Runtime *rt, const JValue *args, uint32_t argc, JValu
     char *encoded = NULL;
     const char *text;
 
-    (void)rt;
     (void)result;
     if (argc < 2 || !java_object_check(args[0].l)) {
         return -1;
     }
     if (java_object_check(args[1].l)) {
         encoded = java_string_utf8(args[1].l);
-        text = encoded != NULL ? encoded : java_object_text(args[1].l);
+        text = encoded != NULL ? encoded : "";
     } else {
         text = "";
     }
-    java_object_set_text(args[0].l, text);
+    java_string_set_value(rt, args[0].l, text);
     ui_content_set_text(java_object_widget(args[0].l), text);
     free(encoded);
     return 0;
@@ -462,7 +466,7 @@ static int native_canvas_draw_text(Runtime *rt, const JValue *args, uint32_t arg
     memset(&field, 0, sizeof(field));
     java_object_get_field(args[4].l, NULL, "textSize", &field);
     encoded = java_string_utf8(args[1].l);
-    text = encoded != NULL ? encoded : java_object_text(args[1].l);
+    text = encoded != NULL ? encoded : "";
     ui_canvas_text(text, args[2].f, args[3].f, field.f, paint_argb(args[4].l, NULL));
     fprintf(stderr, "Canvas.drawText %s %g %g size %g\n", text, args[2].f, args[3].f, field.f);
     free(encoded);

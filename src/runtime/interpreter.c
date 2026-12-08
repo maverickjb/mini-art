@@ -548,11 +548,13 @@ static int execute_throw(InterpreterFrame *frame, uint16_t instruction)
         exception = thrown.l;
     }
     runtime_set_pending_exception(frame->runtime, exception);
-    msg = java_object_text(exception);
-    if (msg[0] == '\0') {
-        msg = java_object_class(exception);
+    {
+        char *encoded = java_string_utf8(exception);
+
+        msg = encoded != NULL && encoded[0] != '\0' ? encoded : java_object_class(exception);
+        fprintf(stderr, "throw %s\n", msg);
+        free(encoded);
     }
-    fprintf(stderr, "throw %s\n", msg);
     return -1;
 }
 
@@ -1193,7 +1195,6 @@ static int load_string(InterpreterFrame *frame, unsigned dest, uint32_t string_i
         return -1;
     }
     java_string_set_value(frame->runtime, object, text);
-    java_object_set_text(object, text);
     memset(&value, 0, sizeof(value));
     value.l = object;
     return set_register(frame, dest, value);

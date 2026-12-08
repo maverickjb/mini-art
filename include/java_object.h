@@ -12,10 +12,8 @@ JavaObject *java_object_new_array(Runtime *rt, const char *class_desc, int32_t l
 int java_object_array_data(const JavaObject *object, int32_t *length, int *width, void **data);
 int java_object_check(const void *value);
 const char *java_object_class(const JavaObject *object);
-void java_object_set_text(JavaObject *object, const char *text);
-const char *java_object_text(const JavaObject *object);
-/* UTF-16 char[] stored as String.value. text is left unchanged. */
-void java_string_set_value(Runtime *rt, JavaObject *string, const char *text);
+/* UTF-16 char[] stored as value, with String's count and hash. */
+void java_string_set_value(Runtime *rt, JavaObject *object, const char *text);
 /* Malloc'd UTF-8 of String.value. NULL when that array is missing. Caller frees. */
 char *java_string_utf8(const JavaObject *string);
 /* One UTF-8 sequence. Returns its byte length, 0 at the terminator, or -1. */

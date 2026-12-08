@@ -26,7 +26,6 @@ struct ObjectMonitor {
 struct JavaObject {
     uint32_t magic;
     char *class_desc;
-    char *text;
     struct FieldSlot *fields;
     JavaObject *listener;
     void *widget;
@@ -230,7 +229,7 @@ static int store_utf16(uint16_t *units, const unsigned char *text)
 }
 
 /* The char[] is mini-art's copy. Android 9 String does not declare this field. */
-void java_string_set_value(Runtime *rt, JavaObject *string, const char *text)
+void java_string_set_value(Runtime *rt, JavaObject *object, const char *text)
 {
     int units;
     JavaObject *chars;
@@ -239,7 +238,7 @@ void java_string_set_value(Runtime *rt, JavaObject *string, const char *text)
     void *data;
     JValue stored;
 
-    if (!java_object_check(string)) {
+    if (!java_object_check(object)) {
         return;
     }
     if (text == NULL) {
@@ -259,7 +258,7 @@ void java_string_set_value(Runtime *rt, JavaObject *string, const char *text)
     }
     memset(&stored, 0, sizeof(stored));
     stored.l = chars;
-    if (java_object_set_field(string, "Ljava/lang/String;", "value", stored) != 0) {
+    if (java_object_set_field(object, "Ljava/lang/String;", "value", stored) != 0) {
         return;
     }
     /* Android 9 length() is count >>> 1. Bit 0 means the units are not compressed. */
@@ -267,9 +266,9 @@ void java_string_set_value(Runtime *rt, JavaObject *string, const char *text)
     if (units > 0) {
         stored.i = (units << 1) | 1;
     }
-    java_object_set_field(string, "Ljava/lang/String;", "count", stored);
+    java_object_set_field(object, "Ljava/lang/String;", "count", stored);
     stored.i = 0;
-    java_object_set_field(string, "Ljava/lang/String;", "hash", stored);
+    java_object_set_field(object, "Ljava/lang/String;", "hash", stored);
 }
 
 static int utf8_encode_unit(uint32_t code, char *out)
@@ -307,7 +306,7 @@ char *java_string_utf8(const JavaObject *string)
     size_t used;
     int32_t i;
 
-    if (!java_object_check(string) || strcmp(java_object_class(string), "Ljava/lang/String;") != 0) {
+    if (!java_object_check(string)) {
         return NULL;
     }
     memset(&stored, 0, sizeof(stored));
@@ -340,21 +339,6 @@ char *java_string_utf8(const JavaObject *string)
     return utf8;
 }
 
-void java_object_set_text(JavaObject *object, const char *text)
-{
-    char *copy;
-
-    if (!java_object_check(object)) {
-        return;
-    }
-    copy = strdup(text != NULL ? text : "");
-    if (copy == NULL) {
-        return;
-    }
-    free(object->text);
-    object->text = copy;
-}
-
 uint32_t java_object_identity_hash_code(JavaObject *object)
 {
     static _Atomic uint32_t next_hash = 1;
@@ -376,14 +360,6 @@ uint32_t java_object_identity_hash_code(JavaObject *object)
         }
     }
     return hash;
-}
-
-const char *java_object_text(const JavaObject *object)
-{
-    if (!java_object_check(object) || object->text == NULL) {
-        return "";
-    }
-    return object->text;
 }
 
 static int field_slot_matches(const struct FieldSlot *slot, const char *owner, const char *name)

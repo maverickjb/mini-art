@@ -160,7 +160,7 @@ static int native_intent_to_string(Runtime *rt, const JValue *args, uint32_t arg
     java_object_get_field(args[0].l, NULL, "action", &stored);
     if (java_object_check(stored.l)) {
         encoded = java_string_utf8(stored.l);
-        action = encoded != NULL ? encoded : java_object_text(stored.l);
+        action = encoded != NULL ? encoded : "";
     }
     component = intent_component_name(args[0].l);
     if (action != NULL && action[0] != '\0' && component != NULL) {
@@ -210,7 +210,7 @@ static int native_intent_get_type(Runtime *rt, const JValue *args, uint32_t argc
     java_object_get_field(args[0].l, NULL, "type", &stored);
     if (java_object_check(stored.l)) {
         encoded = java_string_utf8(stored.l);
-        type = encoded != NULL ? encoded : java_object_text(stored.l);
+        type = encoded != NULL ? encoded : "";
     }
     if (type == NULL || type[0] == '\0') {
         fprintf(stderr, "Intent.getType null\n");
@@ -247,7 +247,7 @@ static int native_intent_set_data_and_type(Runtime *rt, const JValue *args, uint
     memset(&stored, 0, sizeof(stored));
     if (java_object_check(args[2].l)) {
         encoded = java_string_utf8(args[2].l);
-        type = encoded != NULL ? encoded : java_object_text(args[2].l);
+        type = encoded != NULL ? encoded : "";
         stored.l = args[2].l;
     }
     if (java_object_set_field(args[0].l, NULL, "type", stored) != 0) {
@@ -275,7 +275,7 @@ static int native_intent_get_action(Runtime *rt, const JValue *args, uint32_t ar
     java_object_get_field(args[0].l, NULL, "action", &stored);
     if (java_object_check(stored.l)) {
         encoded = java_string_utf8(stored.l);
-        action = encoded != NULL ? encoded : java_object_text(stored.l);
+        action = encoded != NULL ? encoded : "";
     }
     if (action == NULL || action[0] == '\0') {
         fprintf(stderr, "Intent.getAction null\n");
@@ -306,7 +306,7 @@ static int native_intent_set_action(Runtime *rt, const JValue *args, uint32_t ar
     memset(&stored, 0, sizeof(stored));
     if (java_object_check(args[1].l)) {
         encoded = java_string_utf8(args[1].l);
-        action = encoded != NULL ? encoded : java_object_text(args[1].l);
+        action = encoded != NULL ? encoded : "";
         stored.l = args[1].l;
     }
     if (java_object_set_field(args[0].l, NULL, "action", stored) != 0) {
@@ -359,12 +359,12 @@ static int native_intent_add_category(Runtime *rt, const JValue *args, uint32_t 
         return -1;
     }
     encoded_category = java_string_utf8(args[1].l);
-    category = encoded_category != NULL ? encoded_category : java_object_text(args[1].l);
+    category = encoded_category != NULL ? encoded_category : "";
     memset(&stored, 0, sizeof(stored));
     java_object_get_field(args[0].l, NULL, "categories", &stored);
     if (java_object_check(stored.l)) {
         encoded_existing = java_string_utf8(stored.l);
-        existing = encoded_existing != NULL ? encoded_existing : java_object_text(stored.l);
+        existing = encoded_existing != NULL ? encoded_existing : "";
     }
     if (!category_present(existing, category)) {
         size_t existing_len = strlen(existing);
@@ -483,7 +483,7 @@ static int native_intent_has_extra(Runtime *rt, const JValue *args, uint32_t arg
     if (java_object_check(args[1].l)) {
         encoded = java_string_utf8(args[1].l);
     }
-    key = encoded != NULL ? encoded : java_object_text(args[1].l);
+    key = encoded != NULL ? encoded : "";
     memset(result, 0, sizeof(*result));
     fprintf(stderr, "Intent.hasExtra %s false\n", key);
     free(encoded);
@@ -679,13 +679,13 @@ static int native_get_shared_preferences(Runtime *rt, const JValue *args, uint32
     if (java_object_check(args[1].l)) {
         encoded = java_string_utf8(args[1].l);
     }
-    name = encoded != NULL ? encoded : java_object_text(args[1].l);
+    name = encoded != NULL ? encoded : "";
     prefs = java_object_new(rt, "Landroid/content/SharedPreferences;");
     if (prefs == NULL) {
         free(encoded);
         return -1;
     }
-    java_object_set_text(prefs, name);
+    java_string_set_value(rt, prefs, name);
     fprintf(stderr, "getSharedPreferences %s mode=%d\n", name, args[2].i);
     result->l = prefs;
     free(encoded);
@@ -704,7 +704,7 @@ static int native_prefs_get_int(Runtime *rt, const JValue *args, uint32_t argc, 
     if (java_object_check(args[1].l)) {
         encoded = java_string_utf8(args[1].l);
     }
-    key = encoded != NULL ? encoded : java_object_text(args[1].l);
+    key = encoded != NULL ? encoded : "";
     result->i = args[2].i;
     fprintf(stderr, "SharedPreferences.getInt %s default=%d\n", key, result->i);
     free(encoded);
@@ -725,10 +725,10 @@ static int native_prefs_get_string(Runtime *rt, const JValue *args, uint32_t arg
     if (java_object_check(args[1].l)) {
         encoded_key = java_string_utf8(args[1].l);
     }
-    key = encoded_key != NULL ? encoded_key : java_object_text(args[1].l);
+    key = encoded_key != NULL ? encoded_key : "";
     if (java_object_check(args[2].l)) {
         encoded_fallback = java_string_utf8(args[2].l);
-        fallback = encoded_fallback != NULL ? encoded_fallback : java_object_text(args[2].l);
+        fallback = encoded_fallback != NULL ? encoded_fallback : "";
     }
     fprintf(stderr, "SharedPreferences.getString %s default=%s\n", key != NULL ? key : "?",
             fallback != NULL ? fallback : "null");
@@ -972,7 +972,7 @@ static int native_set_title(Runtime *rt, const JValue *args, uint32_t argc, JVal
         return -1;
     }
     encoded = java_string_utf8(args[1].l);
-    text = encoded != NULL ? encoded : java_object_text(args[1].l);
+    text = encoded != NULL ? encoded : "";
     ui_set_title(text);
     fprintf(stderr, "Activity.setTitle %s\n", text);
     free(encoded);

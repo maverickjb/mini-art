@@ -202,7 +202,12 @@ static int invoke_binding(Runtime *rt, const JValue *args, uint32_t argc, JValue
         return -1;
     }
     if (java_object_check(value)) {
-        fprintf(stderr, "jni native -> %s\n", java_object_text(value));
+        {
+            char *shown = java_string_utf8(value);
+
+            fprintf(stderr, "jni native -> %s\n", shown != NULL ? shown : "");
+            free(shown);
+        }
     }
     return 0;
 }
@@ -345,7 +350,12 @@ static int native_unsafe_object_field_offset(Runtime *rt, const JValue *args, ui
     }
     memset(result, 0, sizeof(*result));
     result->j = 0;
-    fprintf(stderr, "Unsafe.objectFieldOffset %s\n", native_arg_text(args, 1));
+    {
+        char *name = java_object_check(args[1].l) ? java_string_utf8(args[1].l) : NULL;
+
+        fprintf(stderr, "Unsafe.objectFieldOffset %s\n", name != NULL ? name : "");
+        free(name);
+    }
     return 0;
 }
 
@@ -365,7 +375,7 @@ static int native_load_library(Runtime *rt, const JValue *args, uint32_t argc, J
     if (java_object_check(args[0].l)) {
         encoded = java_string_utf8(args[0].l);
     }
-    name = encoded != NULL ? encoded : java_object_text(args[0].l);
+    name = encoded != NULL ? encoded : "";
     if (name[0] == '\0' ||
         snprintf(entry, sizeof(entry), "lib/x86_64/lib%s.so", name) >= (int)sizeof(entry)) {
         free(encoded);

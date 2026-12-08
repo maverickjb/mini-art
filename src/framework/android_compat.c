@@ -3,6 +3,7 @@
 #include "java_object.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 
 extern unsigned char framework_dex[];
 extern unsigned int framework_dex_len;
@@ -20,7 +21,6 @@ int android_compat_init(Runtime *rt, const RuntimeConfig *config)
         return -1;
     }
     java_string_set_value(rt, fingerprint, "mini-art/mini-art/mini-art:9/mini-art/0:user/release-keys");
-    java_object_set_text(fingerprint, "mini-art/mini-art/mini-art:9/mini-art/0:user/release-keys");
     if (runtime_define_static_int(rt, "Landroid/os/Build$VERSION;", "SDK_INT",
                                   config->sdk_version) != 0 ||
         runtime_define_static_object(rt, "Landroid/os/Build;", "FINGERPRINT", "Ljava/lang/String;",
@@ -28,6 +28,11 @@ int android_compat_init(Runtime *rt, const RuntimeConfig *config)
         runtime_load_dex(rt, framework_dex, framework_dex_len) != 0) {
         return -1;
     }
-    fprintf(stderr, "Build.FINGERPRINT %s\n", java_object_text(fingerprint));
+    {
+        char *shown = java_string_utf8(fingerprint);
+
+        fprintf(stderr, "Build.FINGERPRINT %s\n", shown != NULL ? shown : "");
+        free(shown);
+    }
     return 0;
 }

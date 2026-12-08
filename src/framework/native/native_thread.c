@@ -253,7 +253,7 @@ static JavaObject *java_main_thread(Runtime *rt)
     if (main_thread == NULL) {
         main_thread = java_object_new(rt, "Ljava/lang/Thread;");
         if (main_thread != NULL) {
-            java_object_set_text(main_thread, "main");
+            java_string_set_value(rt, main_thread, "main");
         }
     }
     return main_thread;
@@ -279,7 +279,12 @@ static int native_looper_get_thread(Runtime *rt, const JValue *args, uint32_t ar
             return -1;
         }
     }
-    fprintf(stderr, "Looper.getThread %s\n", java_object_text(stored.l));
+    {
+        char *name = java_string_utf8(stored.l);
+
+        fprintf(stderr, "Looper.getThread %s\n", name != NULL ? name : "");
+        free(name);
+    }
     result->l = stored.l;
     return 0;
 }
@@ -297,7 +302,12 @@ static int native_current_thread(Runtime *rt, const JValue *args, uint32_t argc,
     if (thread == NULL) {
         return -1;
     }
-    fprintf(stderr, "Thread.currentThread %s\n", java_object_text(thread));
+    {
+        char *name = java_string_utf8(thread);
+
+        fprintf(stderr, "Thread.currentThread %s\n", name != NULL ? name : "");
+        free(name);
+    }
     result->l = thread;
     return 0;
 }

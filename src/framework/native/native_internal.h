@@ -16,7 +16,6 @@ struct NativeBinding {
 int native_bind(Runtime *rt, const struct NativeBinding *rows, size_t count);
 int native_return_void(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
 
-const char *native_arg_text(const JValue *args, uint32_t index);
 JavaObject *native_new_string(Runtime *rt, const char *text);
 
 int native_register_random(Runtime *rt);

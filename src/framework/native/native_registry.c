@@ -40,7 +40,7 @@ static int native_enum_init(Runtime *rt, const JValue *args, uint32_t argc, JVal
         return -1;
     }
     encoded = java_string_utf8(args[1].l);
-    text = encoded != NULL ? encoded : java_object_text(args[1].l);
+    text = encoded != NULL ? encoded : "";
     fprintf(stderr, "Enum.<init> %s %d\n", text, args[2].i);
     free(encoded);
     return 0;
@@ -169,8 +169,15 @@ static int native_time_unit_convert(Runtime *rt, const JValue *args, uint32_t ar
     converted = time_unit_cvt(args[1].j, destination_scale, source_scale);
     memset(result, 0, sizeof(*result));
     result->j = converted;
-    fprintf(stderr, "TimeUnit.convert %lld %s -> %s = %lld\n", (long long)args[1].j,
-            java_object_text(source), java_object_text(args[0].l), (long long)converted);
+    {
+        char *from = java_string_utf8(source);
+        char *to = java_string_utf8(args[0].l);
+
+        fprintf(stderr, "TimeUnit.convert %lld %s -> %s = %lld\n", (long long)args[1].j,
+                from != NULL ? from : "", to != NULL ? to : "", (long long)converted);
+        free(from);
+        free(to);
+    }
     return 0;
 }
 
@@ -179,7 +186,6 @@ static int native_exception_init(Runtime *rt, const JValue *args, uint32_t argc,
     char *encoded = NULL;
     const char *message;
 
-    (void)rt;
     (void)result;
     if (argc < 2 || !java_object_check(args[0].l)) {
         return -1;
@@ -187,8 +193,8 @@ static int native_exception_init(Runtime *rt, const JValue *args, uint32_t argc,
     if (java_object_check(args[1].l)) {
         encoded = java_string_utf8(args[1].l);
     }
-    message = encoded != NULL ? encoded : java_object_text(args[1].l);
-    java_object_set_text(args[0].l, message);
+    message = encoded != NULL ? encoded : "";
+    java_string_set_value(rt, args[0].l, message);
     free(encoded);
     return 0;
 }
@@ -297,16 +303,16 @@ static int native_class_get_declared_field(Runtime *rt, const JValue *args, uint
     if (java_object_check(args[1].l)) {
         encoded = java_string_utf8(args[1].l);
     }
-    name = encoded != NULL ? encoded : java_object_text(args[1].l);
+    name = encoded != NULL ? encoded : "";
     field = java_object_new(rt, "Ljava/lang/reflect/Field;");
     if (field == NULL) {
         free(encoded);
         return -1;
     }
-    java_object_set_text(field, name);
+    java_string_set_value(rt, field, name);
     memset(result, 0, sizeof(*result));
     result->l = field;
-    fprintf(stderr, "Class.getDeclaredField %s\n", java_object_text(field));
+    fprintf(stderr, "Class.getDeclaredField %s\n", name);
     free(encoded);
     return 0;
 }
@@ -496,7 +502,7 @@ static int define_time_unit(Runtime *rt, const char *name, int32_t ordinal)
     if (unit == NULL || label == NULL) {
         return -1;
     }
-    java_object_set_text(unit, name);
+    java_string_set_value(rt, unit, name);
     memset(&stored, 0, sizeof(stored));
     stored.l = label;
     if (java_object_set_field(unit, NULL, "name", stored) != 0) {

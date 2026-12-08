@@ -71,7 +71,7 @@ static int views_from_xml(Runtime *rt, const XmlView *node, JavaObject **out)
             if (object == NULL) {
                 return -1;
             }
-            java_object_set_text(object, node->text);
+            java_string_set_value(rt, object, node->text);
             if (node->id != 0) {
                 java_object_set_id(object, node->id);
             }
