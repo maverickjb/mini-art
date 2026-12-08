@@ -1,3 +1,4 @@
+#include "native_activity_internal.h"
 #include "native_internal.h"
 #include "ui.h"
 
@@ -124,7 +125,7 @@ static int native_set_text(Runtime *rt, const JValue *args, uint32_t argc, JValu
         text = "";
     }
     java_string_set_value(rt, args[0].l, text);
-    ui_content_set_text(java_object_widget(args[0].l), text);
+    ui_content_set_text(native_views_widget(args[0].l), text);
     free(encoded);
     return 0;
 }

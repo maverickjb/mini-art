@@ -27,8 +27,6 @@ int java_object_get_field(const JavaObject *object, const char *owner, const cha
 int java_object_has_field(const JavaObject *object, const char *owner, const char *name);
 void java_object_set_id(JavaObject *object, uint32_t id);
 int java_object_has_id(const JavaObject *object, uint32_t id);
-void java_object_set_widget(JavaObject *object, void *widget);
-void *java_object_widget(const JavaObject *object);
 void java_object_set_represented_class(JavaObject *object, ArtClass *klass);
 ArtClass *java_object_represented_class(const JavaObject *object);
 /* 0: acquired. -1: the monitor could not be created. 1: this thread does not own it. */

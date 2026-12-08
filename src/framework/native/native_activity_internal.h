@@ -10,6 +10,8 @@ void native_views_reset(void);
 void native_views_remember(JavaObject *object);
 JavaObject *native_views_find(uint32_t id);
 int native_views_count(void);
+void native_views_set_widget(JavaObject *object, void *widget);
+void *native_views_widget(const JavaObject *object);
 
 int native_register_inflate(Runtime *rt);
 int native_register_content(Runtime *rt);

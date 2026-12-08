@@ -27,7 +27,6 @@ struct JavaObject {
     uint32_t magic;
     char *class_desc;
     struct FieldSlot *fields;
-    void *widget;
     uint8_t *elements;
     int32_t length;
     int width;
@@ -445,21 +444,6 @@ void java_object_set_id(JavaObject *object, uint32_t id)
 int java_object_has_id(const JavaObject *object, uint32_t id)
 {
     return java_object_check(object) && object->has_id && object->id == id;
-}
-
-void java_object_set_widget(JavaObject *object, void *widget)
-{
-    if (java_object_check(object)) {
-        object->widget = widget;
-    }
-}
-
-void *java_object_widget(const JavaObject *object)
-{
-    if (!java_object_check(object)) {
-        return NULL;
-    }
-    return object->widget;
 }
 
 void java_object_set_represented_class(JavaObject *object, ArtClass *klass)
