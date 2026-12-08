@@ -2,6 +2,7 @@
 
 #include <pthread.h>
 #include <stdatomic.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -27,13 +28,21 @@ struct JavaObject {
     uint32_t magic;
     char *class_desc;
     struct FieldSlot *fields;
-    uint8_t *elements;
-    int32_t length;
     ArtClass *represented_class;
     struct ObjectMonitor *monitor;
     /* Identity hash lives here, not in shadow$_monitor_. Monitors use ObjectMonitor. */
     _Atomic uint32_t identity_hash_code;
 };
+
+struct JavaArray {
+    struct JavaObject header;
+    int32_t length;
+    int32_t align_pad;
+    uint8_t elements[];
+};
+
+_Static_assert(offsetof(struct JavaArray, elements) % 8 == 0,
+               "array elements must be 8-byte aligned");
 
 JavaObject *java_object_new(Runtime *rt, const char *class_desc)
 {
@@ -81,32 +90,36 @@ static int array_width(const char *desc)
 
 JavaObject *java_object_new_array(Runtime *rt, const char *class_desc, int32_t length)
 {
-    JavaObject *object;
+    struct JavaArray *array;
     int width;
+    size_t bytes;
 
-    if (length < 0 || length > 1 << 20) {
+    (void)rt;
+    if (class_desc == NULL || length < 0 || length > 1 << 20) {
         return NULL;
     }
     width = array_width(class_desc);
     if (width == 0) {
         return NULL;
     }
-    object = java_object_new(rt, class_desc);
-    if (object == NULL) {
+    bytes = offsetof(struct JavaArray, elements) + (size_t)length * (size_t)width;
+    array = calloc(1, bytes);
+    if (array == NULL) {
         return NULL;
     }
-    object->length = length;
-    if (length > 0) {
-        object->elements = calloc((size_t)length, (size_t)width);
-        if (object->elements == NULL) {
-            return NULL;
-        }
+    array->header.magic = JAVA_OBJECT_MAGIC;
+    array->header.class_desc = strdup(class_desc);
+    if (array->header.class_desc == NULL) {
+        free(array);
+        return NULL;
     }
-    return object;
+    array->length = length;
+    return &array->header;
 }
 
 int java_object_array_data(const JavaObject *object, int32_t *length, int *width, void **data)
 {
+    const struct JavaArray *array;
     int element_width;
 
     if (!java_object_check(object)) {
@@ -116,14 +129,15 @@ int java_object_array_data(const JavaObject *object, int32_t *length, int *width
     if (element_width == 0) {
         return -1;
     }
+    array = (const struct JavaArray *)object;
     if (length != NULL) {
-        *length = object->length;
+        *length = array->length;
     }
     if (width != NULL) {
         *width = element_width;
     }
     if (data != NULL) {
-        *data = object->elements;
+        *data = (void *)array->elements;
     }
     return 0;
 }
