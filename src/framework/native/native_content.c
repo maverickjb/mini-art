@@ -26,12 +26,38 @@ void native_views_remember(JavaObject *object)
     }
 }
 
+int native_views_set_id(JavaObject *object, uint32_t id)
+{
+    JValue stored;
+
+    if (id == 0) {
+        return 0;
+    }
+    memset(&stored, 0, sizeof(stored));
+    stored.i = (int32_t)id;
+    return java_object_set_field(object, "Landroid/view/View;", "mID", stored);
+}
+
+int native_views_has_id(const JavaObject *object, uint32_t id)
+{
+    JValue stored;
+
+    if (!java_object_has_field(object, "Landroid/view/View;", "mID")) {
+        return 0;
+    }
+    memset(&stored, 0, sizeof(stored));
+    if (java_object_get_field(object, "Landroid/view/View;", "mID", &stored) != 0) {
+        return 0;
+    }
+    return (uint32_t)stored.i == id;
+}
+
 JavaObject *native_views_find(uint32_t id)
 {
     int i;
 
     for (i = 0; i < content_view_count; i++) {
-        if (java_object_has_id(content_views[i], id)) {
+        if (native_views_has_id(content_views[i], id)) {
             return content_views[i];
         }
     }
@@ -139,8 +165,8 @@ static void build_views(void *parent, const XmlView *node)
                 continue;
             }
             java_string_set_value(rt, object, node->text);
-            if (node->id != 0) {
-                java_object_set_id(object, node->id);
+            if (native_views_set_id(object, node->id) != 0) {
+                continue;
             }
             if (node->kind == XML_VIEW_BUTTON) {
                 widget = ui_content_button(parent, node->text, object);
@@ -217,7 +243,7 @@ static int centered_in_parent(const JavaObject *view, const JavaObject *parent)
         constraint_id(view, "constraintRight", &right) != 0) {
         return 0;
     }
-    return top == bottom && top == left && top == right && java_object_has_id(parent, top);
+    return top == bottom && top == left && top == right && native_views_has_id(parent, top);
 }
 
 static int text_view_style(const JavaObject *view, uint32_t *color, float *size, int *gravity,

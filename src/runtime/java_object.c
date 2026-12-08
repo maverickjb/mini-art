@@ -30,8 +30,6 @@ struct JavaObject {
     uint8_t *elements;
     int32_t length;
     int width;
-    uint32_t id;
-    int has_id;
     ArtClass *represented_class;
     struct ObjectMonitor *monitor;
     /* Identity hash lives here, not in shadow$_monitor_. Monitors use ObjectMonitor. */
@@ -430,20 +428,6 @@ int java_object_has_field(const JavaObject *object, const char *owner, const cha
         }
     }
     return 0;
-}
-
-void java_object_set_id(JavaObject *object, uint32_t id)
-{
-    if (!java_object_check(object)) {
-        return;
-    }
-    object->id = id;
-    object->has_id = 1;
-}
-
-int java_object_has_id(const JavaObject *object, uint32_t id)
-{
-    return java_object_check(object) && object->has_id && object->id == id;
 }
 
 void java_object_set_represented_class(JavaObject *object, ArtClass *klass)

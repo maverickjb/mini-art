@@ -72,10 +72,8 @@ static int views_from_xml(Runtime *rt, const XmlView *node, JavaObject **out)
                 return -1;
             }
             java_string_set_value(rt, object, node->text);
-            if (node->id != 0) {
-                java_object_set_id(object, node->id);
-            }
-            if (set_constraint(object, "constraintTop", node->constraint_top) != 0 ||
+            if (native_views_set_id(object, node->id) != 0 ||
+                set_constraint(object, "constraintTop", node->constraint_top) != 0 ||
                 set_constraint(object, "constraintBottom", node->constraint_bottom) != 0 ||
                 set_constraint(object, "constraintLeft", node->constraint_left) != 0 ||
                 set_constraint(object, "constraintRight", node->constraint_right) != 0) {
@@ -96,8 +94,8 @@ static int views_from_xml(Runtime *rt, const XmlView *node, JavaObject **out)
             if (object == NULL) {
                 return -1;
             }
-            if (node->id != 0) {
-                java_object_set_id(object, node->id);
+            if (native_views_set_id(object, node->id) != 0) {
+                return -1;
             }
             memset(&link, 0, sizeof(link));
             link.i = node->horizontal;
@@ -177,8 +175,11 @@ static int native_layout_inflate(Runtime *rt, const JValue *args, uint32_t argc,
         xml_view_free(root);
         return -1;
     }
+    if (native_views_set_id(view, root->id) != 0) {
+        xml_view_free(root);
+        return -1;
+    }
     if (root->id != 0) {
-        java_object_set_id(view, root->id);
         native_views_remember(view);
     }
     memset(&link, 0, sizeof(link));
@@ -234,7 +235,7 @@ static JavaObject *find_in_list(JavaObject *view, uint32_t id)
     for (; java_object_check(view);) {
         JavaObject *found;
 
-        if (java_object_has_id(view, id)) {
+        if (native_views_has_id(view, id)) {
             return view;
         }
         memset(&link, 0, sizeof(link));
