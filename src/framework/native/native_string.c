@@ -470,11 +470,19 @@ static int native_parse_double(Runtime *rt, const JValue *args, uint32_t argc, J
 
 static int native_parse_boolean(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
+    char *encoded = NULL;
+    const char *text;
+
     (void)rt;
     if (argc < 1 || result == NULL) {
         return -1;
     }
-    result->i = strcasecmp(native_arg_text(args, 0), "true") == 0;
+    if (java_object_check(args[0].l)) {
+        encoded = java_string_utf8(args[0].l);
+    }
+    text = encoded != NULL ? encoded : java_object_text(args[0].l);
+    result->i = strcasecmp(text, "true") == 0;
+    free(encoded);
     return 0;
 }
 
