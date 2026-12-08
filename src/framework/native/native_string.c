@@ -447,16 +447,24 @@ static int native_parse_int(Runtime *rt, const JValue *args, uint32_t argc, JVal
 
 static int native_parse_double(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
+    char *encoded = NULL;
+    const char *text;
     char *end = NULL;
 
     (void)rt;
     if (argc < 1 || result == NULL) {
         return -1;
     }
-    result->d = strtod(native_arg_text(args, 0), &end);
-    if (end == native_arg_text(args, 0)) {
+    if (java_object_check(args[0].l)) {
+        encoded = java_string_utf8(args[0].l);
+    }
+    text = encoded != NULL ? encoded : java_object_text(args[0].l);
+    result->d = strtod(text, &end);
+    if (end == text) {
+        free(encoded);
         return -1;
     }
+    free(encoded);
     return 0;
 }
 
