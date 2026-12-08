@@ -27,7 +27,6 @@ struct JavaObject {
     uint32_t magic;
     char *class_desc;
     struct FieldSlot *fields;
-    JavaObject *listener;
     void *widget;
     uint8_t *elements;
     int32_t length;
@@ -432,21 +431,6 @@ int java_object_has_field(const JavaObject *object, const char *owner, const cha
         }
     }
     return 0;
-}
-
-void java_object_set_listener(JavaObject *object, JavaObject *listener)
-{
-    if (java_object_check(object)) {
-        object->listener = listener;
-    }
-}
-
-JavaObject *java_object_listener(const JavaObject *object)
-{
-    if (!java_object_check(object)) {
-        return NULL;
-    }
-    return object->listener;
 }
 
 void java_object_set_id(JavaObject *object, uint32_t id)

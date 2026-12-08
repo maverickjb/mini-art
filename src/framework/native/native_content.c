@@ -126,12 +126,17 @@ static void on_button_click(void *user)
     JavaObject *listener;
     ArtMethod *method;
     JValue args[2];
+    JValue stored;
     JValue result;
 
     if (!java_object_check(button) || rt == NULL) {
         return;
     }
-    listener = java_object_listener(button);
+    memset(&stored, 0, sizeof(stored));
+    if (java_object_get_field(button, "Landroid/view/View;", "mOnClickListener", &stored) != 0) {
+        return;
+    }
+    listener = stored.l;
     if (!java_object_check(listener)) {
         return;
     }
@@ -336,7 +341,11 @@ static int surface_created(Runtime *rt, JavaObject *view)
     if (!java_object_check(holder)) {
         return -1;
     }
-    callback = java_object_listener(holder);
+    memset(&stored, 0, sizeof(stored));
+    if (java_object_get_field(holder, "Landroid/view/SurfaceHolder;", "mCallback", &stored) != 0) {
+        return -1;
+    }
+    callback = stored.l;
     if (!java_object_check(callback)) {
         return 0;
     }

@@ -25,8 +25,6 @@ int java_object_set_field(JavaObject *object, const char *owner, const char *nam
 int java_object_get_field(const JavaObject *object, const char *owner, const char *name, JValue *out);
 /* 1 when an iput has stored this field. A missing field still reads as zero. */
 int java_object_has_field(const JavaObject *object, const char *owner, const char *name);
-void java_object_set_listener(JavaObject *object, JavaObject *listener);
-JavaObject *java_object_listener(const JavaObject *object);
 void java_object_set_id(JavaObject *object, uint32_t id);
 int java_object_has_id(const JavaObject *object, uint32_t id);
 void java_object_set_widget(JavaObject *object, void *widget);

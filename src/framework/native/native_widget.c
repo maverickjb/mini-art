@@ -585,13 +585,19 @@ static int native_surface_holder_add_callback(Runtime *rt, const JValue *args, u
                                               JValue *result)
 {
     const char *callback_class;
+    JValue stored;
 
     (void)rt;
     (void)result;
+
     if (argc < 2 || !java_object_check(args[0].l) || !java_object_check(args[1].l)) {
         return -1;
     }
-    java_object_set_listener(args[0].l, args[1].l);
+    memset(&stored, 0, sizeof(stored));
+    stored.l = args[1].l;
+    if (java_object_set_field(args[0].l, "Landroid/view/SurfaceHolder;", "mCallback", stored) != 0) {
+        return -1;
+    }
     callback_class = java_object_class(args[1].l);
     fprintf(stderr, "SurfaceHolder.addCallback %s\n",
             callback_class != NULL ? callback_class : "?");
@@ -866,12 +872,18 @@ static int native_rectf_set(Runtime *rt, const JValue *args, uint32_t argc, JVal
 
 static int native_set_click_listener(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
+    JValue stored;
+
     (void)rt;
     (void)result;
     if (argc < 2 || !java_object_check(args[0].l)) {
         return -1;
     }
-    java_object_set_listener(args[0].l, args[1].l);
+    memset(&stored, 0, sizeof(stored));
+    stored.l = args[1].l;
+    if (java_object_set_field(args[0].l, "Landroid/view/View;", "mOnClickListener", stored) != 0) {
+        return -1;
+    }
     return 0;
 }
 
