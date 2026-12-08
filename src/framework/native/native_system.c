@@ -351,25 +351,30 @@ static int native_unsafe_object_field_offset(Runtime *rt, const JValue *args, ui
 
 static int native_load_library(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
+    char *encoded = NULL;
     const char *name;
     char entry[256];
     uint8_t *bytes = NULL;
     size_t size = 0;
+    int rc = 0;
 
     (void)result;
     if (argc < 1) {
         return -1;
     }
-    name = native_arg_text(args, 0);
-    if (name[0] == '\0') {
-        return -1;
+    if (java_object_check(args[0].l)) {
+        encoded = java_string_utf8(args[0].l);
     }
-    if (snprintf(entry, sizeof(entry), "lib/x86_64/lib%s.so", name) >= (int)sizeof(entry)) {
+    name = encoded != NULL ? encoded : java_object_text(args[0].l);
+    if (name[0] == '\0' ||
+        snprintf(entry, sizeof(entry), "lib/x86_64/lib%s.so", name) >= (int)sizeof(entry)) {
+        free(encoded);
         return -1;
     }
     if (native_activity_apk() == NULL ||
         apk_read_entry(native_activity_apk(), entry, &bytes, &size) != 0) {
         fprintf(stderr, "System.loadLibrary %s missing %s\n", name, entry);
+        free(encoded);
         return -1;
     }
     fprintf(stderr, "System.loadLibrary %s %s %zu\n", name, entry, size);
@@ -378,10 +383,11 @@ static int native_load_library(Runtime *rt, const JValue *args, uint32_t argc, J
         free(bytes);
         if (lib == NULL || jni_onload(lib, jni_vm(rt)) != 0) {
             native_loader_close(lib);
-            return -1;
+            rc = -1;
         }
     }
-    return 0;
+    free(encoded);
+    return rc;
 }
 
 int native_register_system(Runtime *rt)
