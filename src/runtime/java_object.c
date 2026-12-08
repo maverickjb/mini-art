@@ -29,7 +29,6 @@ struct JavaObject {
     struct FieldSlot *fields;
     uint8_t *elements;
     int32_t length;
-    int width;
     ArtClass *represented_class;
     struct ObjectMonitor *monitor;
     /* Identity hash lives here, not in shadow$_monitor_. Monitors use ObjectMonitor. */
@@ -96,7 +95,6 @@ JavaObject *java_object_new_array(Runtime *rt, const char *class_desc, int32_t l
     if (object == NULL) {
         return NULL;
     }
-    object->width = width;
     object->length = length;
     if (length > 0) {
         object->elements = calloc((size_t)length, (size_t)width);
@@ -109,14 +107,20 @@ JavaObject *java_object_new_array(Runtime *rt, const char *class_desc, int32_t l
 
 int java_object_array_data(const JavaObject *object, int32_t *length, int *width, void **data)
 {
-    if (!java_object_check(object) || object->width == 0) {
+    int element_width;
+
+    if (!java_object_check(object)) {
+        return -1;
+    }
+    element_width = array_width(object->class_desc);
+    if (element_width == 0) {
         return -1;
     }
     if (length != NULL) {
         *length = object->length;
     }
     if (width != NULL) {
-        *width = object->width;
+        *width = element_width;
     }
     if (data != NULL) {
         *data = object->elements;
