@@ -171,12 +171,20 @@ static int native_time_unit_convert(Runtime *rt, const JValue *args, uint32_t ar
 
 static int native_exception_init(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
+    char *encoded = NULL;
+    const char *message;
+
     (void)rt;
     (void)result;
     if (argc < 2 || !java_object_check(args[0].l)) {
         return -1;
     }
-    java_object_set_text(args[0].l, native_arg_text(args, 1));
+    if (java_object_check(args[1].l)) {
+        encoded = java_string_utf8(args[1].l);
+    }
+    message = encoded != NULL ? encoded : java_object_text(args[1].l);
+    java_object_set_text(args[0].l, message);
+    free(encoded);
     return 0;
 }
 
@@ -275,18 +283,26 @@ static int native_class_get_declared_field(Runtime *rt, const JValue *args, uint
                                            JValue *result)
 {
     JavaObject *field;
+    char *encoded = NULL;
+    const char *name;
 
     if (argc < 2 || result == NULL || !java_object_check(args[0].l)) {
         return -1;
     }
+    if (java_object_check(args[1].l)) {
+        encoded = java_string_utf8(args[1].l);
+    }
+    name = encoded != NULL ? encoded : java_object_text(args[1].l);
     field = java_object_new(rt, "Ljava/lang/reflect/Field;");
     if (field == NULL) {
+        free(encoded);
         return -1;
     }
-    java_object_set_text(field, native_arg_text(args, 1));
+    java_object_set_text(field, name);
     memset(result, 0, sizeof(*result));
     result->l = field;
     fprintf(stderr, "Class.getDeclaredField %s\n", java_object_text(field));
+    free(encoded);
     return 0;
 }
 

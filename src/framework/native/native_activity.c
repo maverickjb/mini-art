@@ -440,15 +440,20 @@ static int native_start_activity_if_needed(Runtime *rt, const JValue *args, uint
 
 static int native_intent_has_extra(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
+    char *encoded = NULL;
     const char *key;
 
     (void)rt;
     if (argc < 2 || result == NULL || !java_object_check(args[0].l)) {
         return -1;
     }
-    key = native_arg_text(args, 1);
+    if (java_object_check(args[1].l)) {
+        encoded = java_string_utf8(args[1].l);
+    }
+    key = encoded != NULL ? encoded : java_object_text(args[1].l);
     memset(result, 0, sizeof(*result));
     fprintf(stderr, "Intent.hasExtra %s false\n", key);
+    free(encoded);
     return 0;
 }
 
@@ -632,50 +637,71 @@ static int native_get_shared_preferences(Runtime *rt, const JValue *args, uint32
                                           JValue *result)
 {
     JavaObject *prefs;
+    char *encoded = NULL;
     const char *name;
 
     if (argc < 3 || result == NULL || !java_object_check(args[0].l)) {
         return -1;
     }
-    name = native_arg_text(args, 1);
+    if (java_object_check(args[1].l)) {
+        encoded = java_string_utf8(args[1].l);
+    }
+    name = encoded != NULL ? encoded : java_object_text(args[1].l);
     prefs = java_object_new(rt, "Landroid/content/SharedPreferences;");
     if (prefs == NULL) {
+        free(encoded);
         return -1;
     }
     java_object_set_text(prefs, name);
     fprintf(stderr, "getSharedPreferences %s mode=%d\n", name, args[2].i);
     result->l = prefs;
+    free(encoded);
     return 0;
 }
 
 static int native_prefs_get_int(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
+    char *encoded = NULL;
     const char *key;
 
     (void)rt;
     if (argc < 3 || result == NULL || !java_object_check(args[0].l)) {
         return -1;
     }
-    key = native_arg_text(args, 1);
+    if (java_object_check(args[1].l)) {
+        encoded = java_string_utf8(args[1].l);
+    }
+    key = encoded != NULL ? encoded : java_object_text(args[1].l);
     result->i = args[2].i;
     fprintf(stderr, "SharedPreferences.getInt %s default=%d\n", key, result->i);
+    free(encoded);
     return 0;
 }
 
 static int native_prefs_get_string(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
+    char *encoded_key = NULL;
+    char *encoded_fallback = NULL;
     const char *key;
-    const char *fallback;
+    const char *fallback = NULL;
 
     (void)rt;
     if (argc < 3 || result == NULL || !java_object_check(args[0].l)) {
         return -1;
     }
-    key = native_arg_text(args, 1);
-    fallback = java_object_check(args[2].l) ? java_object_text(args[2].l) : NULL;
+    if (java_object_check(args[1].l)) {
+        encoded_key = java_string_utf8(args[1].l);
+    }
+    key = encoded_key != NULL ? encoded_key : java_object_text(args[1].l);
+    if (java_object_check(args[2].l)) {
+        encoded_fallback = java_string_utf8(args[2].l);
+        fallback = encoded_fallback != NULL ? encoded_fallback : java_object_text(args[2].l);
+    }
     fprintf(stderr, "SharedPreferences.getString %s default=%s\n", key != NULL ? key : "?",
             fallback != NULL ? fallback : "null");
     result->l = args[2].l;
+    free(encoded_key);
+    free(encoded_fallback);
     return 0;
 }
 
