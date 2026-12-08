@@ -422,6 +422,8 @@ static int native_builder_append_double(Runtime *rt, const JValue *args, uint32_
 
 static int native_parse_int(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
+    char *encoded = NULL;
+    const char *text;
     char *end = NULL;
     long value;
 
@@ -429,11 +431,17 @@ static int native_parse_int(Runtime *rt, const JValue *args, uint32_t argc, JVal
     if (argc < 1 || result == NULL) {
         return -1;
     }
-    value = strtol(native_arg_text(args, 0), &end, 10);
-    if (end == native_arg_text(args, 0)) {
+    if (java_object_check(args[0].l)) {
+        encoded = java_string_utf8(args[0].l);
+    }
+    text = encoded != NULL ? encoded : java_object_text(args[0].l);
+    value = strtol(text, &end, 10);
+    if (end == text) {
+        free(encoded);
         return -1;
     }
     result->i = (int32_t)value;
+    free(encoded);
     return 0;
 }
 

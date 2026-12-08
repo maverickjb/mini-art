@@ -16,6 +16,8 @@ void java_object_set_text(JavaObject *object, const char *text);
 const char *java_object_text(const JavaObject *object);
 /* UTF-16 char[] stored as String.value. text is left unchanged. */
 void java_string_set_value(Runtime *rt, JavaObject *string, const char *text);
+/* Malloc'd UTF-8 of String.value. NULL when that array is missing. Caller frees. */
+char *java_string_utf8(const JavaObject *string);
 /* One UTF-8 sequence. Returns its byte length, 0 at the terminator, or -1. */
 int java_utf8_decode(const unsigned char *text, uint32_t *code);
 /* Stable non-zero identity hash. 0 when object is not a JavaObject. */

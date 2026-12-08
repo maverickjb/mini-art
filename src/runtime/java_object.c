@@ -272,6 +272,74 @@ void java_string_set_value(Runtime *rt, JavaObject *string, const char *text)
     java_object_set_field(string, "Ljava/lang/String;", "hash", stored);
 }
 
+static int utf8_encode_unit(uint32_t code, char *out)
+{
+    if (code < 0x80u) {
+        out[0] = (char)code;
+        return 1;
+    }
+    if (code < 0x800u) {
+        out[0] = (char)(0xc0u | (code >> 6));
+        out[1] = (char)(0x80u | (code & 0x3fu));
+        return 2;
+    }
+    if (code < 0x10000u) {
+        out[0] = (char)(0xe0u | (code >> 12));
+        out[1] = (char)(0x80u | ((code >> 6) & 0x3fu));
+        out[2] = (char)(0x80u | (code & 0x3fu));
+        return 3;
+    }
+    out[0] = (char)(0xf0u | (code >> 18));
+    out[1] = (char)(0x80u | ((code >> 12) & 0x3fu));
+    out[2] = (char)(0x80u | ((code >> 6) & 0x3fu));
+    out[3] = (char)(0x80u | (code & 0x3fu));
+    return 4;
+}
+
+char *java_string_utf8(const JavaObject *string)
+{
+    JValue stored;
+    int32_t count;
+    int width;
+    void *data;
+    const uint16_t *units;
+    char *utf8;
+    size_t used;
+    int32_t i;
+
+    if (!java_object_check(string) || strcmp(java_object_class(string), "Ljava/lang/String;") != 0) {
+        return NULL;
+    }
+    memset(&stored, 0, sizeof(stored));
+    if (java_object_get_field(string, "Ljava/lang/String;", "value", &stored) != 0 ||
+        !java_object_check(stored.l) || strcmp(java_object_class(stored.l), "[C") != 0 ||
+        java_object_array_data(stored.l, &count, &width, &data) != 0 || width != 2 || count < 0 ||
+        (count > 0 && data == NULL)) {
+        return NULL;
+    }
+    utf8 = malloc((size_t)count * 3 + 1);
+    if (utf8 == NULL) {
+        return NULL;
+    }
+    units = data;
+    used = 0;
+    for (i = 0; i < count;) {
+        uint32_t code = units[i++];
+
+        if (code >= 0xd800u && code <= 0xdbffu && i < count) {
+            uint32_t low = units[i];
+
+            if (low >= 0xdc00u && low <= 0xdfffu) {
+                i++;
+                code = 0x10000u + ((code - 0xd800u) << 10) + (low - 0xdc00u);
+            }
+        }
+        used += (size_t)utf8_encode_unit(code, utf8 + used);
+    }
+    utf8[used] = '\0';
+    return utf8;
+}
+
 void java_object_set_text(JavaObject *object, const char *text)
 {
     char *copy;
