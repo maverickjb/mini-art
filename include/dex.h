@@ -63,9 +63,10 @@ struct DexEncodedValue {
     uint32_t index;
 };
 
-struct DexStaticField {
+struct DexField {
     const char *name;
     const char *type;
+    uint32_t access_flags;
     int kind;
     struct DexEncodedValue value;
 };
@@ -87,7 +88,9 @@ const struct DexClassNesting *dex_file_class_nesting(const DexFile *dex, const c
 
 int dex_file_visit_classes(const DexFile *dex,
                            int (*visit)(void *user, const char *descriptor, const char *superclass,
-                                        const struct DexStaticField *statics, uint32_t static_count,
+                                        const struct DexField *statics, uint32_t static_count,
+                                        const struct DexField *instances,
+                                        uint32_t instance_count,
                                         const struct DexDeclaredMethod *methods,
                                         uint32_t method_count),
                            void *user);

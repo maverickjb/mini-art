@@ -27,6 +27,9 @@ const char *class_linker_inner_name(const ArtClass *klass);
 ArtMethod *class_linker_find_declared(const ArtClass *klass, const char *name, const char *proto);
 ArtField *class_linker_find_static(ArtClass *klass, const char *name);
 ArtField *class_linker_find_static_type(ArtClass *klass, const char *type);
+/* Fields declared on this class only (linked list). */
+ArtField *class_linker_declared_instance_fields(const ArtClass *klass);
+ArtField *class_linker_find_declared_instance(const ArtClass *klass, const char *name);
 int class_linker_define_static_int(ClassLinker *linker, const char *descriptor, const char *name,
                                    int32_t value);
 int class_linker_define_static_object(ClassLinker *linker, const char *descriptor,
