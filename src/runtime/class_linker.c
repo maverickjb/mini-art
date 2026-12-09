@@ -762,6 +762,10 @@ static int on_dex_class(void *user, const char *descriptor, const char *supercla
             return -1;
         }
         existing->kind = CLASS_KIND_DEX;
+        if (existing->descriptor_owned) {
+            free((char *)existing->descriptor);
+            existing->descriptor_owned = 0;
+        }
         existing->descriptor = descriptor;
         existing->superclass = superclass;
         existing->super = NULL;

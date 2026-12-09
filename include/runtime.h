@@ -51,6 +51,10 @@ int runtime_initialize_class(Runtime *rt, const char *descriptor);
 const char *runtime_super_descriptor(Runtime *rt, const char *descriptor);
 int runtime_is_assignable(Runtime *rt, const char *object_desc, const char *target);
 JavaObject *runtime_class_object(Runtime *rt, const char *descriptor);
+/* Class mirror for this ArtClass. Creates Ljava/lang/Class; once. */
+JavaObject *runtime_class_object_for(Runtime *rt, ArtClass *klass);
+/* Loaded class, or a new stub. NULL when the descriptor is not a class. */
+ArtClass *runtime_ensure_class(Runtime *rt, const char *descriptor);
 int runtime_get_static(Runtime *rt, DexFile *dex, uint32_t field_idx, int kind, JValue *out);
 int runtime_set_static(Runtime *rt, DexFile *dex, uint32_t field_idx, int kind, JValue value);
 ArtMethod *runtime_resolve_virtual(Runtime *rt, const char *class_desc, const char *name,

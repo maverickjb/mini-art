@@ -274,17 +274,19 @@ static int native_class_get_enum_constants(Runtime *rt, const JValue *args, uint
 
 static int native_object_get_class(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
-    const char *desc;
+    ArtClass *klass;
     JavaObject *class_object;
+    const char *desc;
 
     if (argc < 1 || result == NULL || !java_object_check(args[0].l)) {
         return -1;
     }
-    desc = java_object_class(args[0].l);
-    class_object = runtime_class_object(rt, desc);
+    klass = java_object_klass(args[0].l);
+    class_object = runtime_class_object_for(rt, klass);
     if (class_object == NULL) {
         return -1;
     }
+    desc = class_linker_descriptor(klass);
     fprintf(stderr, "getClass %s\n", desc != NULL ? desc : "?");
     result->l = class_object;
     return 0;

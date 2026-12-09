@@ -1,5 +1,7 @@
 #include "java_object.h"
 
+#include "class_linker.h"
+
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stddef.h>
@@ -26,7 +28,7 @@ struct ObjectMonitor {
 
 struct JavaObject {
     uint32_t magic;
-    char *class_desc;
+    ArtClass *klass;
     struct FieldSlot *fields;
     ArtClass *represented_class;
     struct ObjectMonitor *monitor;
@@ -47,9 +49,10 @@ _Static_assert(offsetof(struct JavaArray, elements) % 8 == 0,
 JavaObject *java_object_new(Runtime *rt, const char *class_desc)
 {
     JavaObject *object;
+    ArtClass *klass;
 
-    (void)rt;
-    if (class_desc == NULL) {
+    klass = runtime_ensure_class(rt, class_desc);
+    if (klass == NULL) {
         return NULL;
     }
     object = calloc(1, sizeof(*object));
@@ -57,11 +60,7 @@ JavaObject *java_object_new(Runtime *rt, const char *class_desc)
         return NULL;
     }
     object->magic = JAVA_OBJECT_MAGIC;
-    object->class_desc = strdup(class_desc);
-    if (object->class_desc == NULL) {
-        free(object);
-        return NULL;
-    }
+    object->klass = klass;
     return object;
 }
 
@@ -91,15 +90,19 @@ static int array_width(const char *desc)
 JavaObject *java_object_new_array(Runtime *rt, const char *class_desc, int32_t length)
 {
     struct JavaArray *array;
+    ArtClass *klass;
     int width;
     size_t bytes;
 
-    (void)rt;
-    if (class_desc == NULL || length < 0 || length > 1 << 20) {
+    if (length < 0 || length > 1 << 20) {
         return NULL;
     }
     width = array_width(class_desc);
     if (width == 0) {
+        return NULL;
+    }
+    klass = runtime_ensure_class(rt, class_desc);
+    if (klass == NULL) {
         return NULL;
     }
     bytes = offsetof(struct JavaArray, elements) + (size_t)length * (size_t)width;
@@ -108,11 +111,7 @@ JavaObject *java_object_new_array(Runtime *rt, const char *class_desc, int32_t l
         return NULL;
     }
     array->header.magic = JAVA_OBJECT_MAGIC;
-    array->header.class_desc = strdup(class_desc);
-    if (array->header.class_desc == NULL) {
-        free(array);
-        return NULL;
-    }
+    array->header.klass = klass;
     array->length = length;
     return &array->header;
 }
@@ -125,7 +124,7 @@ int java_object_array_data(const JavaObject *object, int32_t *length, int *width
     if (!java_object_check(object)) {
         return -1;
     }
-    element_width = array_width(object->class_desc);
+    element_width = array_width(class_linker_descriptor(object->klass));
     if (element_width == 0) {
         return -1;
     }
@@ -148,12 +147,17 @@ int java_object_check(const void *value)
     return object != NULL && object->magic == JAVA_OBJECT_MAGIC;
 }
 
-const char *java_object_class(const JavaObject *object)
+ArtClass *java_object_klass(const JavaObject *object)
 {
     if (!java_object_check(object)) {
         return NULL;
     }
-    return object->class_desc;
+    return object->klass;
+}
+
+const char *java_object_class(const JavaObject *object)
+{
+    return class_linker_descriptor(java_object_klass(object));
 }
 
 int java_utf8_decode(const unsigned char *text, uint32_t *code)

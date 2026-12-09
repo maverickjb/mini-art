@@ -544,16 +544,19 @@ int runtime_is_assignable(Runtime *rt, const char *object_desc, const char *targ
     return assignable_from(rt, object_desc, target, 0);
 }
 
-JavaObject *runtime_class_object(Runtime *rt, const char *descriptor)
+ArtClass *runtime_ensure_class(Runtime *rt, const char *descriptor)
 {
-    ArtClass *klass;
-    JavaObject *object;
-
     if (rt == NULL || descriptor == NULL) {
         return NULL;
     }
-    klass = class_linker_ensure(rt->linker, descriptor);
-    if (klass == NULL) {
+    return class_linker_ensure(rt->linker, descriptor);
+}
+
+JavaObject *runtime_class_object_for(Runtime *rt, ArtClass *klass)
+{
+    JavaObject *object;
+
+    if (rt == NULL || klass == NULL) {
         return NULL;
     }
     object = class_linker_class_object(klass);
@@ -567,6 +570,11 @@ JavaObject *runtime_class_object(Runtime *rt, const char *descriptor)
     java_object_set_represented_class(object, klass);
     class_linker_set_class_object(klass, object);
     return object;
+}
+
+JavaObject *runtime_class_object(Runtime *rt, const char *descriptor)
+{
+    return runtime_class_object_for(rt, runtime_ensure_class(rt, descriptor));
 }
 
 int runtime_initialize_class(Runtime *rt, const char *descriptor)

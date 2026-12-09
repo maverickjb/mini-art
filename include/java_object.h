@@ -11,6 +11,7 @@ JavaObject *java_object_new(Runtime *rt, const char *class_desc);
 JavaObject *java_object_new_array(Runtime *rt, const char *class_desc, int32_t length);
 int java_object_array_data(const JavaObject *object, int32_t *length, int *width, void **data);
 int java_object_check(const void *value);
+ArtClass *java_object_klass(const JavaObject *object);
 const char *java_object_class(const JavaObject *object);
 /* UTF-16 char[] stored as value, with String's count and hash. */
 void java_string_set_value(Runtime *rt, JavaObject *object, const char *text);
