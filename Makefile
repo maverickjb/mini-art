@@ -63,7 +63,6 @@ SRCS := \
 	src/runtime/mirror.c \
 	src/framework/activity_thread.c \
 	src/framework/android_compat.c \
-	src/framework/framework_classes.c \
 	src/framework/loaded_apk.c \
 	src/framework/native/native_registry.c \
 	src/framework/native/native_random.c \
@@ -127,7 +126,15 @@ $(HOST_TOOLS)/jdk-overlay/bin/javac: $(HOST_TOOLS)/openjdk-21-jdk-headless.deb
 	cp -as $(JAVA_HOME)/. $(HOST_TOOLS)/jdk-overlay/
 	cp -a $(HOST_TOOLS)/deb-root/usr/lib/jvm/java-21-openjdk-amd64/. $(HOST_TOOLS)/jdk-overlay/
 
-FRAMEWORK_JAVA := $(shell find framework/java third_party/aosp-libcore -name '*.java' ! -name 'Arrays.java' ! -name 'Unsafe.java' ! -name 'Object.java' ! -name 'String.java' ! -name 'System.java' ! -name 'Activity.java' ! -name 'Application.java' ! -name 'ContextWrapper.java' ! -name 'Class.java' ! -name 'View.java' ! -name 'TextView.java' | sort)
+# Android UI/app sources that depend on each other are compiled in a later pass.
+FRAMEWORK_JAVA := $(shell find framework/java third_party/aosp-libcore -name '*.java' \
+	! -name 'Arrays.java' ! -name 'Unsafe.java' ! -name 'Object.java' ! -name 'String.java' \
+	! -name 'System.java' ! -name 'Activity.java' ! -name 'Application.java' \
+	! -name 'Context.java' ! -name 'ContextWrapper.java' ! -name 'ContextThemeWrapper.java' \
+	! -name 'Class.java' ! -name 'View.java' ! -name 'ViewGroup.java' ! -name 'SurfaceView.java' \
+	! -name 'TextView.java' ! -name 'Button.java' ! -name 'Toast.java' ! -name 'Bundle.java' | sort)
+# Hierarchy-only stubs (supers/interfaces) compiled into framework.dex.
+HIERARCHY_JAVA := $(shell find framework/hierarchy -name '*.java' | sort)
 # copyOf is compiled on its own so it does not hide the host JDK Arrays methods
 # that the other libcore sources call while they are being compiled.
 ARRAYS_JAVA := third_party/aosp-libcore/ojluni/src/main/java/java/util/Arrays.java
@@ -137,12 +144,19 @@ STRING_JAVA := third_party/aosp-libcore/ojluni/src/main/java/java/lang/String.ja
 SYSTEM_JAVA := third_party/aosp-libcore/ojluni/src/main/java/java/lang/System.java
 ACTIVITY_JAVA := framework/java/android/app/Activity.java
 APPLICATION_JAVA := framework/java/android/app/Application.java
+CONTEXT_JAVA := framework/java/android/content/Context.java
 CONTEXT_WRAPPER_JAVA := framework/java/android/content/ContextWrapper.java
+CONTEXT_THEME_WRAPPER_JAVA := framework/java/android/content/ContextThemeWrapper.java
 CLASS_JAVA := framework/java/java/lang/Class.java
 VIEW_JAVA := framework/java/android/view/View.java
+VIEW_GROUP_JAVA := framework/java/android/view/ViewGroup.java
+SURFACE_VIEW_JAVA := framework/java/android/view/SurfaceView.java
 TEXTVIEW_JAVA := framework/java/android/widget/TextView.java
+BUTTON_JAVA := framework/java/android/widget/Button.java
+TOAST_JAVA := framework/java/android/widget/Toast.java
+BUNDLE_JAVA := framework/java/android/os/Bundle.java
 
-$(FRAMEWORK_DEX): $(FRAMEWORK_JAVA) $(ARRAYS_JAVA) $(UNSAFE_JAVA) $(OBJECT_JAVA) $(STRING_JAVA) $(SYSTEM_JAVA) $(ACTIVITY_JAVA) $(APPLICATION_JAVA) $(CONTEXT_WRAPPER_JAVA) $(CLASS_JAVA) $(VIEW_JAVA) $(TEXTVIEW_JAVA) $(HOST_TOOLS)/jdk-overlay/bin/javac $(HOST_TOOLS)/r8.jar
+$(FRAMEWORK_DEX): $(FRAMEWORK_JAVA) $(HIERARCHY_JAVA) $(ARRAYS_JAVA) $(UNSAFE_JAVA) $(OBJECT_JAVA) $(STRING_JAVA) $(SYSTEM_JAVA) $(ACTIVITY_JAVA) $(APPLICATION_JAVA) $(CONTEXT_JAVA) $(CONTEXT_WRAPPER_JAVA) $(CONTEXT_THEME_WRAPPER_JAVA) $(CLASS_JAVA) $(VIEW_JAVA) $(VIEW_GROUP_JAVA) $(SURFACE_VIEW_JAVA) $(TEXTVIEW_JAVA) $(BUTTON_JAVA) $(TOAST_JAVA) $(BUNDLE_JAVA) $(HOST_TOOLS)/jdk-overlay/bin/javac $(HOST_TOOLS)/r8.jar
 	rm -rf $(BUILD)/framework-classes $(BUILD)/aosp-javac $(BUILD)/javac-stubs $(BUILD)/lang-classes
 	mkdir -p $(BUILD)/framework-classes $(BUILD)/aosp-javac/java/lang $(BUILD)/aosp-javac/sun/misc \
 		$(BUILD)/javac-stubs/src/dalvik/system $(BUILD)/javac-stubs/src/sun/reflect \
@@ -269,32 +283,43 @@ $(FRAMEWORK_DEX): $(FRAMEWORK_JAVA) $(ARRAYS_JAVA) $(UNSAFE_JAVA) $(OBJECT_JAVA)
 		$(BUILD)/aosp-javac/java/lang/System.java
 	mkdir -p $(BUILD)/framework-classes/java/lang $(BUILD)/framework-classes/android/app \
 		$(BUILD)/framework-classes/android/content $(BUILD)/framework-classes/android/view \
-		$(BUILD)/framework-classes/android/widget
+		$(BUILD)/framework-classes/android/widget $(BUILD)/framework-classes/android/os \
+		$(BUILD)/javac-stubs/src/android/os
 	cp $(BUILD)/lang-classes/java/lang/Object.class $(BUILD)/lang-classes/java/lang/String.class \
 		$(BUILD)/lang-classes/java/lang/System.class $(BUILD)/framework-classes/java/lang/
-	printf '%s\n' 'package android.content;' 'public class Context {}' \
-		> $(BUILD)/javac-stubs/src/android/content/Context.java
-	printf '%s\n' 'package android.content;' 'public class ContextThemeWrapper extends ContextWrapper {' \
-		'public ContextThemeWrapper() { super(null); }' '}' \
-		> $(BUILD)/javac-stubs/src/android/content/ContextThemeWrapper.java
+	$(HOST_TOOLS)/jdk-overlay/bin/javac -Xlint:-options -source 8 -target 8 \
+		-d $(BUILD)/framework-classes $(HIERARCHY_JAVA)
 	$(HOST_TOOLS)/jdk-overlay/bin/javac -Xlint:-options -source 8 -target 8 \
 		-d $(BUILD)/javac-stubs \
-		$(BUILD)/javac-stubs/src/android/content/Context.java \
+		$(CONTEXT_JAVA) \
 		$(CONTEXT_WRAPPER_JAVA) \
-		$(BUILD)/javac-stubs/src/android/content/ContextThemeWrapper.java \
+		$(CONTEXT_THEME_WRAPPER_JAVA) \
 		$(APPLICATION_JAVA) \
 		$(ACTIVITY_JAVA) \
 		$(VIEW_JAVA) \
-		$(TEXTVIEW_JAVA)
+		$(VIEW_GROUP_JAVA) \
+		$(SURFACE_VIEW_JAVA) \
+		$(TEXTVIEW_JAVA) \
+		$(BUTTON_JAVA) \
+		$(TOAST_JAVA) \
+		$(BUNDLE_JAVA)
 	cp $(BUILD)/javac-stubs/android/app/Activity.class \
 		$(BUILD)/javac-stubs/android/app/Activity\$$NonConfigurationInstances.class \
 		$(BUILD)/javac-stubs/android/app/Application.class \
 		$(BUILD)/framework-classes/android/app/
-	cp $(BUILD)/javac-stubs/android/content/ContextWrapper.class \
+	cp $(BUILD)/javac-stubs/android/content/Context.class \
+		$(BUILD)/javac-stubs/android/content/ContextWrapper.class \
+		$(BUILD)/javac-stubs/android/content/ContextThemeWrapper.class \
 		$(BUILD)/framework-classes/android/content/
-	cp $(BUILD)/javac-stubs/android/view/View.class $(BUILD)/framework-classes/android/view/
+	cp $(BUILD)/javac-stubs/android/view/View.class \
+		$(BUILD)/javac-stubs/android/view/ViewGroup.class \
+		$(BUILD)/javac-stubs/android/view/SurfaceView.class \
+		$(BUILD)/framework-classes/android/view/
 	cp $(BUILD)/javac-stubs/android/widget/TextView.class \
+		$(BUILD)/javac-stubs/android/widget/Button.class \
+		$(BUILD)/javac-stubs/android/widget/Toast.class \
 		$(BUILD)/framework-classes/android/widget/
+	cp $(BUILD)/javac-stubs/android/os/Bundle.class $(BUILD)/framework-classes/android/os/
 	$(HOST_TOOLS)/jdk-overlay/bin/javac -Xlint:-options -source 8 -target 8 \
 		-d $(BUILD)/framework-classes $(CLASS_JAVA)
 	set -- $$(find $(BUILD)/framework-classes -name '*.class'); \

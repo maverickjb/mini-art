@@ -38,10 +38,14 @@ static const char *super_of(const Runtime *rt, const char *desc)
     if (super != NULL) {
         return class_linker_descriptor(super);
     }
-    if (klass != NULL || desc == NULL) {
+    if (klass != NULL || desc == NULL || strcmp(desc, "Ljava/lang/Object;") == 0) {
         return NULL;
     }
-    return class_linker_framework_superclass(desc);
+    /* Stub / unloaded reference types default to Object until DEX links them. */
+    if (desc[0] == 'L' || desc[0] == '[') {
+        return "Ljava/lang/Object;";
+    }
+    return NULL;
 }
 
 static ArtMethod *new_method(Runtime *rt)
@@ -518,16 +522,6 @@ static int assignable_from(const Runtime *rt, const char *object_desc, const cha
         }
         if (found == 0) {
             break;
-        }
-    }
-    if (i == rt->dex_count) {
-        int visited = class_linker_visit_interfaces(rt->linker, object_desc, iface_matches, &match);
-
-        if (visited < 0) {
-            return 0;
-        }
-        if (match.found) {
-            return 1;
         }
     }
     return assignable_from(rt, super_of(rt, object_desc), target, depth + 1);

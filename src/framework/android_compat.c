@@ -1,5 +1,4 @@
 #include "framework.h"
-#include "framework_classes.h"
 #include "java_object.h"
 
 #include <stdio.h>
@@ -15,7 +14,11 @@ int android_compat_init(Runtime *rt, const RuntimeConfig *config)
     if (rt == NULL || config == NULL || config->sdk_version <= 0) {
         return -1;
     }
-    framework_set_sdk(config->sdk_version);
+    /* Load hierarchy from Java before the first String so CharSequence and friends
+     * come from framework.dex. */
+    if (runtime_load_dex(rt, framework_dex, framework_dex_len) != 0) {
+        return -1;
+    }
     fingerprint = java_object_new(rt, "Ljava/lang/String;");
     if (fingerprint == NULL) {
         return -1;
@@ -24,8 +27,7 @@ int android_compat_init(Runtime *rt, const RuntimeConfig *config)
     if (runtime_define_static_int(rt, "Landroid/os/Build$VERSION;", "SDK_INT",
                                   config->sdk_version) != 0 ||
         runtime_define_static_object(rt, "Landroid/os/Build;", "FINGERPRINT", "Ljava/lang/String;",
-                                     fingerprint) != 0 ||
-        runtime_load_dex(rt, framework_dex, framework_dex_len) != 0) {
+                                     fingerprint) != 0) {
         return -1;
     }
     {

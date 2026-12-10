@@ -2,7 +2,6 @@
 
 #include "art_field.h"
 #include "art_method.h"
-#include "framework_classes.h"
 #include "java_object.h"
 
 #include <stdlib.h>
@@ -42,9 +41,6 @@ struct ArtClass {
     int kind;
     int super_unknown;
     int descriptor_owned;
-    int interfaces_known;
-    const char *const *interfaces;
-    size_t interface_count;
     JavaObject *class_object;
     int has_inner_class;
     const char *inner_name;
@@ -204,13 +200,9 @@ ArtClass *class_linker_ensure(ClassLinker *linker, const char *descriptor)
             return NULL;
         }
         super_name = "Ljava/lang/Object;";
-    } else if (strcmp(descriptor, "Ljava/lang/Class;") == 0) {
-        super_name = "Ljava/lang/Object;";
     } else {
-        super_name = class_linker_framework_superclass(descriptor);
-        if (super_name == NULL) {
-            return NULL;
-        }
+        /* Stubs default to Object; real supers come from framework.dex after load. */
+        super_name = "Ljava/lang/Object;";
     }
     owned = strdup(descriptor);
     if (owned == NULL) {
@@ -222,15 +214,6 @@ ArtClass *class_linker_ensure(ClassLinker *linker, const char *descriptor)
         return NULL;
     }
     klass->descriptor_owned = 1;
-    {
-        const FrameworkClassDef *def = framework_find_class(descriptor);
-
-        if (def != NULL) {
-            klass->interfaces = def->interfaces;
-            klass->interface_count = def->interface_count;
-            klass->interfaces_known = 1;
-        }
-    }
     if (super_name != NULL) {
         parent = class_linker_ensure(linker, super_name);
         if (parent == NULL) {
@@ -541,46 +524,6 @@ ArtClassInitFn class_linker_native_clinit(const ArtClass *klass)
     return klass->native_clinit;
 }
 
-const char *class_linker_framework_superclass(const char *descriptor)
-{
-    const FrameworkClassDef *def;
-
-    if (descriptor == NULL || strcmp(descriptor, "Ljava/lang/Object;") == 0) {
-        return NULL;
-    }
-    def = framework_find_class(descriptor);
-    if (def != NULL) {
-        return def->super_class;
-    }
-    if (descriptor[0] == 'L' || descriptor[0] == '[') {
-        return "Ljava/lang/Object;";
-    }
-    return NULL;
-}
-
-int class_linker_visit_interfaces(const ClassLinker *linker, const char *descriptor,
-                                  int (*visit)(void *user, const char *iface), void *user)
-{
-    ArtClass *klass = class_linker_find(linker, descriptor);
-    size_t i;
-
-    if (visit == NULL) {
-        return -1;
-    }
-    if (klass != NULL && klass->kind == CLASS_KIND_DEX) {
-        return 1;
-    }
-    if (klass != NULL && klass->interfaces_known) {
-        for (i = 0; i < klass->interface_count; i++) {
-            if (klass->interfaces[i] == NULL || visit(user, klass->interfaces[i]) != 0) {
-                return klass->interfaces[i] == NULL ? -1 : 0;
-            }
-        }
-        return 0;
-    }
-    return framework_visit_interfaces(descriptor, visit, user);
-}
-
 static int insert_class(ClassLinker *linker, ArtClass *klass)
 {
     unsigned bucket = hash_descriptor(klass->descriptor) % CLASS_BUCKETS;
@@ -779,14 +722,13 @@ static int link_supers(ClassLinker *linker)
             }
             parent = class_linker_find(linker, klass->superclass);
             if (parent == NULL) {
-                parent_name = class_linker_framework_superclass(klass->superclass);
+                parent_name = (strcmp(klass->superclass, "Ljava/lang/Object;") == 0)
+                                  ? NULL
+                                  : "Ljava/lang/Object;";
                 parent = create_class(linker, klass->superclass, parent_name, NULL, NULL, 0, NULL, 0,
                                       NULL, 0, CLASS_KIND_STUB);
                 if (parent == NULL) {
                     return -1;
-                }
-                if (parent_name == NULL && strcmp(parent->descriptor, "Ljava/lang/Object;") != 0) {
-                    parent->super_unknown = 1;
                 }
                 progress = 1;
             }
