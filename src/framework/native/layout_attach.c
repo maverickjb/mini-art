@@ -2,66 +2,41 @@
 
 #include <string.h>
 
-static int is_view_group(const JavaObject *object)
+static int is_view_group(Runtime *rt, const JavaObject *object)
 {
     const char *class_desc = java_object_class(object);
 
-    return class_desc != NULL && strcmp(class_desc, "Landroid/view/ViewGroup;") == 0;
+    return class_desc != NULL &&
+           runtime_is_assignable(rt, class_desc, "Landroid/view/ViewGroup;") != 0;
 }
 
-static int view_in_list(JavaObject *head, JavaObject *view)
+static int add_view(Runtime *rt, JavaObject *parent, JavaObject *view)
 {
-    JValue link;
+    ArtMethod *method;
+    JValue args[2];
 
-    while (java_object_check(head)) {
-        if (head == view) {
-            return 1;
-        }
-        memset(&link, 0, sizeof(link));
-        if (java_object_get_field(head, NULL, "next", &link) != 0 || !java_object_check(link.l)) {
-            return 0;
-        }
-        head = link.l;
-    }
-    return 0;
-}
-
-static int add_view(JavaObject *parent, JavaObject *view)
-{
-    JValue link;
-    JValue stored;
-    JavaObject *tail;
-
-    if (!is_view_group(parent) || !java_object_check(view) || parent == view) {
+    if (rt == NULL || !is_view_group(rt, parent) || !java_object_check(view) || parent == view) {
         return -1;
     }
-    memset(&stored, 0, sizeof(stored));
-    if (java_object_get_field(parent, NULL, "child", &stored) != 0 || !java_object_check(stored.l)) {
-        memset(&link, 0, sizeof(link));
-        link.l = view;
-        return java_object_set_field(parent, NULL, "child", link);
-    }
-    if (view_in_list(stored.l, view)) {
+    method = runtime_resolve_virtual(rt, java_object_class(parent), "addView",
+                                     "(Landroid/view/View;)V");
+    if (method == NULL) {
         return -1;
     }
-    tail = stored.l;
-    memset(&link, 0, sizeof(link));
-    while (java_object_get_field(tail, NULL, "next", &link) == 0 && java_object_check(link.l)) {
-        tail = link.l;
-        memset(&link, 0, sizeof(link));
-    }
-    memset(&link, 0, sizeof(link));
-    link.l = view;
-    return java_object_set_field(tail, NULL, "next", link);
+    memset(args, 0, sizeof(args));
+    args[0].l = parent;
+    args[1].l = view;
+    return runtime_invoke(rt, method, args, NULL);
 }
 
-int view_group_attach(JavaObject *parent, JavaObject *view, int attach, JavaObject **out)
+int view_group_attach(Runtime *rt, JavaObject *parent, JavaObject *view, int attach,
+                      JavaObject **out)
 {
     if (out == NULL || !java_object_check(view)) {
         return -1;
     }
     if (attach) {
-        if (add_view(parent, view) != 0) {
+        if (add_view(rt, parent, view) != 0) {
             return -1;
         }
         *out = parent;
@@ -69,4 +44,9 @@ int view_group_attach(JavaObject *parent, JavaObject *view, int attach, JavaObje
     }
     *out = view;
     return 0;
+}
+
+int view_group_add_child(Runtime *rt, JavaObject *parent, JavaObject *child)
+{
+    return add_view(rt, parent, child);
 }

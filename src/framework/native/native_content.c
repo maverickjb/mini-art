@@ -244,34 +244,6 @@ static void on_button_click(void *user)
     }
 }
 
-static int constraint_id(const JavaObject *object, const char *name, uint32_t *id)
-{
-    JValue link;
-
-    memset(&link, 0, sizeof(link));
-    if (java_object_get_field(object, NULL, name, &link) != 0 || link.i == 0) {
-        return -1;
-    }
-    *id = (uint32_t)link.i;
-    return 0;
-}
-
-static int centered_in_parent(const JavaObject *view, const JavaObject *parent)
-{
-    uint32_t top;
-    uint32_t bottom;
-    uint32_t left;
-    uint32_t right;
-
-    if (!java_object_check(parent) || constraint_id(view, "constraintTop", &top) != 0 ||
-        constraint_id(view, "constraintBottom", &bottom) != 0 ||
-        constraint_id(view, "constraintLeft", &left) != 0 ||
-        constraint_id(view, "constraintRight", &right) != 0) {
-        return 0;
-    }
-    return top == bottom && top == left && top == right && native_views_has_id(parent, top);
-}
-
 static int text_view_style(const JavaObject *view, uint32_t *color, float *size, int *gravity,
                             uint32_t *background, int *has_background)
 {
@@ -306,61 +278,119 @@ static int text_view_style(const JavaObject *view, uint32_t *color, float *size,
     return 1;
 }
 
-static void show_java_views(void *parent, JavaObject *view, JavaObject *container)
+static int view_is_group(Runtime *rt, const JavaObject *view)
 {
-    for (; java_object_check(view);) {
-        const char *class_desc = java_object_class(view);
-        JValue link;
+    const char *class_desc = java_object_class(view);
 
-        if (strcmp(class_desc, "Landroid/widget/Button;") == 0 ||
-            strcmp(class_desc, "Landroid/widget/TextView;") == 0) {
-            void *widget;
-            uint32_t color;
-            uint32_t background;
-            float size;
-            int gravity;
-            int has_background;
+    return class_desc != NULL &&
+           runtime_is_assignable(rt, class_desc, "Landroid/view/ViewGroup;") != 0;
+}
 
-            {
-                char *label = native_views_text_utf8(view);
-                const char *text = label != NULL ? label : "";
+static int linear_is_horizontal(const JavaObject *view)
+{
+    JValue link;
+    const char *class_desc = java_object_class(view);
 
-                if (strcmp(class_desc, "Landroid/widget/Button;") == 0) {
-                    widget = ui_content_button(parent, text, view);
-                } else if (text_view_style(view, &color, &size, &gravity, &background,
-                                           &has_background)) {
-                    if (has_background) {
-                        ui_content_set_background(parent, background);
-                    }
-                    fprintf(stderr, "TextView style size=%g color=%#x bg=%#x gravity=%#x\n", size,
-                            color, has_background ? background : 0u, gravity);
-                    widget = ui_content_label_styled(parent, text, color, size, gravity);
-                } else if (centered_in_parent(view, container)) {
-                    widget = ui_content_label_centered(parent, text);
-                } else {
-                    widget = ui_content_label(parent, text);
-                }
-                free(label);
+    if (class_desc == NULL || strcmp(class_desc, "Landroid/widget/LinearLayout;") != 0) {
+        return 0;
+    }
+    memset(&link, 0, sizeof(link));
+    if (java_object_get_field(view, NULL, "mOrientation", &link) != 0) {
+        return 0;
+    }
+    return link.i == 0;
+}
+
+static int group_child_count(Runtime *rt, JavaObject *parent, int32_t *out)
+{
+    ArtMethod *method;
+    JValue args[1];
+    JValue result;
+
+    method = runtime_resolve_virtual(rt, java_object_class(parent), "getChildCount", "()I");
+    if (method == NULL) {
+        return -1;
+    }
+    memset(args, 0, sizeof(args));
+    memset(&result, 0, sizeof(result));
+    args[0].l = parent;
+    if (runtime_invoke(rt, method, args, &result) != 0) {
+        return -1;
+    }
+    *out = result.i;
+    return 0;
+}
+
+static JavaObject *group_child_at(Runtime *rt, JavaObject *parent, int32_t index)
+{
+    ArtMethod *method;
+    JValue args[2];
+    JValue result;
+
+    method = runtime_resolve_virtual(rt, java_object_class(parent), "getChildAt",
+                                     "(I)Landroid/view/View;");
+    if (method == NULL) {
+        return NULL;
+    }
+    memset(args, 0, sizeof(args));
+    memset(&result, 0, sizeof(result));
+    args[0].l = parent;
+    args[1].i = index;
+    if (runtime_invoke(rt, method, args, &result) != 0) {
+        return NULL;
+    }
+    return result.l;
+}
+
+static void show_java_views(Runtime *rt, void *parent, JavaObject *view)
+{
+    const char *class_desc;
+    int32_t count;
+    int32_t i;
+
+    if (rt == NULL || !java_object_check(view)) {
+        return;
+    }
+    class_desc = java_object_class(view);
+    if (strcmp(class_desc, "Landroid/widget/Button;") == 0 ||
+        strcmp(class_desc, "Landroid/widget/TextView;") == 0) {
+        void *widget;
+        uint32_t color;
+        uint32_t background;
+        float size;
+        int gravity;
+        int has_background;
+        char *label = native_views_text_utf8(view);
+        const char *text = label != NULL ? label : "";
+
+        if (strcmp(class_desc, "Landroid/widget/Button;") == 0) {
+            widget = ui_content_button(parent, text, view);
+        } else if (text_view_style(view, &color, &size, &gravity, &background, &has_background)) {
+            if (has_background) {
+                ui_content_set_background(parent, background);
             }
-            native_views_set_widget(view, widget);
+            fprintf(stderr, "TextView style size=%g color=%#x bg=%#x gravity=%#x\n", size, color,
+                    has_background ? background : 0u, gravity);
+            widget = ui_content_label_styled(parent, text, color, size, gravity);
         } else {
-            int horizontal = 0;
-            void *box;
-            memset(&link, 0, sizeof(link));
-            if (java_object_get_field(view, NULL, "horizontal", &link) == 0) {
-                horizontal = link.i;
-            }
-            box = ui_content_box(parent, horizontal);
-            memset(&link, 0, sizeof(link));
-            if (java_object_get_field(view, NULL, "child", &link) == 0) {
-                show_java_views(box, link.l, view);
-            }
+            widget = ui_content_label(parent, text);
         }
-        memset(&link, 0, sizeof(link));
-        if (java_object_get_field(view, NULL, "next", &link) != 0) {
-            break;
+        free(label);
+        native_views_set_widget(view, widget);
+        return;
+    }
+    if (!view_is_group(rt, view)) {
+        return;
+    }
+    {
+        void *box = ui_content_box(parent, linear_is_horizontal(view));
+
+        if (group_child_count(rt, view, &count) != 0) {
+            return;
         }
-        view = link.l;
+        for (i = 0; i < count; i++) {
+            show_java_views(rt, box, group_child_at(rt, view, i));
+        }
     }
 }
 
@@ -467,7 +497,7 @@ static int native_set_content_view_object(Runtime *rt, const JValue *args, uint3
     if (screen == NULL) {
         return -1;
     }
-    show_java_views(screen, args[1].l, NULL);
+    show_java_views(rt, screen, args[1].l);
     native_activity_mark_content_open();
     fprintf(stderr, "setContentView %s widgets %d\n", java_object_class(args[1].l),
             native_views_count());

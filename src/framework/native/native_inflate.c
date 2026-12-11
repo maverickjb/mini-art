@@ -39,30 +39,24 @@ static int descriptor_for_element(const char *element, char *out, size_t cap)
     return 0;
 }
 
-static int set_constraint(JavaObject *object, const char *name, uint32_t id)
+static int set_linear_orientation(JavaObject *object, int horizontal)
 {
     JValue link;
+    const char *class_desc = java_object_class(object);
 
-    if (id == 0) {
+    if (class_desc == NULL || strcmp(class_desc, "Landroid/widget/LinearLayout;") != 0) {
         return 0;
     }
     memset(&link, 0, sizeof(link));
-    link.i = (int32_t)id;
-    return java_object_set_field(object, NULL, name, link);
+    /* XmlView.horizontal mirrors android:orientation==horizontal; LinearLayout uses 0/1. */
+    link.i = horizontal ? 0 : 1;
+    return java_object_set_field(object, NULL, "mOrientation", link);
 }
 
-static int views_from_xml(Runtime *rt, const XmlView *node, JavaObject **out)
+static int views_from_xml(Runtime *rt, const XmlView *node, JavaObject *parent)
 {
-    JavaObject *first = NULL;
-    JavaObject *previous = NULL;
-
-    if (out == NULL) {
-        return -1;
-    }
-    *out = NULL;
     for (; node != NULL; node = node->next) {
         JavaObject *object;
-        JValue link;
 
         if (node->kind == XML_VIEW_BUTTON || node->kind == XML_VIEW_TEXT) {
             const char *class_desc = node->kind == XML_VIEW_BUTTON ? "Landroid/widget/Button;"
@@ -72,19 +66,11 @@ static int views_from_xml(Runtime *rt, const XmlView *node, JavaObject **out)
                 return -1;
             }
             if (native_views_set_text(rt, object, node->text) != 0 ||
-                native_views_set_id(object, node->id) != 0 ||
-                set_constraint(object, "constraintTop", node->constraint_top) != 0 ||
-                set_constraint(object, "constraintBottom", node->constraint_bottom) != 0 ||
-                set_constraint(object, "constraintLeft", node->constraint_left) != 0 ||
-                set_constraint(object, "constraintRight", node->constraint_right) != 0) {
+                native_views_set_id(object, node->id) != 0) {
                 return -1;
             }
             native_views_remember(object);
         } else {
-            JavaObject *child = NULL;
-            if (views_from_xml(rt, node->child, &child) != 0) {
-                return -1;
-            }
             char class_desc[256];
 
             if (descriptor_for_element(node->name, class_desc, sizeof(class_desc)) != 0) {
@@ -94,33 +80,18 @@ static int views_from_xml(Runtime *rt, const XmlView *node, JavaObject **out)
             if (object == NULL) {
                 return -1;
             }
-            if (native_views_set_id(object, node->id) != 0) {
+            if (native_views_set_id(object, node->id) != 0 ||
+                set_linear_orientation(object, node->horizontal) != 0) {
                 return -1;
             }
-            memset(&link, 0, sizeof(link));
-            link.i = node->horizontal;
-            if (java_object_set_field(object, NULL, "horizontal", link) != 0) {
-                return -1;
-            }
-            memset(&link, 0, sizeof(link));
-            link.l = child;
-            if (java_object_set_field(object, NULL, "child", link) != 0) {
+            if (views_from_xml(rt, node->child, object) != 0) {
                 return -1;
             }
         }
-        if (first == NULL) {
-            first = object;
+        if (parent != NULL && view_group_add_child(rt, parent, object) != 0) {
+            return -1;
         }
-        if (previous != NULL) {
-            memset(&link, 0, sizeof(link));
-            link.l = object;
-            if (java_object_set_field(previous, NULL, "next", link) != 0) {
-                return -1;
-            }
-        }
-        previous = object;
     }
-    *out = first;
     return 0;
 }
 
@@ -134,11 +105,10 @@ static int native_layout_inflate(Runtime *rt, const JValue *args, uint32_t argc,
     size_t xml_size = 0;
     XmlView *root = NULL;
     JavaObject *view;
-    JavaObject *children = NULL;
     JavaObject *parent;
     JavaObject *attached = NULL;
     int attach;
-    JValue link;
+    char class_desc[256];
 
     if (argc < 4 || result == NULL || native_activity_apk() == NULL) {
         return -1;
@@ -162,41 +132,29 @@ static int native_layout_inflate(Runtime *rt, const JValue *args, uint32_t argc,
         return -1;
     }
     free(xml);
-    {
-        char class_desc[256];
-
-        if (descriptor_for_element(root->name, class_desc, sizeof(class_desc)) != 0) {
-            xml_view_free(root);
-            return -1;
-        }
-        view = java_object_new(rt, class_desc);
+    if (descriptor_for_element(root->name, class_desc, sizeof(class_desc)) != 0) {
+        xml_view_free(root);
+        return -1;
     }
+    view = java_object_new(rt, class_desc);
     if (view == NULL) {
         xml_view_free(root);
         return -1;
     }
-    if (native_views_set_id(view, root->id) != 0) {
+    if (native_views_set_id(view, root->id) != 0 ||
+        set_linear_orientation(view, root->horizontal) != 0) {
         xml_view_free(root);
         return -1;
     }
     if (root->id != 0) {
         native_views_remember(view);
     }
-    memset(&link, 0, sizeof(link));
-    link.i = root->horizontal;
-    if (java_object_set_field(view, NULL, "horizontal", link) != 0) {
-        xml_view_free(root);
-        return -1;
-    }
-    if (views_from_xml(rt, root->child, &children) != 0) {
+    if (views_from_xml(rt, root->child, view) != 0) {
         xml_view_free(root);
         return -1;
     }
     xml_view_free(root);
-    memset(&link, 0, sizeof(link));
-    link.l = children;
-    if (java_object_set_field(view, NULL, "child", link) != 0 ||
-        view_group_attach(parent, view, attach, &attached) != 0) {
+    if (view_group_attach(rt, parent, view, attach, &attached) != 0) {
         return -1;
     }
     result->l = attached;
@@ -204,99 +162,82 @@ static int native_layout_inflate(Runtime *rt, const JValue *args, uint32_t argc,
     return 0;
 }
 
-static JavaObject *child_at(JavaObject *parent, int32_t index)
+static int child_count(Runtime *rt, JavaObject *parent, int32_t *out)
 {
-    JValue link;
-    JavaObject *view;
-    int32_t i;
+    ArtMethod *method;
+    JValue args[1];
+    JValue result;
 
-    memset(&link, 0, sizeof(link));
-    if (index < 0 || java_object_get_field(parent, NULL, "child", &link) != 0) {
+    if (out == NULL || !java_object_check(parent)) {
+        return -1;
+    }
+    method = runtime_resolve_virtual(rt, java_object_class(parent), "getChildCount", "()I");
+    if (method == NULL) {
+        return -1;
+    }
+    memset(args, 0, sizeof(args));
+    memset(&result, 0, sizeof(result));
+    args[0].l = parent;
+    if (runtime_invoke(rt, method, args, &result) != 0) {
+        return -1;
+    }
+    *out = result.i;
+    return 0;
+}
+
+static JavaObject *child_at(Runtime *rt, JavaObject *parent, int32_t index)
+{
+    ArtMethod *method;
+    JValue args[2];
+    JValue result;
+
+    if (!java_object_check(parent) || index < 0) {
         return NULL;
     }
-    view = link.l;
-    for (i = 0; java_object_check(view); i++) {
-        if (i == index) {
-            return view;
-        }
-        memset(&link, 0, sizeof(link));
-        if (java_object_get_field(view, NULL, "next", &link) != 0) {
-            return NULL;
-        }
-        view = link.l;
+    method = runtime_resolve_virtual(rt, java_object_class(parent), "getChildAt",
+                                     "(I)Landroid/view/View;");
+    if (method == NULL) {
+        return NULL;
     }
-    return NULL;
+    memset(args, 0, sizeof(args));
+    memset(&result, 0, sizeof(result));
+    args[0].l = parent;
+    args[1].i = index;
+    if (runtime_invoke(rt, method, args, &result) != 0) {
+        return NULL;
+    }
+    return result.l;
 }
 
-static JavaObject *find_in_list(JavaObject *view, uint32_t id)
+static JavaObject *find_in_tree(Runtime *rt, JavaObject *view, uint32_t id)
 {
-    JValue link;
-
-    for (; java_object_check(view);) {
-        JavaObject *found;
-
-        if (native_views_has_id(view, id)) {
-            return view;
-        }
-        memset(&link, 0, sizeof(link));
-        if (java_object_get_field(view, NULL, "child", &link) == 0) {
-            found = find_in_list(link.l, id);
-            if (found != NULL) {
-                return found;
-            }
-        }
-        memset(&link, 0, sizeof(link));
-        if (java_object_get_field(view, NULL, "next", &link) != 0) {
-            break;
-        }
-        view = link.l;
-    }
-    return NULL;
-}
-
-static int native_get_child_count(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
-{
-    JavaObject *view;
-    JValue link;
     int32_t count;
+    int32_t i;
 
-    (void)rt;
-    if (argc < 1 || result == NULL || !java_object_check(args[0].l)) {
-        return -1;
+    if (!java_object_check(view)) {
+        return NULL;
     }
-    count = 0;
-    for (view = child_at(args[0].l, 0); java_object_check(view); view = link.l) {
-        memset(&link, 0, sizeof(link));
-        java_object_get_field(view, NULL, "next", &link);
-        count++;
+    if (native_views_has_id(view, id)) {
+        return view;
     }
-    result->i = count;
-    return 0;
-}
-
-static int native_get_child_at(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
-{
-    JavaObject *view;
-
-    (void)rt;
-    if (argc < 2 || result == NULL || !java_object_check(args[0].l)) {
-        return -1;
+    if (child_count(rt, view, &count) != 0) {
+        return NULL;
     }
-    view = child_at(args[0].l, args[1].i);
-    if (view == NULL) {
-        return -1;
+    for (i = 0; i < count; i++) {
+        JavaObject *found = find_in_tree(rt, child_at(rt, view, i), id);
+        if (found != NULL) {
+            return found;
+        }
     }
-    result->l = view;
-    return 0;
+    return NULL;
 }
 
 static int native_view_find_view_by_id(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
-    (void)rt;
     if (argc < 2 || result == NULL || !java_object_check(args[0].l)) {
         return -1;
     }
-    result->l = find_in_list(args[0].l, (uint32_t)args[1].i);
+    result->l = find_in_tree(rt, args[0].l, (uint32_t)args[1].i);
     return 0;
 }
 
@@ -305,8 +246,6 @@ int native_register_inflate(Runtime *rt)
     static const struct NativeBinding rows[] = {
         {"Landroid/view/LayoutInflater;", "inflate", "(ILandroid/view/ViewGroup;Z)Landroid/view/View;",
          native_layout_inflate},
-        {"Landroid/view/ViewGroup;", "getChildCount", "()I", native_get_child_count},
-        {"Landroid/view/ViewGroup;", "getChildAt", "(I)Landroid/view/View;", native_get_child_at},
         {"Landroid/view/View;", "findViewById", "(I)Landroid/view/View;", native_view_find_view_by_id},
     };
 

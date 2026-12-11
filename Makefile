@@ -132,7 +132,8 @@ FRAMEWORK_JAVA := $(shell find framework/java third_party/aosp-libcore -name '*.
 	! -name 'System.java' ! -name 'Activity.java' ! -name 'Application.java' \
 	! -name 'Context.java' ! -name 'ContextWrapper.java' ! -name 'ContextThemeWrapper.java' \
 	! -name 'Class.java' ! -name 'View.java' ! -name 'ViewGroup.java' ! -name 'SurfaceView.java' \
-	! -name 'TextView.java' ! -name 'Button.java' ! -name 'Toast.java' ! -name 'Bundle.java' | sort)
+	! -name 'TextView.java' ! -name 'Button.java' ! -name 'Toast.java' ! -name 'Bundle.java' \
+	! -name 'LinearLayout.java' ! -name 'FrameLayout.java' ! -name 'RelativeLayout.java' | sort)
 # Hierarchy-only stubs (supers/interfaces) compiled into framework.dex.
 HIERARCHY_JAVA := $(shell find framework/hierarchy -name '*.java' | sort)
 # copyOf is compiled on its own so it does not hide the host JDK Arrays methods
@@ -153,10 +154,13 @@ VIEW_GROUP_JAVA := framework/java/android/view/ViewGroup.java
 SURFACE_VIEW_JAVA := framework/java/android/view/SurfaceView.java
 TEXTVIEW_JAVA := framework/java/android/widget/TextView.java
 BUTTON_JAVA := framework/java/android/widget/Button.java
+LINEAR_LAYOUT_JAVA := framework/java/android/widget/LinearLayout.java
+FRAME_LAYOUT_JAVA := framework/java/android/widget/FrameLayout.java
+RELATIVE_LAYOUT_JAVA := framework/java/android/widget/RelativeLayout.java
 TOAST_JAVA := framework/java/android/widget/Toast.java
 BUNDLE_JAVA := framework/java/android/os/Bundle.java
 
-$(FRAMEWORK_DEX): $(FRAMEWORK_JAVA) $(HIERARCHY_JAVA) $(ARRAYS_JAVA) $(UNSAFE_JAVA) $(OBJECT_JAVA) $(STRING_JAVA) $(SYSTEM_JAVA) $(ACTIVITY_JAVA) $(APPLICATION_JAVA) $(CONTEXT_JAVA) $(CONTEXT_WRAPPER_JAVA) $(CONTEXT_THEME_WRAPPER_JAVA) $(CLASS_JAVA) $(VIEW_JAVA) $(VIEW_GROUP_JAVA) $(SURFACE_VIEW_JAVA) $(TEXTVIEW_JAVA) $(BUTTON_JAVA) $(TOAST_JAVA) $(BUNDLE_JAVA) $(HOST_TOOLS)/jdk-overlay/bin/javac $(HOST_TOOLS)/r8.jar
+$(FRAMEWORK_DEX): $(FRAMEWORK_JAVA) $(HIERARCHY_JAVA) $(ARRAYS_JAVA) $(UNSAFE_JAVA) $(OBJECT_JAVA) $(STRING_JAVA) $(SYSTEM_JAVA) $(ACTIVITY_JAVA) $(APPLICATION_JAVA) $(CONTEXT_JAVA) $(CONTEXT_WRAPPER_JAVA) $(CONTEXT_THEME_WRAPPER_JAVA) $(CLASS_JAVA) $(VIEW_JAVA) $(VIEW_GROUP_JAVA) $(SURFACE_VIEW_JAVA) $(TEXTVIEW_JAVA) $(BUTTON_JAVA) $(LINEAR_LAYOUT_JAVA) $(FRAME_LAYOUT_JAVA) $(RELATIVE_LAYOUT_JAVA) $(TOAST_JAVA) $(BUNDLE_JAVA) $(HOST_TOOLS)/jdk-overlay/bin/javac $(HOST_TOOLS)/r8.jar
 	rm -rf $(BUILD)/framework-classes $(BUILD)/aosp-javac $(BUILD)/javac-stubs $(BUILD)/lang-classes
 	mkdir -p $(BUILD)/framework-classes $(BUILD)/aosp-javac/java/lang $(BUILD)/aosp-javac/sun/misc \
 		$(BUILD)/javac-stubs/src/dalvik/system $(BUILD)/javac-stubs/src/sun/reflect \
@@ -302,6 +306,9 @@ $(FRAMEWORK_DEX): $(FRAMEWORK_JAVA) $(HIERARCHY_JAVA) $(ARRAYS_JAVA) $(UNSAFE_JA
 		$(SURFACE_VIEW_JAVA) \
 		$(TEXTVIEW_JAVA) \
 		$(BUTTON_JAVA) \
+		$(LINEAR_LAYOUT_JAVA) \
+		$(FRAME_LAYOUT_JAVA) \
+		$(RELATIVE_LAYOUT_JAVA) \
 		$(TOAST_JAVA) \
 		$(BUNDLE_JAVA)
 	cp $(BUILD)/javac-stubs/android/app/Activity.class \
@@ -319,6 +326,9 @@ $(FRAMEWORK_DEX): $(FRAMEWORK_JAVA) $(HIERARCHY_JAVA) $(ARRAYS_JAVA) $(UNSAFE_JA
 		$(BUILD)/framework-classes/android/view/
 	cp $(BUILD)/javac-stubs/android/widget/TextView.class \
 		$(BUILD)/javac-stubs/android/widget/Button.class \
+		$(BUILD)/javac-stubs/android/widget/LinearLayout.class \
+		$(BUILD)/javac-stubs/android/widget/FrameLayout.class \
+		$(BUILD)/javac-stubs/android/widget/RelativeLayout.class \
 		$(BUILD)/javac-stubs/android/widget/Toast.class \
 		$(BUILD)/framework-classes/android/widget/
 	cp $(BUILD)/javac-stubs/android/os/Bundle.class $(BUILD)/framework-classes/android/os/
