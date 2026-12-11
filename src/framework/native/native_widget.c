@@ -89,47 +89,6 @@ static int native_toast_show(Runtime *rt, const JValue *args, uint32_t argc, JVa
     return 0;
 }
 
-static int native_get_text(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
-{
-    JavaObject *text;
-
-    if (argc < 1 || result == NULL || !java_object_check(args[0].l)) {
-        return -1;
-    }
-    {
-        char *encoded = java_string_utf8(args[0].l);
-
-        text = native_new_string(rt, encoded != NULL ? encoded : "");
-        free(encoded);
-    }
-    if (text == NULL) {
-        return -1;
-    }
-    result->l = text;
-    return 0;
-}
-
-static int native_set_text(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
-{
-    char *encoded = NULL;
-    const char *text;
-
-    (void)result;
-    if (argc < 2 || !java_object_check(args[0].l)) {
-        return -1;
-    }
-    if (java_object_check(args[1].l)) {
-        encoded = java_string_utf8(args[1].l);
-        text = encoded != NULL ? encoded : "";
-    } else {
-        text = "";
-    }
-    java_string_set_value(rt, args[0].l, text);
-    ui_content_set_text(native_views_widget(args[0].l), text);
-    free(encoded);
-    return 0;
-}
-
 static int native_surface_view_init(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     (void)rt;
@@ -871,23 +830,6 @@ static int native_rectf_set(Runtime *rt, const JValue *args, uint32_t argc, JVal
     return 0;
 }
 
-static int native_set_click_listener(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
-{
-    JValue stored;
-
-    (void)rt;
-    (void)result;
-    if (argc < 2 || !java_object_check(args[0].l)) {
-        return -1;
-    }
-    memset(&stored, 0, sizeof(stored));
-    stored.l = args[1].l;
-    if (java_object_set_field(args[0].l, "Landroid/view/View;", "mOnClickListener", stored) != 0) {
-        return -1;
-    }
-    return 0;
-}
-
 static int native_color_argb(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     unsigned color;
@@ -915,11 +857,6 @@ int native_register_widget(Runtime *rt)
          native_toast_make_char_sequence},
         {"Landroid/widget/Toast;", "show", "()V", native_toast_show},
         {"Landroid/graphics/Color;", "argb", "(IIII)I", native_color_argb},
-        {"Landroid/widget/TextView;", "getText", "()Ljava/lang/CharSequence;", native_get_text},
-        {"Landroid/widget/TextView;", "setText", "(Ljava/lang/CharSequence;)V", native_set_text},
-        {"Landroid/widget/Button;", "getText", "()Ljava/lang/CharSequence;", native_get_text},
-        {"Landroid/widget/Button;", "setOnClickListener", "(Landroid/view/View$OnClickListener;)V",
-         native_set_click_listener},
         {"Landroid/view/SurfaceView;", "<init>", "(Landroid/content/Context;)V",
          native_surface_view_init},
         {"Landroid/view/SurfaceView;", "getHolder", "()Landroid/view/SurfaceHolder;",

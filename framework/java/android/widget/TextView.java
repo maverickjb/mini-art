@@ -5,15 +5,23 @@ import android.view.View;
 
 /**
  * The constructor and setters used when an activity builds a TextView in code.
- * {@code setText} stays a native: the label reads the string stored on the object.
  */
 public class TextView extends View {
+    protected CharSequence text;
     protected float textSize;
     protected int textColor;
     protected int gravity;
 
     public TextView(Context context) {
         super(context);
+    }
+
+    public void setText(CharSequence text) {
+        this.text = text;
+    }
+
+    public CharSequence getText() {
+        return text;
     }
 
     public void setTextSize(float size) {

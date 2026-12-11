@@ -71,8 +71,8 @@ static int views_from_xml(Runtime *rt, const XmlView *node, JavaObject **out)
             if (object == NULL) {
                 return -1;
             }
-            java_string_set_value(rt, object, node->text);
-            if (native_views_set_id(object, node->id) != 0 ||
+            if (native_views_set_text(rt, object, node->text) != 0 ||
+                native_views_set_id(object, node->id) != 0 ||
                 set_constraint(object, "constraintTop", node->constraint_top) != 0 ||
                 set_constraint(object, "constraintBottom", node->constraint_bottom) != 0 ||
                 set_constraint(object, "constraintLeft", node->constraint_left) != 0 ||

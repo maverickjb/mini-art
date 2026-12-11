@@ -313,6 +313,7 @@ $(FRAMEWORK_DEX): $(FRAMEWORK_JAVA) $(HIERARCHY_JAVA) $(ARRAYS_JAVA) $(UNSAFE_JA
 		$(BUILD)/javac-stubs/android/content/ContextThemeWrapper.class \
 		$(BUILD)/framework-classes/android/content/
 	cp $(BUILD)/javac-stubs/android/view/View.class \
+		$(BUILD)/javac-stubs/android/view/View\$$OnClickListener.class \
 		$(BUILD)/javac-stubs/android/view/ViewGroup.class \
 		$(BUILD)/javac-stubs/android/view/SurfaceView.class \
 		$(BUILD)/framework-classes/android/view/

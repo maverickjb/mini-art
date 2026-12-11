@@ -38,6 +38,32 @@ int native_views_set_id(JavaObject *object, uint32_t id)
     return java_object_set_field(object, "Landroid/view/View;", "mID", stored);
 }
 
+int native_views_set_text(Runtime *rt, JavaObject *object, const char *text)
+{
+    JavaObject *value;
+    JValue stored;
+
+    value = native_new_string(rt, text != NULL ? text : "");
+    if (value == NULL) {
+        return -1;
+    }
+    memset(&stored, 0, sizeof(stored));
+    stored.l = value;
+    return java_object_set_field(object, "Landroid/widget/TextView;", "text", stored);
+}
+
+char *native_views_text_utf8(const JavaObject *object)
+{
+    JValue stored;
+
+    memset(&stored, 0, sizeof(stored));
+    if (java_object_get_field(object, "Landroid/widget/TextView;", "text", &stored) != 0 ||
+        !java_object_check(stored.l)) {
+        return NULL;
+    }
+    return java_string_utf8(stored.l);
+}
+
 int native_views_has_id(const JavaObject *object, uint32_t id)
 {
     JValue stored;
@@ -164,8 +190,8 @@ static void build_views(void *parent, const XmlView *node)
             if (object == NULL) {
                 continue;
             }
-            java_string_set_value(rt, object, node->text);
-            if (native_views_set_id(object, node->id) != 0) {
+            if (native_views_set_text(rt, object, node->text) != 0 ||
+                native_views_set_id(object, node->id) != 0) {
                 continue;
             }
             if (node->kind == XML_VIEW_BUTTON) {
@@ -296,7 +322,7 @@ static void show_java_views(void *parent, JavaObject *view, JavaObject *containe
             int has_background;
 
             {
-                char *label = java_string_utf8(view);
+                char *label = native_views_text_utf8(view);
                 const char *text = label != NULL ? label : "";
 
                 if (strcmp(class_desc, "Landroid/widget/Button;") == 0) {
@@ -433,8 +459,7 @@ static int native_set_content_view_object(Runtime *rt, const JValue *args, uint3
     JValue stored;
 
     (void)result;
-    if (argc < 2 || !java_object_check(args[0].l) || !java_object_check(args[1].l) ||
-        java_object_set_field(args[0].l, NULL, "content", args[1]) != 0) {
+    if (argc < 2 || !java_object_check(args[0].l) || !java_object_check(args[1].l)) {
         return -1;
     }
     ui_content_on_click(on_button_click);
