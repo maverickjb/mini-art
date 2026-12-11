@@ -6,28 +6,36 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define TOAST_MAGIC 0x54534f54u
+/* CENTER_HORIZONTAL | BOTTOM — mirrors Toast.java field default when <init> is skipped. */
+#define TOAST_DEFAULT_GRAVITY 0x0051
 
-struct Toast {
-    uint32_t magic;
-    int32_t duration;
-    char message[256];
-};
-
-static int toast_new(Runtime *rt, const char *text, int32_t duration, JValue *result)
+static int toast_new(Runtime *rt, JavaObject *text, int32_t duration, JValue *result)
 {
-    struct Toast *toast;
+    JavaObject *toast;
+    JValue stored;
 
-    if (text == NULL || result == NULL) {
+    if (result == NULL) {
         return -1;
     }
-    toast = runtime_alloc(rt, sizeof(*toast));
+    toast = java_object_new(rt, "Landroid/widget/Toast;");
     if (toast == NULL) {
         return -1;
     }
-    toast->magic = TOAST_MAGIC;
-    toast->duration = duration;
-    snprintf(toast->message, sizeof(toast->message), "%s", text);
+    memset(&stored, 0, sizeof(stored));
+    stored.l = text;
+    if (java_object_set_field(toast, NULL, "mText", stored) != 0) {
+        return -1;
+    }
+    memset(&stored, 0, sizeof(stored));
+    stored.i = duration;
+    if (java_object_set_field(toast, NULL, "mDuration", stored) != 0) {
+        return -1;
+    }
+    memset(&stored, 0, sizeof(stored));
+    stored.i = TOAST_DEFAULT_GRAVITY;
+    if (java_object_set_field(toast, NULL, "mGravity", stored) != 0) {
+        return -1;
+    }
     memset(result, 0, sizeof(*result));
     result->l = toast;
     return 0;
@@ -36,6 +44,7 @@ static int toast_new(Runtime *rt, const char *text, int32_t duration, JValue *re
 static int native_toast_make_text(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     const char *text;
+    JavaObject *message;
 
     if (argc < 3 || result == NULL) {
         return -1;
@@ -47,7 +56,11 @@ static int native_toast_make_text(Runtime *rt, const JValue *args, uint32_t argc
         fprintf(stderr, "resource string %#x not found\n", (unsigned)args[1].i);
         return -1;
     }
-    return toast_new(rt, text, args[2].i, result);
+    message = native_new_string(rt, text);
+    if (message == NULL) {
+        return -1;
+    }
+    return toast_new(rt, message, args[2].i, result);
 }
 
 static int native_toast_make_char_sequence(Runtime *rt, const JValue *args, uint32_t argc,
@@ -55,7 +68,6 @@ static int native_toast_make_char_sequence(Runtime *rt, const JValue *args, uint
 {
     char *encoded = NULL;
     const char *text;
-    int rc;
 
     if (argc < 3 || result == NULL || !java_object_check(args[1].l)) {
         return -1;
@@ -63,26 +75,52 @@ static int native_toast_make_char_sequence(Runtime *rt, const JValue *args, uint
     encoded = java_string_utf8(args[1].l);
     text = encoded != NULL ? encoded : "";
     fprintf(stderr, "Toast.makeText %s duration=%d\n", text, args[2].i);
-    rc = toast_new(rt, text, args[2].i, result);
     free(encoded);
-    return rc;
+    return toast_new(rt, args[1].l, args[2].i, result);
 }
 
 static int native_toast_show(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
-    struct Toast *toast;
+    JavaObject *toast;
+    JValue stored;
+    char *message = NULL;
+    int32_t duration = 0;
+    int32_t gravity = TOAST_DEFAULT_GRAVITY;
+    int32_t x_offset = 0;
+    int32_t y_offset = 0;
+    int rc;
 
     (void)rt;
     (void)result;
-    if (argc < 1 || args[0].l == NULL) {
+    if (argc < 1 || !java_object_check(args[0].l)) {
         return -1;
     }
     toast = args[0].l;
-    if (toast->magic != TOAST_MAGIC) {
-        return -1;
+    memset(&stored, 0, sizeof(stored));
+    if (java_object_get_field(toast, NULL, "mText", &stored) == 0 && java_object_check(stored.l)) {
+        message = java_string_utf8(stored.l);
     }
-    fprintf(stderr, "Toast.show: %s\n", toast->message);
-    if (ui_show_toast(toast->message, toast->duration) != 0) {
+    memset(&stored, 0, sizeof(stored));
+    if (java_object_get_field(toast, NULL, "mDuration", &stored) == 0) {
+        duration = stored.i;
+    }
+    memset(&stored, 0, sizeof(stored));
+    if (java_object_get_field(toast, NULL, "mGravity", &stored) == 0) {
+        gravity = stored.i;
+    }
+    memset(&stored, 0, sizeof(stored));
+    if (java_object_get_field(toast, NULL, "mXOffset", &stored) == 0) {
+        x_offset = stored.i;
+    }
+    memset(&stored, 0, sizeof(stored));
+    if (java_object_get_field(toast, NULL, "mYOffset", &stored) == 0) {
+        y_offset = stored.i;
+    }
+    fprintf(stderr, "Toast.show: %s gravity=%#x\n", message != NULL ? message : "",
+            (unsigned)gravity);
+    rc = ui_show_toast(message != NULL ? message : "", duration, gravity, x_offset, y_offset);
+    free(message);
+    if (rc != 0) {
         fprintf(stderr, "toast window failed\n");
         return -1;
     }

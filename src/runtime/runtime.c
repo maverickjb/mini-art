@@ -419,7 +419,12 @@ ArtField *runtime_resolve_field(Runtime *rt, DexFile *dex, uint32_t field_idx)
             return field;
         }
     }
+    /* Prefer the DEX owner, then any inherited instance field of the same name.
+     * Some APKs compile against stubs that name a subclass as the field class. */
     field = class_linker_find_instance(klass, class_desc, name);
+    if (field == NULL) {
+        field = class_linker_find_instance(klass, NULL, name);
+    }
     if (field != NULL) {
         *resolved = field;
         return field;

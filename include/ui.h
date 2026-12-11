@@ -3,11 +3,19 @@
 
 #include <stdint.h>
 
-/* duration is Toast.LENGTH_SHORT (0) or Toast.LENGTH_LONG (1). */
-int ui_show_toast(const char *text, int32_t duration);
+/* duration is Toast.LENGTH_SHORT (0) or Toast.LENGTH_LONG (1).
+ * gravity/x_offset/y_offset come from Toast Java fields (Android Gravity bits). */
+int ui_show_toast(const char *text, int32_t duration, int32_t gravity, int32_t x_offset,
+                  int32_t y_offset);
 
 void *ui_content_begin(void);
 void *ui_content_box(void *parent, int horizontal);
+/* Android Gravity bits → LVGL flex main/cross alignment. */
+void ui_content_set_gravity(void *box, int gravity, int horizontal);
+void ui_content_set_padding(void *obj, int left, int top, int right, int bottom);
+/* width/height: MATCH_PARENT (-1), WRAP_CONTENT (-2), or px. */
+void ui_content_apply_layout(void *widget, int width, int height, int left, int top, int right,
+                             int bottom);
 void *ui_content_label(void *parent, const char *text);
 void *ui_content_label_centered(void *parent, const char *text);
 void ui_content_set_background(void *obj, uint32_t argb);

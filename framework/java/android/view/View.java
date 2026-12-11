@@ -14,6 +14,11 @@ public class View {
     protected Context context;
     protected int backgroundColor;
     protected int mID;
+    protected int mPaddingLeft;
+    protected int mPaddingTop;
+    protected int mPaddingRight;
+    protected int mPaddingBottom;
+    protected ViewGroup.LayoutParams mLayoutParams;
     protected OnClickListener mOnClickListener;
 
     public View(Context context) {
@@ -22,6 +27,21 @@ public class View {
 
     public void setBackgroundColor(int color) {
         this.backgroundColor = color;
+    }
+
+    public void setPadding(int left, int top, int right, int bottom) {
+        mPaddingLeft = left;
+        mPaddingTop = top;
+        mPaddingRight = right;
+        mPaddingBottom = bottom;
+    }
+
+    public void setLayoutParams(ViewGroup.LayoutParams params) {
+        mLayoutParams = params;
+    }
+
+    public ViewGroup.LayoutParams getLayoutParams() {
+        return mLayoutParams;
     }
 
     public void setOnClickListener(OnClickListener listener) {

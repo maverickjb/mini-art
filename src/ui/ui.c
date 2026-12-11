@@ -217,6 +217,81 @@ void *ui_content_box(void *parent, int horizontal)
     return box;
 }
 
+void ui_content_set_gravity(void *box, int gravity, int horizontal)
+{
+    lv_flex_align_t main_place = LV_FLEX_ALIGN_START;
+    lv_flex_align_t cross_place = LV_FLEX_ALIGN_START;
+    int axis_h = gravity & 0x07;
+    int axis_v = gravity & 0x70;
+
+    if (box == NULL) {
+        return;
+    }
+    if (horizontal) {
+        if (axis_h == 0x01) {
+            main_place = LV_FLEX_ALIGN_CENTER;
+        } else if (axis_h == 0x05) {
+            main_place = LV_FLEX_ALIGN_END;
+        }
+        if (axis_v == 0x10) {
+            cross_place = LV_FLEX_ALIGN_CENTER;
+        } else if (axis_v == 0x50) {
+            cross_place = LV_FLEX_ALIGN_END;
+        }
+    } else {
+        if (axis_v == 0x10) {
+            main_place = LV_FLEX_ALIGN_CENTER;
+        } else if (axis_v == 0x50) {
+            main_place = LV_FLEX_ALIGN_END;
+        }
+        if (axis_h == 0x01) {
+            cross_place = LV_FLEX_ALIGN_CENTER;
+        } else if (axis_h == 0x05) {
+            cross_place = LV_FLEX_ALIGN_END;
+        }
+    }
+    lv_obj_set_flex_align(box, main_place, cross_place, cross_place);
+}
+
+void ui_content_set_padding(void *obj, int left, int top, int right, int bottom)
+{
+    if (obj == NULL) {
+        return;
+    }
+    lv_obj_set_style_pad_left(obj, left, 0);
+    lv_obj_set_style_pad_top(obj, top, 0);
+    lv_obj_set_style_pad_right(obj, right, 0);
+    lv_obj_set_style_pad_bottom(obj, bottom, 0);
+}
+
+void ui_content_apply_layout(void *widget, int width, int height, int left, int top, int right,
+                             int bottom)
+{
+    if (widget == NULL) {
+        return;
+    }
+    if (width == -1) {
+        lv_obj_set_width(widget, lv_pct(100));
+    } else if (width == -2) {
+        lv_obj_set_width(widget, LV_SIZE_CONTENT);
+        lv_obj_set_flex_grow(widget, 0);
+    } else if (width > 0) {
+        lv_obj_set_width(widget, width);
+        lv_obj_set_flex_grow(widget, 0);
+    }
+    if (height == -1) {
+        lv_obj_set_height(widget, lv_pct(100));
+    } else if (height == -2) {
+        lv_obj_set_height(widget, LV_SIZE_CONTENT);
+    } else if (height > 0) {
+        lv_obj_set_height(widget, height);
+    }
+    lv_obj_set_style_margin_left(widget, left, 0);
+    lv_obj_set_style_margin_top(widget, top, 0);
+    lv_obj_set_style_margin_right(widget, right, 0);
+    lv_obj_set_style_margin_bottom(widget, bottom, 0);
+}
+
 void *ui_content_label(void *parent, const char *text)
 {
     lv_obj_t *label;
@@ -273,7 +348,6 @@ void *ui_content_label_styled(void *parent, const char *text, uint32_t argb, flo
     lv_obj_t *label;
     char shown[64];
     int horizontal = gravity & 0x07;
-    int vertical = gravity & 0x70;
     const lv_font_t *font = font_for_size(size);
     lv_text_align_t align = LV_TEXT_ALIGN_LEFT;
 
@@ -281,17 +355,7 @@ void *ui_content_label_styled(void *parent, const char *text, uint32_t argb, flo
         return NULL;
     }
     display_text(text, shown, sizeof shown);
-    /* Gravity.CENTER is CENTER_HORIZONTAL (1) plus CENTER_VERTICAL (0x10). */
-    if (horizontal == 0x01 && vertical == 0x10) {
-        lv_obj_set_layout(parent, LV_LAYOUT_NONE);
-        label = lv_label_create(parent);
-        lv_label_set_text(label, shown);
-        lv_obj_set_style_text_font(label, font, 0);
-        lv_obj_set_style_text_color(label, lv_color_hex(argb & 0x00ffffffu), 0);
-        lv_obj_set_style_bg_opa(label, LV_OPA_TRANSP, 0);
-        lv_obj_align(label, LV_ALIGN_CENTER, 0, 0);
-        return label;
-    }
+    /* TextView gravity aligns text inside the view; parent flex places the view. */
     if (horizontal == 0x05) {
         align = LV_TEXT_ALIGN_RIGHT;
     } else if (horizontal == 0x01) {
@@ -299,7 +363,7 @@ void *ui_content_label_styled(void *parent, const char *text, uint32_t argb, flo
     }
     label = lv_label_create(parent);
     lv_label_set_text(label, shown);
-    lv_obj_set_width(label, lv_pct(100));
+    lv_obj_set_width(label, LV_SIZE_CONTENT);
     lv_obj_set_style_min_height(label, 36, 0);
     lv_obj_set_style_text_font(label, font, 0);
     lv_obj_set_style_text_color(label, lv_color_hex(argb & 0x00ffffffu), 0);
@@ -320,7 +384,8 @@ void *ui_content_button(void *parent, const char *text, void *user)
     lv_obj_set_flex_grow(button, 1);
     lv_obj_set_height(button, lv_pct(100));
     lv_obj_set_style_bg_color(button, lv_color_hex(0x1c1c1c), 0);
-    lv_obj_set_style_pad_all(button, 0, 0);
+    lv_obj_set_style_pad_hor(button, 24, 0);
+    lv_obj_set_style_pad_ver(button, 12, 0);
     lv_obj_remove_flag(button, LV_OBJ_FLAG_SCROLLABLE);
     char shown[64];
 

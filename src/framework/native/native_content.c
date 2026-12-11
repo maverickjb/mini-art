@@ -301,6 +301,58 @@ static int linear_is_horizontal(const JavaObject *view)
     return link.i == 0;
 }
 
+static int field_int(const JavaObject *object, const char *name, int32_t *out)
+{
+    JValue link;
+
+    memset(&link, 0, sizeof(link));
+    if (java_object_get_field(object, NULL, name, &link) != 0) {
+        return -1;
+    }
+    *out = link.i;
+    return 0;
+}
+
+static void apply_view_padding(void *widget, const JavaObject *view)
+{
+    int32_t left = 0;
+    int32_t top = 0;
+    int32_t right = 0;
+    int32_t bottom = 0;
+
+    field_int(view, "mPaddingLeft", &left);
+    field_int(view, "mPaddingTop", &top);
+    field_int(view, "mPaddingRight", &right);
+    field_int(view, "mPaddingBottom", &bottom);
+    ui_content_set_padding(widget, left, top, right, bottom);
+}
+
+static void apply_layout_params(void *widget, const JavaObject *view)
+{
+    JValue stored;
+    JavaObject *params;
+    int32_t width = -2;
+    int32_t height = -2;
+    int32_t left = 0;
+    int32_t top = 0;
+    int32_t right = 0;
+    int32_t bottom = 0;
+
+    memset(&stored, 0, sizeof(stored));
+    if (java_object_get_field(view, NULL, "mLayoutParams", &stored) != 0 ||
+        !java_object_check(stored.l)) {
+        return;
+    }
+    params = stored.l;
+    field_int(params, "width", &width);
+    field_int(params, "height", &height);
+    field_int(params, "leftMargin", &left);
+    field_int(params, "topMargin", &top);
+    field_int(params, "rightMargin", &right);
+    field_int(params, "bottomMargin", &bottom);
+    ui_content_apply_layout(widget, width, height, left, top, right, bottom);
+}
+
 static int group_child_count(Runtime *rt, JavaObject *parent, int32_t *out)
 {
     ArtMethod *method;
@@ -366,16 +418,17 @@ static void show_java_views(Runtime *rt, void *parent, JavaObject *view)
         if (strcmp(class_desc, "Landroid/widget/Button;") == 0) {
             widget = ui_content_button(parent, text, view);
         } else if (text_view_style(view, &color, &size, &gravity, &background, &has_background)) {
-            if (has_background) {
-                ui_content_set_background(parent, background);
-            }
             fprintf(stderr, "TextView style size=%g color=%#x bg=%#x gravity=%#x\n", size, color,
                     has_background ? background : 0u, gravity);
             widget = ui_content_label_styled(parent, text, color, size, gravity);
+            if (has_background) {
+                ui_content_set_background(widget, background);
+            }
         } else {
             widget = ui_content_label(parent, text);
         }
         free(label);
+        apply_layout_params(widget, view);
         native_views_set_widget(view, widget);
         return;
     }
@@ -383,8 +436,19 @@ static void show_java_views(Runtime *rt, void *parent, JavaObject *view)
         return;
     }
     {
-        void *box = ui_content_box(parent, linear_is_horizontal(view));
+        int horizontal = linear_is_horizontal(view);
+        int32_t gravity = 0;
+        int32_t bg = 0;
+        void *box = ui_content_box(parent, horizontal);
 
+        field_int(view, "mGravity", &gravity);
+        ui_content_set_gravity(box, gravity, horizontal);
+        apply_view_padding(box, view);
+        if (field_int(view, "backgroundColor", &bg) == 0 &&
+            java_object_has_field(view, NULL, "backgroundColor")) {
+            ui_content_set_background(box, (uint32_t)bg);
+        }
+        apply_layout_params(box, view);
         if (group_child_count(rt, view, &count) != 0) {
             return;
         }
