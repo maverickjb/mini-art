@@ -1,5 +1,6 @@
 #include "java_object.h"
 
+#include "art_field.h"
 #include "class_linker.h"
 
 #include <pthread.h>
@@ -10,13 +11,6 @@
 #include <string.h>
 
 #define JAVA_OBJECT_MAGIC 0x4a4f424au
-
-struct FieldSlot {
-    const char *owner;
-    const char *name;
-    JValue value;
-    struct FieldSlot *next;
-};
 
 struct ObjectMonitor {
     pthread_mutex_t mu;
@@ -29,7 +23,8 @@ struct ObjectMonitor {
 struct JavaObject {
     uint32_t magic;
     ArtClass *klass;
-    struct FieldSlot *fields;
+    JValue *field_values;
+    uint8_t *field_set;
     ArtClass *represented_class;
     struct ObjectMonitor *monitor;
     /* Identity hash lives here, not in shadow$_monitor_. Monitors use ObjectMonitor. */
@@ -50,6 +45,7 @@ JavaObject *java_object_new(Runtime *rt, const char *class_desc)
 {
     JavaObject *object;
     ArtClass *klass;
+    uint32_t count;
 
     klass = runtime_ensure_class(rt, class_desc);
     if (klass == NULL) {
@@ -61,6 +57,18 @@ JavaObject *java_object_new(Runtime *rt, const char *class_desc)
     }
     object->magic = JAVA_OBJECT_MAGIC;
     object->klass = klass;
+    count = class_linker_instance_field_count(klass);
+    if (count > 0) {
+        object->field_values = calloc(count, sizeof(*object->field_values));
+        object->field_set = calloc(count, sizeof(*object->field_set));
+        if (object->field_values == NULL || object->field_set == NULL) {
+            free(object->field_values);
+            free(object->field_set);
+            free(object);
+            return NULL;
+        }
+    }
+
     return object;
 }
 
@@ -246,7 +254,7 @@ static int store_utf16(uint16_t *units, const unsigned char *text)
     return 0;
 }
 
-/* The char[] is mini-art's copy. Android 9 String does not declare this field. */
+/* Stores UTF-16 units in String.value (declared for mini-art in framework.dex). */
 void java_string_set_value(Runtime *rt, JavaObject *object, const char *text)
 {
     int units;
@@ -380,45 +388,52 @@ uint32_t java_object_identity_hash_code(JavaObject *object)
     return hash;
 }
 
-static int field_slot_matches(const struct FieldSlot *slot, const char *owner, const char *name)
+int java_object_set_art_field(JavaObject *object, ArtField *field, JValue value)
 {
-    if (strcmp(slot->name, name) != 0) {
+    if (!java_object_check(object) || field == NULL || object->field_values == NULL ||
+        object->field_set == NULL || field->slot >= class_linker_instance_field_count(object->klass)) {
+        return -1;
+    }
+    object->field_values[field->slot] = value;
+    object->field_set[field->slot] = 1;
+    return 0;
+}
+
+int java_object_get_art_field(const JavaObject *object, ArtField *field, JValue *out)
+{
+    if (out != NULL) {
+        memset(out, 0, sizeof(*out));
+    }
+    if (!java_object_check(object) || field == NULL) {
+        return -1;
+    }
+    if (object->field_values == NULL ||
+        field->slot >= class_linker_instance_field_count(object->klass)) {
         return 0;
     }
-    if (owner == NULL) {
-        return 1;
+    if (out != NULL) {
+        *out = object->field_values[field->slot];
     }
-    return slot->owner != NULL && strcmp(slot->owner, owner) == 0;
+    return 0;
 }
 
 int java_object_set_field(JavaObject *object, const char *owner, const char *name, JValue value)
 {
-    struct FieldSlot *slot;
+    ArtField *field;
 
     if (!java_object_check(object) || name == NULL) {
         return -1;
     }
-    for (slot = object->fields; slot != NULL; slot = slot->next) {
-        if (field_slot_matches(slot, owner, name)) {
-            slot->value = value;
-            return 0;
-        }
-    }
-    slot = calloc(1, sizeof(*slot));
-    if (slot == NULL) {
+    field = class_linker_find_instance(object->klass, owner, name);
+    if (field == NULL) {
         return -1;
     }
-    slot->owner = owner;
-    slot->name = name;
-    slot->value = value;
-    slot->next = object->fields;
-    object->fields = slot;
-    return 0;
+    return java_object_set_art_field(object, field, value);
 }
 
 int java_object_get_field(const JavaObject *object, const char *owner, const char *name, JValue *out)
 {
-    struct FieldSlot *slot;
+    ArtField *field;
 
     if (out != NULL) {
         memset(out, 0, sizeof(*out));
@@ -426,30 +441,26 @@ int java_object_get_field(const JavaObject *object, const char *owner, const cha
     if (!java_object_check(object) || name == NULL) {
         return -1;
     }
-    for (slot = object->fields; slot != NULL; slot = slot->next) {
-        if (field_slot_matches(slot, owner, name)) {
-            if (out != NULL) {
-                *out = slot->value;
-            }
-            return 0;
-        }
+    field = class_linker_find_instance(object->klass, owner, name);
+    if (field == NULL) {
+        return 0;
     }
-    return 0;
+    return java_object_get_art_field(object, field, out);
 }
 
 int java_object_has_field(const JavaObject *object, const char *owner, const char *name)
 {
-    struct FieldSlot *slot;
+    ArtField *field;
 
     if (!java_object_check(object) || name == NULL) {
         return 0;
     }
-    for (slot = object->fields; slot != NULL; slot = slot->next) {
-        if (field_slot_matches(slot, owner, name)) {
-            return 1;
-        }
+    field = class_linker_find_instance(object->klass, owner, name);
+    if (field == NULL || object->field_set == NULL ||
+        field->slot >= class_linker_instance_field_count(object->klass)) {
+        return 0;
     }
-    return 0;
+    return object->field_set[field->slot] != 0;
 }
 
 void java_object_set_represented_class(JavaObject *object, ArtClass *klass)

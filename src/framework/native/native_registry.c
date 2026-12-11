@@ -504,7 +504,6 @@ static int define_time_unit(Runtime *rt, const char *name, int32_t ordinal)
     if (unit == NULL || label == NULL) {
         return -1;
     }
-    java_string_set_value(rt, unit, name);
     memset(&stored, 0, sizeof(stored));
     stored.l = label;
     if (java_object_set_field(unit, NULL, "name", stored) != 0) {

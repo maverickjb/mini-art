@@ -262,6 +262,7 @@ $(FRAMEWORK_DEX): $(FRAMEWORK_JAVA) $(HIERARCHY_JAVA) $(ARRAYS_JAVA) $(UNSAFE_JA
 		-d $(BUILD)/framework-classes $(BUILD)/aosp-javac/sun/misc/Unsafe.java
 	sed -e 's/Charset.forNameUEE(charsetName)/Charset.forName(charsetName)/' \
 	    -e 's/Pattern.fastSplit(regex, this, limit)/null/' \
+	    -e 's|// private final char value\[\];|private char[] value;|' \
 	    $(STRING_JAVA) > $(BUILD)/aosp-javac/java/lang/String.java
 	sed -e 's/cons = Console.console();/cons = null;/' \
 	    -e 's/Runtime.runFinalizersOnExit(value);/Runtime.getRuntime().runFinalization();/' \

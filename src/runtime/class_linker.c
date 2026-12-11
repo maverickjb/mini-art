@@ -21,10 +21,10 @@ enum {
     CLASS_INIT_FAILED = 3
 };
 
-/* static_fields[i] describes static_values[i]. declared_instance_fields is a
- * linked list of fields this class declares (not yet a flattened layout).
- * init_state is NONE, RUNNING while this initialization is already on the stack,
- * DONE, or FAILED. */
+/* static_fields[i] describes static_values[i]. own_instance_fields are this
+ * class's DEX instance fields; instance_fields is the flattened layout for
+ * objects (super fields then own). init_state is NONE, RUNNING while this
+ * initialization is already on the stack, DONE, or FAILED. */
 struct ArtClass {
     const char *descriptor;
     const char *superclass;
@@ -35,7 +35,11 @@ struct ArtClass {
     JValue *static_values;
     struct DexEncodedValue *static_initial;
     uint32_t static_count;
-    ArtField *declared_instance_fields;
+    ArtField *own_instance_fields;
+    uint32_t own_instance_count;
+    ArtField *instance_fields;
+    uint32_t instance_field_count;
+    int instances_flat;
     int init_state;
     ArtClassInitFn native_clinit;
     int kind;
@@ -95,18 +99,13 @@ void class_linker_destroy(ClassLinker *linker)
     }
     while (linker->all != NULL) {
         ArtClass *next = linker->all->next;
-        ArtField *field;
 
         free(linker->all->methods);
         free(linker->all->static_fields);
         free(linker->all->static_values);
         free(linker->all->static_initial);
-        field = linker->all->declared_instance_fields;
-        while (field != NULL) {
-            ArtField *field_next = field->next;
-            free(field);
-            field = field_next;
-        }
+        free(linker->all->own_instance_fields);
+        free(linker->all->instance_fields);
         if (linker->all->descriptor_owned) {
             free((char *)linker->all->descriptor);
         }
@@ -147,7 +146,6 @@ static ArtClass *create_class(ClassLinker *linker, const char *descriptor, const
                               uint32_t static_count, const struct DexField *instances,
                               uint32_t instance_count, const struct DexDeclaredMethod *methods,
                               uint32_t method_count, int kind);
-
 static int descriptor_ok(const char *descriptor)
 {
     if (descriptor == NULL || descriptor[0] == '\0') {
@@ -334,6 +332,7 @@ static int fill_statics(ArtClass *klass, const struct DexField *statics, uint32_
         }
         for (i = 0; i < count; i++) {
             fields[i].declaring = klass;
+            fields[i].owner = klass->descriptor;
             fields[i].name = statics[i].name;
             fields[i].type = statics[i].type;
             fields[i].access_flags = statics[i].access_flags;
@@ -388,83 +387,173 @@ ArtField *class_linker_find_static_type(ArtClass *klass, const char *type)
     return NULL;
 }
 
-static void clear_declared_instance_fields(ArtClass *klass)
+static void clear_own_instance_fields(ArtClass *klass)
 {
-    ArtField *field;
-
     if (klass == NULL) {
         return;
     }
-    field = klass->declared_instance_fields;
-    while (field != NULL) {
-        ArtField *next = field->next;
-        free(field);
-        field = next;
-    }
-    klass->declared_instance_fields = NULL;
+    free(klass->own_instance_fields);
+    klass->own_instance_fields = NULL;
+    klass->own_instance_count = 0;
+    free(klass->instance_fields);
+    klass->instance_fields = NULL;
+    klass->instance_field_count = 0;
+    klass->instances_flat = 0;
 }
 
-static int fill_declared_instance_fields(ArtClass *klass, const struct DexField *instances,
-                                         uint32_t count)
+static int fill_own_instance_fields(ArtClass *klass, const struct DexField *instances,
+                                    uint32_t count)
 {
-    ArtField *head = NULL;
-    ArtField **tail = &head;
+    ArtField *fields = NULL;
     uint32_t i;
 
     if (klass == NULL) {
         return -1;
     }
-    for (i = 0; i < count; i++) {
-        ArtField *field = calloc(1, sizeof(*field));
-
-        if (field == NULL) {
-            while (head != NULL) {
-                ArtField *next = head->next;
-                free(head);
-                head = next;
-            }
+    if (count > 0) {
+        fields = calloc(count, sizeof(*fields));
+        if (fields == NULL) {
             return -1;
         }
-        field->declaring = klass;
-        field->name = instances[i].name;
-        field->type = instances[i].type;
-        field->access_flags = instances[i].access_flags;
-        field->slot = i;
-        field->kind = instances[i].kind;
-        *tail = field;
-        tail = &field->next;
+        for (i = 0; i < count; i++) {
+            fields[i].declaring = klass;
+            fields[i].owner = klass->descriptor;
+            fields[i].name = instances[i].name;
+            fields[i].type = instances[i].type;
+            fields[i].access_flags = instances[i].access_flags;
+            fields[i].slot = i;
+            fields[i].kind = instances[i].kind;
+        }
     }
-    clear_declared_instance_fields(klass);
-    klass->declared_instance_fields = head;
+    clear_own_instance_fields(klass);
+    klass->own_instance_fields = fields;
+    klass->own_instance_count = count;
     return 0;
 }
 
-ArtField *class_linker_declared_instance_fields(const ArtClass *klass)
+static int flatten_instance_fields(ArtClass *klass)
 {
-    return klass != NULL ? klass->declared_instance_fields : NULL;
+    ArtClass *super = NULL;
+    ArtField *fields = NULL;
+    uint32_t super_count = 0;
+    uint32_t total;
+    uint32_t i;
+
+    if (klass == NULL) {
+        return -1;
+    }
+    if (klass->instances_flat) {
+        return 0;
+    }
+    if (klass->superclass != NULL) {
+        super = klass->super;
+        if (super == NULL) {
+            return -1;
+        }
+        if (flatten_instance_fields(super) != 0) {
+            return -1;
+        }
+        super_count = super->instance_field_count;
+    }
+    total = super_count + klass->own_instance_count;
+    if (total > 0) {
+        fields = calloc(total, sizeof(*fields));
+        if (fields == NULL) {
+            return -1;
+        }
+        for (i = 0; i < super_count; i++) {
+            fields[i] = super->instance_fields[i];
+        }
+        for (i = 0; i < klass->own_instance_count; i++) {
+            fields[super_count + i] = klass->own_instance_fields[i];
+            fields[super_count + i].slot = super_count + i;
+        }
+    }
+    free(klass->instance_fields);
+    klass->instance_fields = fields;
+    klass->instance_field_count = total;
+    klass->instances_flat = 1;
+    return 0;
 }
 
-ArtField *class_linker_find_declared_instance(const ArtClass *klass, const char *name)
+uint32_t class_linker_instance_field_count(ArtClass *klass)
 {
-    ArtField *field;
+    if (klass == NULL || flatten_instance_fields(klass) != 0) {
+        return 0;
+    }
+    return klass->instance_field_count;
+}
 
-    if (klass == NULL || name == NULL) {
+ArtField *class_linker_find_instance(ArtClass *klass, const char *owner, const char *name)
+{
+    uint32_t i;
+
+    if (klass == NULL || name == NULL || flatten_instance_fields(klass) != 0) {
         return NULL;
     }
-    for (field = klass->declared_instance_fields; field != NULL; field = field->next) {
-        if (field->name != NULL && strcmp(field->name, name) == 0) {
+    for (i = 0; i < klass->instance_field_count; i++) {
+        ArtField *field = &klass->instance_fields[i];
+
+        if (field->name == NULL || strcmp(field->name, name) != 0) {
+            continue;
+        }
+        if (owner == NULL || (field->owner != NULL && strcmp(field->owner, owner) == 0)) {
             return field;
         }
     }
     return NULL;
 }
 
-JValue *class_linker_static_value(ArtField *field)
+ArtField *class_linker_define_instance(ArtClass *klass, const char *owner, const char *name,
+                                       const char *type, int kind)
 {
-    if (field == NULL || field->declaring == NULL || field->slot >= field->declaring->static_count) {
+    ArtField *fields;
+    ArtField *existing;
+    uint32_t count;
+    const char *field_owner;
+
+    if (klass == NULL || name == NULL) {
         return NULL;
     }
-    return &field->declaring->static_values[field->slot];
+    existing = class_linker_find_instance(klass, owner, name);
+    if (existing != NULL) {
+        return existing;
+    }
+    if (flatten_instance_fields(klass) != 0) {
+        return NULL;
+    }
+    field_owner = owner != NULL ? owner : klass->descriptor;
+    count = klass->instance_field_count + 1;
+    fields = realloc(klass->instance_fields, count * sizeof(*fields));
+    if (fields == NULL) {
+        return NULL;
+    }
+    klass->instance_fields = fields;
+    memset(&fields[count - 1], 0, sizeof(fields[count - 1]));
+    fields[count - 1].declaring = klass;
+    fields[count - 1].owner = field_owner;
+    fields[count - 1].name = name;
+    fields[count - 1].type = type != NULL ? type : "Ljava/lang/Object;";
+    fields[count - 1].slot = count - 1;
+    fields[count - 1].kind = kind;
+    klass->instance_field_count = count;
+    klass->instances_flat = 1;
+    return &fields[count - 1];
+}
+
+JValue *class_linker_static_value(ArtField *field)
+{
+    ArtClass *klass;
+
+    if (field == NULL || field->declaring == NULL) {
+        return NULL;
+    }
+    klass = field->declaring;
+    if (klass->static_fields == NULL || field < klass->static_fields ||
+        field >= klass->static_fields + klass->static_count) {
+        return NULL;
+    }
+    return &klass->static_values[field->slot];
 }
 
 int class_linker_init_status(const ArtClass *klass)
@@ -589,15 +678,15 @@ static ArtClass *create_class(ClassLinker *linker, const char *descriptor, const
     klass->kind = kind;
     if (fill_methods(klass, dex, methods, method_count) != 0 ||
         fill_statics(klass, statics, static_count) != 0 ||
-        fill_declared_instance_fields(klass, instances, instance_count) != 0) {
-        clear_declared_instance_fields(klass);
+        fill_own_instance_fields(klass, instances, instance_count) != 0) {
+        clear_own_instance_fields(klass);
         clear_statics(klass);
         free(klass->methods);
         free(klass);
         return NULL;
     }
     if (insert_class(linker, klass) != 0) {
-        clear_declared_instance_fields(klass);
+        clear_own_instance_fields(klass);
         clear_statics(klass);
         free(klass->methods);
         free(klass);
@@ -654,6 +743,7 @@ static int define_static_value(ClassLinker *linker, const char *descriptor, cons
     memset(&fields[count - 1], 0, sizeof(fields[count - 1]));
     memset(&initial[count - 1], 0, sizeof(initial[count - 1]));
     fields[count - 1].declaring = klass;
+    fields[count - 1].owner = klass->descriptor;
     fields[count - 1].name = name;
     fields[count - 1].type = type;
     fields[count - 1].slot = count - 1;
@@ -787,13 +877,6 @@ static int on_dex_class(void *user, const char *descriptor, const char *supercla
         return 0;
     }
     if (existing != NULL) {
-        if (fill_methods(existing, state->dex, methods, method_count) != 0 ||
-            fill_statics(existing, statics, static_count) != 0 ||
-            fill_declared_instance_fields(existing, instances, instance_count) != 0) {
-            state->failed = 1;
-            return -1;
-        }
-        existing->kind = CLASS_KIND_DEX;
         if (existing->descriptor_owned) {
             free((char *)existing->descriptor);
             existing->descriptor_owned = 0;
@@ -802,6 +885,13 @@ static int on_dex_class(void *user, const char *descriptor, const char *supercla
         existing->superclass = superclass;
         existing->super = NULL;
         existing->super_unknown = 0;
+        if (fill_methods(existing, state->dex, methods, method_count) != 0 ||
+            fill_statics(existing, statics, static_count) != 0 ||
+            fill_own_instance_fields(existing, instances, instance_count) != 0) {
+            state->failed = 1;
+            return -1;
+        }
+        existing->kind = CLASS_KIND_DEX;
         attach_nesting(existing, state->dex);
         return 0;
     }
@@ -852,18 +942,13 @@ static void rollback_to(ClassLinker *linker, ArtClass *previous_head)
     }
     while (doomed != NULL) {
         ArtClass *next = doomed->next;
-        ArtField *field;
 
         free(doomed->methods);
         free(doomed->static_fields);
         free(doomed->static_values);
         free(doomed->static_initial);
-        field = doomed->declared_instance_fields;
-        while (field != NULL) {
-            ArtField *field_next = field->next;
-            free(field);
-            field = field_next;
-        }
+        free(doomed->own_instance_fields);
+        free(doomed->instance_fields);
         free(doomed);
         doomed = next;
     }

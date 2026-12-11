@@ -12,16 +12,17 @@ enum {
 };
 
 /* Field metadata. Static values live in declaring->static_values[slot].
- * Instance values still live on the object (FieldSlot list for now). kind is the
- * value shape (INT/WIDE/OBJECT), not static-vs-instance. */
+ * Instance values live in the object's field_values[slot]. owner is the
+ * declaring class descriptor (used by name lookup). kind is the value shape
+ * (INT/WIDE/OBJECT), not static-vs-instance. */
 struct ArtField {
     ArtClass *declaring;
+    const char *owner;
     const char *name;
     const char *type;
     uint32_t access_flags;
     uint32_t slot;
     int kind;
-    struct ArtField *next;
 };
 
 #endif

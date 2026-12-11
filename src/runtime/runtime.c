@@ -389,32 +389,42 @@ ArtField *runtime_resolve_field(Runtime *rt, DexFile *dex, uint32_t field_idx)
 {
     const char *class_desc = NULL;
     const char *name = NULL;
-    ArtField **slot;
+    ArtField **resolved;
     ArtField *field;
     ArtClass *klass;
+    ArtClass *c;
 
     if (rt == NULL || dex == NULL) {
         return NULL;
     }
-    slot = dex_file_resolved_field(dex, field_idx);
-    if (slot == NULL) {
+    resolved = dex_file_resolved_field(dex, field_idx);
+    if (resolved == NULL) {
         return NULL;
     }
-    if (*slot != NULL) {
-        return *slot;
+    if (*resolved != NULL) {
+        return *resolved;
     }
     if (dex_file_field_at(dex, field_idx, &class_desc, &name, NULL) != 0) {
         return NULL;
     }
-    for (klass = class_linker_find(rt->linker, class_desc); klass != NULL;
-         klass = class_linker_super(klass)) {
-        field = class_linker_find_static(klass, name);
+    klass = class_linker_find(rt->linker, class_desc);
+    if (klass == NULL) {
+        fprintf(stderr, "unresolved field %s->%s\n", class_desc, name);
+        return NULL;
+    }
+    for (c = klass; c != NULL; c = class_linker_super(c)) {
+        field = class_linker_find_static(c, name);
         if (field != NULL) {
-            *slot = field;
+            *resolved = field;
             return field;
         }
     }
-    fprintf(stderr, "unresolved static %s->%s\n", class_desc, name);
+    field = class_linker_find_instance(klass, class_desc, name);
+    if (field != NULL) {
+        *resolved = field;
+        return field;
+    }
+    fprintf(stderr, "unresolved field %s->%s\n", class_desc, name);
     return NULL;
 }
 

@@ -22,13 +22,18 @@ const char *class_linker_inner_name(const ArtClass *klass);
 ArtMethod *class_linker_find_declared(const ArtClass *klass, const char *name, const char *proto);
 ArtField *class_linker_find_static(ArtClass *klass, const char *name);
 ArtField *class_linker_find_static_type(ArtClass *klass, const char *type);
-/* Fields declared on this class only (linked list). */
-ArtField *class_linker_declared_instance_fields(const ArtClass *klass);
-ArtField *class_linker_find_declared_instance(const ArtClass *klass, const char *name);
+/* Flattened instance layout size (builds it on first use). */
+uint32_t class_linker_instance_field_count(ArtClass *klass);
+/* Lookup in the flattened layout. owner NULL matches by name only. */
+ArtField *class_linker_find_instance(ArtClass *klass, const char *owner, const char *name);
+/* Append a synthetic instance field onto klass's flattened layout. */
+ArtField *class_linker_define_instance(ArtClass *klass, const char *owner, const char *name,
+                                       const char *type, int kind);
 int class_linker_define_static_int(ClassLinker *linker, const char *descriptor, const char *name,
                                    int32_t value);
 int class_linker_define_static_object(ClassLinker *linker, const char *descriptor,
                                       const char *name, const char *type, void *value);
+/* Non-NULL only when field lives in declaring->static_fields. */
 JValue *class_linker_static_value(ArtField *field);
 /* 0: not started. 1: initializing or initialized. -1: initialization failed. */
 int class_linker_init_status(const ArtClass *klass);

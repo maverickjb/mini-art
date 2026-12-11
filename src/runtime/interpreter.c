@@ -1,5 +1,6 @@
 #include "runtime.h"
 #include "art_field.h"
+#include "class_linker.h"
 #include "java_object.h"
 
 #include <math.h>
@@ -1644,18 +1645,19 @@ static int execute_field(InterpreterFrame *frame, uint16_t instruction, uint8_t 
     unsigned value_reg = (instruction >> 8) & 0x0f;
     unsigned object_reg = instruction >> 12;
     uint16_t field_idx;
-    const char *owner = NULL;
-    const char *name = NULL;
-    const char *type = NULL;
+    ArtField *field;
     JValue object_slot;
     JValue value;
     JavaObject *object;
     FieldValueKind kind = field_value_kind(opcode);
 
-    if (fetch_u16(frame, &field_idx) != 0 ||
-        dex_file_field_at(art_method_dex(frame->method), field_idx, &owner, &name, &type) != 0 ||
-        !field_type_matches(kind, type) || read_register(frame, object_reg, &object_slot) != 0 ||
+    if (fetch_u16(frame, &field_idx) != 0 || read_register(frame, object_reg, &object_slot) != 0 ||
         !java_object_check(object_slot.l)) {
+        return -1;
+    }
+    field = runtime_resolve_field(frame->runtime, art_method_dex(frame->method), field_idx);
+    if (field == NULL || !field_type_matches(kind, field->type) ||
+        class_linker_static_value(field) != NULL) {
         return -1;
     }
     object = object_slot.l;
@@ -1664,9 +1666,9 @@ static int execute_field(InterpreterFrame *frame, uint16_t instruction, uint8_t 
             return -1;
         }
         normalize_field_value(kind, &value);
-        return java_object_set_field(object, owner, name, value);
+        return java_object_set_art_field(object, field, value);
     }
-    if (java_object_get_field(object, owner, name, &value) != 0) {
+    if (java_object_get_art_field(object, field, &value) != 0) {
         return -1;
     }
     return set_register(frame, value_reg, value);
