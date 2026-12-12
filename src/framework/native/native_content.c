@@ -176,38 +176,6 @@ static void on_view_touch(float x, float y, int action)
     }
 }
 
-static void build_views(void *parent, const XmlView *node)
-{
-    Runtime *rt = native_activity_runtime();
-
-    for (; node != NULL; node = node->next) {
-        if (node->kind == XML_VIEW_BUTTON || node->kind == XML_VIEW_TEXT) {
-            const char *class_desc = node->kind == XML_VIEW_BUTTON ? "Landroid/widget/Button;"
-                                                                   : "Landroid/widget/TextView;";
-            JavaObject *object = java_object_new(rt, class_desc);
-            void *widget;
-
-            if (object == NULL) {
-                continue;
-            }
-            if (native_views_set_text(rt, object, node->text) != 0 ||
-                native_views_set_id(object, node->id) != 0) {
-                continue;
-            }
-            if (node->kind == XML_VIEW_BUTTON) {
-                widget = ui_content_button(parent, node->text, object);
-            } else {
-                widget = ui_content_label(parent, node->text);
-            }
-            native_views_set_widget(object, widget);
-            native_views_remember(object);
-        } else {
-            void *box = ui_content_box(parent, node->horizontal);
-            build_views(box, node->child);
-        }
-    }
-}
-
 static void on_button_click(void *user)
 {
     Runtime *rt = native_activity_runtime();
@@ -337,6 +305,7 @@ static void apply_layout_params(void *widget, const JavaObject *view)
     int32_t top = 0;
     int32_t right = 0;
     int32_t bottom = 0;
+    float weight = 0.0f;
 
     memset(&stored, 0, sizeof(stored));
     if (java_object_get_field(view, NULL, "mLayoutParams", &stored) != 0 ||
@@ -350,7 +319,11 @@ static void apply_layout_params(void *widget, const JavaObject *view)
     field_int(params, "topMargin", &top);
     field_int(params, "rightMargin", &right);
     field_int(params, "bottomMargin", &bottom);
-    ui_content_apply_layout(widget, width, height, left, top, right, bottom);
+    memset(&stored, 0, sizeof(stored));
+    if (java_object_get_field(params, NULL, "weight", &stored) == 0) {
+        weight = stored.f;
+    }
+    ui_content_apply_layout(widget, width, height, left, top, right, bottom, weight);
 }
 
 static int group_child_count(Runtime *rt, JavaObject *parent, int32_t *out)
@@ -440,6 +413,7 @@ static void show_java_views(Runtime *rt, void *parent, JavaObject *view)
         int32_t gravity = 0;
         int32_t bg = 0;
         void *box = ui_content_box(parent, horizontal);
+        void *child_parent = box;
 
         field_int(view, "mGravity", &gravity);
         ui_content_set_gravity(box, gravity, horizontal);
@@ -449,14 +423,25 @@ static void show_java_views(Runtime *rt, void *parent, JavaObject *view)
             ui_content_set_background(box, (uint32_t)bg);
         }
         apply_layout_params(box, view);
+        /* Pack wrap-content children so LinearLayout gravity can center the group. */
+        if (gravity != 0) {
+            child_parent = ui_content_pack(box, horizontal);
+        }
         if (group_child_count(rt, view, &count) != 0) {
             return;
         }
         for (i = 0; i < count; i++) {
-            show_java_views(rt, box, group_child_at(rt, view, i));
+            show_java_views(rt, child_parent, group_child_at(rt, view, i));
+        }
+        ui_content_set_gravity(box, gravity, horizontal);
+        if (gravity != 0 && child_parent != box) {
+            ui_content_align_child(box, child_parent, gravity);
         }
     }
 }
+
+static int native_set_content_view_object(Runtime *rt, const JValue *args, uint32_t argc,
+                                          JValue *result);
 
 static int native_set_content_view(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
@@ -467,8 +452,8 @@ static int native_set_content_view(Runtime *rt, const JValue *args, uint32_t arg
     uint8_t *xml = NULL;
     size_t xml_size = 0;
     XmlView *root = NULL;
-    void *screen;
-    void *parent;
+    JavaObject *view = NULL;
+    JValue argv[2];
 
     (void)result;
     if (argc < 2 || native_activity_apk() == NULL) {
@@ -490,21 +475,17 @@ static int native_set_content_view(Runtime *rt, const JValue *args, uint32_t arg
         return -1;
     }
     free(xml);
-    ui_content_on_click(on_button_click);
-    screen = ui_content_begin();
-    if (screen == NULL) {
+    native_views_reset();
+    if (native_inflate_xml_root(rt, root, &view) != 0 || !java_object_check(view)) {
+        fprintf(stderr, "failed to build view tree for %s\n", entry);
         xml_view_free(root);
         return -1;
     }
-    parent = screen;
-    if (root->horizontal) {
-        parent = ui_content_box(screen, 1);
-    }
-    build_views(parent, root->child);
-    fprintf(stderr, "content view: %d widgets\n", native_views_count());
     xml_view_free(root);
-    native_activity_mark_content_open();
-    return 0;
+    memset(argv, 0, sizeof(argv));
+    argv[0] = args[0];
+    argv[1].l = view;
+    return native_set_content_view_object(rt, argv, 2, result);
 }
 
 static int surface_created(Runtime *rt, JavaObject *view)

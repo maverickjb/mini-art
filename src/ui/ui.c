@@ -191,8 +191,10 @@ void *ui_content_begin(void)
     screen = lv_screen_active();
     lv_obj_clean(screen);
     canvas_layer = NULL;
-    box_style(screen, 0);
-    lv_obj_set_flex_grow(screen, 0);
+    /* Screen is a fixed canvas; content roots size themselves with layout params. */
+    lv_obj_set_layout(screen, LV_LAYOUT_NONE);
+    lv_obj_set_style_pad_all(screen, 0, 0);
+    lv_obj_set_style_border_width(screen, 0, 0);
     lv_obj_set_style_bg_color(screen, lv_color_hex(0x000000), 0);
     lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
     window = lv_sdl_window_get_window(display);
@@ -215,6 +217,22 @@ void *ui_content_box(void *parent, int horizontal)
     box = lv_obj_create(parent);
     box_style(box, horizontal);
     return box;
+}
+
+void *ui_content_pack(void *parent, int horizontal)
+{
+    lv_obj_t *pack;
+
+    if (parent == NULL) {
+        return NULL;
+    }
+    pack = lv_obj_create(parent);
+    box_style(pack, horizontal);
+    lv_obj_set_width(pack, LV_SIZE_CONTENT);
+    lv_obj_set_height(pack, LV_SIZE_CONTENT);
+    lv_obj_set_flex_grow(pack, 0);
+    lv_obj_set_style_pad_all(pack, 0, 0);
+    return pack;
 }
 
 void ui_content_set_gravity(void *box, int gravity, int horizontal)
@@ -253,6 +271,50 @@ void ui_content_set_gravity(void *box, int gravity, int horizontal)
     lv_obj_set_flex_align(box, main_place, cross_place, cross_place);
 }
 
+void ui_content_align_child(void *box, void *child, int gravity)
+{
+    lv_align_t align = LV_ALIGN_TOP_LEFT;
+    int axis_h = gravity & 0x07;
+    int axis_v = gravity & 0x70;
+    int32_t w;
+    int32_t h;
+
+    if (box == NULL || child == NULL) {
+        return;
+    }
+    /* Disable flex on the box so lv_obj_align can place the pack. */
+    lv_obj_set_layout(box, LV_LAYOUT_NONE);
+    if (display != NULL) {
+        w = lv_display_get_horizontal_resolution(display);
+        h = lv_display_get_vertical_resolution(display);
+        if (w > 0 && h > 0) {
+            lv_obj_set_size(box, w, h);
+        } else {
+            lv_obj_set_size(box, lv_pct(100), lv_pct(100));
+        }
+    } else {
+        lv_obj_set_size(box, lv_pct(100), lv_pct(100));
+    }
+    if (axis_v == 0x10 && axis_h == 0x01) {
+        align = LV_ALIGN_CENTER;
+    } else if (axis_v == 0x10 && axis_h == 0x05) {
+        align = LV_ALIGN_RIGHT_MID;
+    } else if (axis_v == 0x10) {
+        align = LV_ALIGN_LEFT_MID;
+    } else if (axis_v == 0x50 && axis_h == 0x01) {
+        align = LV_ALIGN_BOTTOM_MID;
+    } else if (axis_v == 0x50 && axis_h == 0x05) {
+        align = LV_ALIGN_BOTTOM_RIGHT;
+    } else if (axis_v == 0x50) {
+        align = LV_ALIGN_BOTTOM_LEFT;
+    } else if (axis_h == 0x01) {
+        align = LV_ALIGN_TOP_MID;
+    } else if (axis_h == 0x05) {
+        align = LV_ALIGN_TOP_RIGHT;
+    }
+    lv_obj_align(child, align, 0, 0);
+}
+
 void ui_content_set_padding(void *obj, int left, int top, int right, int bottom)
 {
     if (obj == NULL) {
@@ -265,8 +327,10 @@ void ui_content_set_padding(void *obj, int left, int top, int right, int bottom)
 }
 
 void ui_content_apply_layout(void *widget, int width, int height, int left, int top, int right,
-                             int bottom)
+                             int bottom, float weight)
 {
+    uint32_t grow = 0;
+
     if (widget == NULL) {
         return;
     }
@@ -274,18 +338,23 @@ void ui_content_apply_layout(void *widget, int width, int height, int left, int 
         lv_obj_set_width(widget, lv_pct(100));
     } else if (width == -2) {
         lv_obj_set_width(widget, LV_SIZE_CONTENT);
-        lv_obj_set_flex_grow(widget, 0);
-    } else if (width > 0) {
+    } else if (width >= 0) {
         lv_obj_set_width(widget, width);
-        lv_obj_set_flex_grow(widget, 0);
     }
     if (height == -1) {
         lv_obj_set_height(widget, lv_pct(100));
     } else if (height == -2) {
         lv_obj_set_height(widget, LV_SIZE_CONTENT);
-    } else if (height > 0) {
+    } else if (height >= 0) {
         lv_obj_set_height(widget, height);
     }
+    if (weight > 0.0f) {
+        grow = weight < 1.0f ? 1 : (uint32_t)weight;
+    } else if (height == -1) {
+        /* Column flex: match_parent height must grow into free space for % to resolve. */
+        grow = 1;
+    }
+    lv_obj_set_flex_grow(widget, grow);
     lv_obj_set_style_margin_left(widget, left, 0);
     lv_obj_set_style_margin_top(widget, top, 0);
     lv_obj_set_style_margin_right(widget, right, 0);
@@ -381,8 +450,10 @@ void *ui_content_button(void *parent, const char *text, void *user)
         return NULL;
     }
     button = lv_button_create(parent);
-    lv_obj_set_flex_grow(button, 1);
-    lv_obj_set_height(button, lv_pct(100));
+    /* Default to wrap_content; layout params / weight override after create. */
+    lv_obj_set_width(button, LV_SIZE_CONTENT);
+    lv_obj_set_height(button, LV_SIZE_CONTENT);
+    lv_obj_set_flex_grow(button, 0);
     lv_obj_set_style_bg_color(button, lv_color_hex(0x1c1c1c), 0);
     lv_obj_set_style_pad_hor(button, 24, 0);
     lv_obj_set_style_pad_ver(button, 12, 0);

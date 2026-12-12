@@ -39,18 +39,97 @@ static int descriptor_for_element(const char *element, char *out, size_t cap)
     return 0;
 }
 
-static int set_linear_orientation(JavaObject *object, int horizontal)
+static int set_int_field(JavaObject *object, const char *name, int32_t value)
 {
     JValue link;
+
+    memset(&link, 0, sizeof(link));
+    link.i = value;
+    return java_object_set_field(object, NULL, name, link);
+}
+
+static int set_float_field(JavaObject *object, const char *name, float value)
+{
+    JValue link;
+
+    memset(&link, 0, sizeof(link));
+    link.f = value;
+    return java_object_set_field(object, NULL, name, link);
+}
+
+static int set_linear_orientation(JavaObject *object, int horizontal)
+{
     const char *class_desc = java_object_class(object);
 
     if (class_desc == NULL || strcmp(class_desc, "Landroid/widget/LinearLayout;") != 0) {
         return 0;
     }
-    memset(&link, 0, sizeof(link));
     /* XmlView.horizontal mirrors android:orientation==horizontal; LinearLayout uses 0/1. */
-    link.i = horizontal ? 0 : 1;
-    return java_object_set_field(object, NULL, "mOrientation", link);
+    return set_int_field(object, "mOrientation", horizontal ? 0 : 1);
+}
+
+static int apply_view_attrs(Runtime *rt, JavaObject *object, const XmlView *node)
+{
+    (void)rt;
+    if (node->has_gravity) {
+        const char *class_desc = java_object_class(object);
+        if (class_desc != NULL && strcmp(class_desc, "Landroid/widget/LinearLayout;") == 0) {
+            if (set_int_field(object, "mGravity", node->gravity) != 0) {
+                return -1;
+            }
+        } else if (set_int_field(object, "gravity", node->gravity) != 0) {
+            return -1;
+        }
+    }
+    if (set_int_field(object, "mPaddingLeft", node->padding_left) != 0 ||
+        set_int_field(object, "mPaddingTop", node->padding_top) != 0 ||
+        set_int_field(object, "mPaddingRight", node->padding_right) != 0 ||
+        set_int_field(object, "mPaddingBottom", node->padding_bottom) != 0) {
+        return -1;
+    }
+    if (node->has_background && set_int_field(object, "backgroundColor", (int32_t)node->background) != 0) {
+        return -1;
+    }
+    if (node->has_text_color && set_int_field(object, "textColor", node->text_color) != 0) {
+        return -1;
+    }
+    if (node->has_text_size && set_float_field(object, "textSize", node->text_size) != 0) {
+        return -1;
+    }
+    return 0;
+}
+
+static int apply_layout_params(Runtime *rt, JavaObject *object, const XmlView *node)
+{
+    JavaObject *params;
+    JValue link;
+    const char *params_class = node->has_weight ? "Landroid/widget/LinearLayout$LayoutParams;"
+                                                : "Landroid/view/ViewGroup$MarginLayoutParams;";
+
+    params = java_object_new(rt, params_class);
+    if (params == NULL) {
+        params = java_object_new(rt, "Landroid/view/ViewGroup$MarginLayoutParams;");
+    }
+    if (params == NULL) {
+        params = java_object_new(rt, "Landroid/view/ViewGroup$LayoutParams;");
+    }
+    if (params == NULL) {
+        return -1;
+    }
+    if (set_int_field(params, "width", node->layout_width) != 0 ||
+        set_int_field(params, "height", node->layout_height) != 0 ||
+        set_int_field(params, "leftMargin", node->margin_left) != 0 ||
+        set_int_field(params, "topMargin", node->margin_top) != 0 ||
+        set_int_field(params, "rightMargin", node->margin_right) != 0 ||
+        set_int_field(params, "bottomMargin", node->margin_bottom) != 0) {
+        return -1;
+    }
+    if (node->has_weight) {
+        set_float_field(params, "weight", node->weight);
+    }
+    memset(&link, 0, sizeof(link));
+    link.l = params;
+    return java_object_set_field(object, "Landroid/view/View;", "mLayoutParams", link);
 }
 
 static int views_from_xml(Runtime *rt, const XmlView *node, JavaObject *parent)
@@ -66,7 +145,9 @@ static int views_from_xml(Runtime *rt, const XmlView *node, JavaObject *parent)
                 return -1;
             }
             if (native_views_set_text(rt, object, node->text) != 0 ||
-                native_views_set_id(object, node->id) != 0) {
+                native_views_set_id(object, node->id) != 0 ||
+                apply_view_attrs(rt, object, node) != 0 ||
+                apply_layout_params(rt, object, node) != 0) {
                 return -1;
             }
             native_views_remember(object);
@@ -81,8 +162,13 @@ static int views_from_xml(Runtime *rt, const XmlView *node, JavaObject *parent)
                 return -1;
             }
             if (native_views_set_id(object, node->id) != 0 ||
-                set_linear_orientation(object, node->horizontal) != 0) {
+                set_linear_orientation(object, node->horizontal) != 0 ||
+                apply_view_attrs(rt, object, node) != 0 ||
+                apply_layout_params(rt, object, node) != 0) {
                 return -1;
+            }
+            if (node->id != 0) {
+                native_views_remember(object);
             }
             if (views_from_xml(rt, node->child, object) != 0) {
                 return -1;
@@ -92,6 +178,36 @@ static int views_from_xml(Runtime *rt, const XmlView *node, JavaObject *parent)
             return -1;
         }
     }
+    return 0;
+}
+
+int native_inflate_xml_root(Runtime *rt, const XmlView *root, JavaObject **out)
+{
+    JavaObject *view;
+    char class_desc[256];
+
+    if (rt == NULL || root == NULL || out == NULL) {
+        return -1;
+    }
+    if (descriptor_for_element(root->name, class_desc, sizeof(class_desc)) != 0) {
+        return -1;
+    }
+    view = java_object_new(rt, class_desc);
+    if (view == NULL) {
+        return -1;
+    }
+    if (native_views_set_id(view, root->id) != 0 ||
+        set_linear_orientation(view, root->horizontal) != 0 ||
+        apply_view_attrs(rt, view, root) != 0 || apply_layout_params(rt, view, root) != 0) {
+        return -1;
+    }
+    if (root->id != 0) {
+        native_views_remember(view);
+    }
+    if (views_from_xml(rt, root->child, view) != 0) {
+        return -1;
+    }
+    *out = view;
     return 0;
 }
 
@@ -108,7 +224,6 @@ static int native_layout_inflate(Runtime *rt, const JValue *args, uint32_t argc,
     JavaObject *parent;
     JavaObject *attached = NULL;
     int attach;
-    char class_desc[256];
 
     if (argc < 4 || result == NULL || native_activity_apk() == NULL) {
         return -1;
@@ -132,24 +247,7 @@ static int native_layout_inflate(Runtime *rt, const JValue *args, uint32_t argc,
         return -1;
     }
     free(xml);
-    if (descriptor_for_element(root->name, class_desc, sizeof(class_desc)) != 0) {
-        xml_view_free(root);
-        return -1;
-    }
-    view = java_object_new(rt, class_desc);
-    if (view == NULL) {
-        xml_view_free(root);
-        return -1;
-    }
-    if (native_views_set_id(view, root->id) != 0 ||
-        set_linear_orientation(view, root->horizontal) != 0) {
-        xml_view_free(root);
-        return -1;
-    }
-    if (root->id != 0) {
-        native_views_remember(view);
-    }
-    if (views_from_xml(rt, root->child, view) != 0) {
+    if (native_inflate_xml_root(rt, root, &view) != 0) {
         xml_view_free(root);
         return -1;
     }

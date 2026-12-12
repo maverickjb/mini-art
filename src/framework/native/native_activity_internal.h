@@ -20,5 +20,7 @@ char *native_views_text_utf8(const JavaObject *object);
 
 int native_register_inflate(Runtime *rt);
 int native_register_content(Runtime *rt);
+/* Build the Java view tree for a parsed layout root (caller frees xml). */
+int native_inflate_xml_root(Runtime *rt, const XmlView *root, JavaObject **out);
 
 #endif
