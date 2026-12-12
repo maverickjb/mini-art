@@ -572,6 +572,55 @@ static int native_find_view_by_id(Runtime *rt, const JValue *args, uint32_t argc
     return 0;
 }
 
+static int native_text_view_set_text(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    JValue stored;
+    void *widget;
+    char *utf8;
+
+    (void)rt;
+    (void)result;
+    if (argc < 2 || !java_object_check(args[0].l)) {
+        return -1;
+    }
+    memset(&stored, 0, sizeof(stored));
+    stored.l = args[1].l;
+    if (java_object_set_field(args[0].l, "Landroid/widget/TextView;", "text", stored) != 0) {
+        fprintf(stderr, "TextView.setText field failed\n");
+        return -1;
+    }
+    widget = native_views_widget(args[0].l);
+    utf8 = java_object_check(args[1].l) ? java_string_utf8(args[1].l) : NULL;
+    if (widget != NULL) {
+        ui_content_set_text(widget, utf8 != NULL ? utf8 : "");
+    }
+    free(utf8);
+    return 0;
+}
+
+static int native_text_view_set_text_color(Runtime *rt, const JValue *args, uint32_t argc,
+                                          JValue *result)
+{
+    JValue stored;
+    void *widget;
+
+    (void)rt;
+    (void)result;
+    if (argc < 2 || !java_object_check(args[0].l)) {
+        return -1;
+    }
+    memset(&stored, 0, sizeof(stored));
+    stored.i = args[1].i;
+    if (java_object_set_field(args[0].l, "Landroid/widget/TextView;", "textColor", stored) != 0) {
+        return -1;
+    }
+    widget = native_views_widget(args[0].l);
+    if (widget != NULL) {
+        ui_content_set_text_color(widget, (uint32_t)args[1].i);
+    }
+    return 0;
+}
+
 int native_register_content(Runtime *rt)
 {
     static const struct NativeBinding rows[] = {
@@ -579,6 +628,9 @@ int native_register_content(Runtime *rt)
         {"Landroid/app/Activity;", "setContentView", "(Landroid/view/View;)V",
          native_set_content_view_object},
         {"Landroid/app/Activity;", "findViewById", "(I)Landroid/view/View;", native_find_view_by_id},
+        {"Landroid/widget/TextView;", "setText", "(Ljava/lang/CharSequence;)V",
+         native_text_view_set_text},
+        {"Landroid/widget/TextView;", "setTextColor", "(I)V", native_text_view_set_text_color},
     };
 
     return native_bind(rt, rows, sizeof(rows) / sizeof(rows[0]));

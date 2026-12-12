@@ -471,22 +471,44 @@ void *ui_content_button(void *parent, const char *text, void *user)
     return button;
 }
 
-void ui_content_set_text(void *widget, const char *text)
+static lv_obj_t *label_for_widget(void *widget)
 {
     lv_obj_t *obj = widget;
     lv_obj_t *child;
 
     if (obj == NULL) {
-        return;
+        return NULL;
+    }
+    if (lv_obj_check_type(obj, &lv_label_class)) {
+        return obj;
     }
     child = lv_obj_get_child(obj, 0);
     if (child != NULL && lv_obj_check_type(child, &lv_label_class)) {
-        obj = child;
+        return child;
     }
+    return obj;
+}
+
+void ui_content_set_text(void *widget, const char *text)
+{
+    lv_obj_t *obj = label_for_widget(widget);
     char shown[256];
 
+    if (obj == NULL || !lv_obj_check_type(obj, &lv_label_class)) {
+        return;
+    }
     display_text(text, shown, sizeof shown);
     lv_label_set_text(obj, shown);
+}
+
+void ui_content_set_text_color(void *widget, uint32_t argb)
+{
+    lv_obj_t *obj = label_for_widget(widget);
+
+    if (obj == NULL) {
+        return;
+    }
+    lv_obj_set_style_text_color(obj, lv_color_hex(argb & 0x00ffffffu), 0);
 }
 
 void ui_content_on_click(void (*fn)(void *user))

@@ -27,6 +27,7 @@ void ui_content_set_background(void *obj, uint32_t argb);
 void *ui_content_label_styled(void *parent, const char *text, uint32_t argb, float size, int gravity);
 void *ui_content_button(void *parent, const char *text, void *user);
 void ui_content_set_text(void *widget, const char *text);
+void ui_content_set_text_color(void *widget, uint32_t argb);
 void ui_content_on_click(void (*fn)(void *user));
 void ui_canvas_begin(void);
 void ui_canvas_rect(float left, float top, float right, float bottom, uint32_t color,
