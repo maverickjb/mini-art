@@ -284,7 +284,9 @@ void java_string_set_value(Runtime *rt, JavaObject *object, const char *text)
     }
     memset(&stored, 0, sizeof(stored));
     stored.l = chars;
-    if (java_object_set_field(object, "Ljava/lang/String;", "value", stored) != 0) {
+    /* String uses owner Ljava/lang/String;; StringBuilder keeps value on its own class. */
+    if (java_object_set_field(object, "Ljava/lang/String;", "value", stored) != 0 &&
+        java_object_set_field(object, NULL, "value", stored) != 0) {
         return;
     }
     /* Android 9 length() is count >>> 1. Bit 0 means the units are not compressed. */
@@ -292,9 +294,14 @@ void java_string_set_value(Runtime *rt, JavaObject *object, const char *text)
     if (units > 0) {
         stored.i = (units << 1) | 1;
     }
-    java_object_set_field(object, "Ljava/lang/String;", "count", stored);
+    if (java_object_set_field(object, "Ljava/lang/String;", "count", stored) != 0) {
+        stored.i = units;
+        java_object_set_field(object, NULL, "count", stored);
+    }
     stored.i = 0;
-    java_object_set_field(object, "Ljava/lang/String;", "hash", stored);
+    if (java_object_set_field(object, "Ljava/lang/String;", "hash", stored) != 0) {
+        java_object_set_field(object, NULL, "hash", stored);
+    }
 }
 
 static int utf8_encode_unit(uint32_t code, char *out)
@@ -335,9 +342,18 @@ char *java_string_utf8(const JavaObject *string)
     if (!java_object_check(string)) {
         return NULL;
     }
+    /* get_field returns 0 for a missing field with a zeroed value, so a failed
+     * String-owner lookup must not skip the AbstractStringBuilder fallback. */
     memset(&stored, 0, sizeof(stored));
     if (java_object_get_field(string, "Ljava/lang/String;", "value", &stored) != 0 ||
-        !java_object_check(stored.l) || strcmp(java_object_class(stored.l), "[C") != 0 ||
+        !java_object_check(stored.l)) {
+        memset(&stored, 0, sizeof(stored));
+        if (java_object_get_field(string, NULL, "value", &stored) != 0 ||
+            !java_object_check(stored.l)) {
+            return NULL;
+        }
+    }
+    if (strcmp(java_object_class(stored.l), "[C") != 0 ||
         java_object_array_data(stored.l, &count, &width, &data) != 0 || width != 2 || count < 0 ||
         (count > 0 && data == NULL)) {
         return NULL;
