@@ -199,6 +199,7 @@ void *ui_content_begin(void)
         return NULL;
     }
     screen = lv_screen_active();
+    ui_hide_toast();
     lv_obj_clean(screen);
     canvas_layer = NULL;
     /* Screen is a fixed canvas; content roots size themselves with layout params. */
@@ -835,6 +836,7 @@ void ui_run(void)
     lv_refr_now(display);
     while (window_id != 0 && SDL_GetWindowFromID(window_id) != NULL) {
         ui_canvas_apply();
+        ui_toast_poll();
         lv_timer_handler();
         poll_touch();
         SDL_Delay(5);

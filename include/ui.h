@@ -9,9 +9,11 @@
  */
 
 /* duration is Toast.LENGTH_SHORT (0) or Toast.LENGTH_LONG (1).
- * gravity/x_offset/y_offset come from Toast Java fields (Android Gravity bits). */
+ * gravity/x_offset/y_offset come from Toast Java fields (Android Gravity bits).
+ * Returns immediately; duration is a deadline polled from ui_run (non-blocking). */
 int ui_show_toast(const char *text, int32_t duration, int32_t gravity, int32_t x_offset,
                   int32_t y_offset);
+void ui_hide_toast(void);
 
 void *ui_content_begin(void);
 void *ui_content_box(void *parent, int horizontal);

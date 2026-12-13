@@ -129,6 +129,11 @@ int platform_show_toast(const char *text, int32_t duration, int32_t gravity, int
     return ui_show_toast(text, duration, gravity, x_offset, y_offset);
 }
 
+void platform_hide_toast(void)
+{
+    ui_hide_toast();
+}
+
 void platform_set_title(const char *title)
 {
     ui_set_title(title);

@@ -7,6 +7,11 @@
 #include <stdint.h>
 #include <stdio.h>
 
+/* One visible toast; latest show() replaces. Lifetime is a deadline polled from ui_run. */
+static lv_obj_t *toast_label;
+static uint32_t toast_shown_at;
+static uint32_t toast_duration_ms;
+
 /* Android Gravity bits → LVGL align. C only maps; defaults live on Toast.java. */
 static lv_align_t align_for_gravity(int32_t gravity)
 {
@@ -43,6 +48,26 @@ static lv_align_t align_for_gravity(int32_t gravity)
     return LV_ALIGN_LEFT_MID;
 }
 
+void ui_hide_toast(void)
+{
+    if (toast_label == NULL) {
+        return;
+    }
+    lv_obj_delete(toast_label);
+    toast_label = NULL;
+    toast_duration_ms = 0;
+}
+
+void ui_toast_poll(void)
+{
+    if (toast_label == NULL || toast_duration_ms == 0) {
+        return;
+    }
+    if (lv_tick_elaps(toast_shown_at) >= toast_duration_ms) {
+        ui_hide_toast();
+    }
+}
+
 int ui_show_toast(const char *text, int32_t duration, int32_t gravity, int32_t x_offset,
                   int32_t y_offset)
 {
@@ -54,6 +79,8 @@ int ui_show_toast(const char *text, int32_t duration, int32_t gravity, int32_t x
     if (text == NULL || ui_open_display() != 0) {
         return -1;
     }
+    /* Latest wins — drop any toast still counting down. */
+    ui_hide_toast();
     /* Default Android toast sits slightly above the bottom edge. */
     if (y == 0 && (gravity & 0x70) == 0x50) {
         y = -48;
@@ -82,9 +109,11 @@ int ui_show_toast(const char *text, int32_t duration, int32_t gravity, int32_t x
     lv_obj_set_style_radius(label, 16, 0);
     lv_obj_move_to_index(label, (int32_t)lv_obj_get_child_count(lv_obj_get_parent(label)) - 1);
     lv_obj_align(label, align, x_offset, y);
-    fprintf(stderr, "toast window: %s gravity=%#x offset=(%d,%d) (%u ms)\n", text,
+    toast_label = label;
+    toast_shown_at = lv_tick_get();
+    toast_duration_ms = ms;
+    fprintf(stderr, "toast window: %s gravity=%#x offset=(%d,%d) (%u ms, non-blocking)\n", text,
             (unsigned)gravity, x_offset, y, ms);
-    ui_pump(ms);
-    lv_obj_delete(label);
+    /* Return immediately; ui_run → ui_toast_poll removes the view at deadline. */
     return 0;
 }

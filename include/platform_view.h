@@ -49,6 +49,7 @@ void platform_view_reset_map(void);
 /* --- Other display surfaces (toast / canvas / window loop) --- */
 int platform_show_toast(const char *text, int32_t duration, int32_t gravity, int32_t x_offset,
                         int32_t y_offset);
+void platform_hide_toast(void);
 void platform_set_title(const char *title);
 void platform_set_touch_handler(void (*fn)(float x, float y, int action));
 void platform_run(void);
