@@ -54,4 +54,18 @@ public class View {
      */
     public void invalidate() {
     }
+
+    /**
+     * Look up this view or a descendant by {@code mID}. Id {@code 0} never matches
+     * (inflate leaves unset ids at 0). {@link ViewGroup} overrides to walk children.
+     */
+    public View findViewById(int id) {
+        if (id == 0) {
+            return null;
+        }
+        if (mID == id) {
+            return this;
+        }
+        return null;
+    }
 }

@@ -1,6 +1,7 @@
 package android.app;
 
 import android.content.ContextThemeWrapper;
+import android.view.View;
 
 /**
  * Android 9 Activity methods used by the running APK. The rest of the class stays
@@ -8,6 +9,8 @@ import android.content.ContextThemeWrapper;
  */
 public class Activity extends ContextThemeWrapper {
     private Application mApplication;
+    /** Content root from {@code setContentView}; used by {@link #findViewById}. */
+    View mContentView;
 
     static final class NonConfigurationInstances {
         Object activity;
@@ -22,5 +25,12 @@ public class Activity extends ContextThemeWrapper {
     public Object getLastNonConfigurationInstance() {
         return mLastNonConfigurationInstances != null
                 ? mLastNonConfigurationInstances.activity : null;
+    }
+
+    public View findViewById(int id) {
+        if (mContentView != null) {
+            return mContentView.findViewById(id);
+        }
+        return null;
     }
 }

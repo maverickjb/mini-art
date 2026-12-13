@@ -101,4 +101,27 @@ public class ViewGroup extends View {
         }
         return mChildren[index];
     }
+
+    @Override
+    public View findViewById(int id) {
+        if (id == 0) {
+            return null;
+        }
+        if (mID == id) {
+            return this;
+        }
+        if (mChildren == null) {
+            return null;
+        }
+        for (int i = 0; i < mChildrenCount; i++) {
+            View child = mChildren[i];
+            if (child != null) {
+                View found = child.findViewById(id);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
 }

@@ -6,22 +6,12 @@
 #include <stdlib.h>
 #include <string.h>
 
-static JavaObject *content_views[256];
-static int content_view_count;
 static JavaObject *touch_view;
 static JavaObject *touch_event;
 
 void native_views_reset(void)
 {
-    content_view_count = 0;
     platform_view_reset_map();
-}
-
-void native_views_remember(JavaObject *object)
-{
-    if (object != NULL && content_view_count < (int)(sizeof(content_views) / sizeof(content_views[0]))) {
-        content_views[content_view_count++] = object;
-    }
 }
 
 int native_views_set_id(JavaObject *object, uint32_t id)
@@ -60,37 +50,6 @@ char *native_views_text_utf8(const JavaObject *object)
         return NULL;
     }
     return java_string_utf8(stored.l);
-}
-
-int native_views_has_id(const JavaObject *object, uint32_t id)
-{
-    JValue stored;
-
-    if (!java_object_has_field(object, "Landroid/view/View;", "mID")) {
-        return 0;
-    }
-    memset(&stored, 0, sizeof(stored));
-    if (java_object_get_field(object, "Landroid/view/View;", "mID", &stored) != 0) {
-        return 0;
-    }
-    return (uint32_t)stored.i == id;
-}
-
-JavaObject *native_views_find(uint32_t id)
-{
-    int i;
-
-    for (i = 0; i < content_view_count; i++) {
-        if (native_views_has_id(content_views[i], id)) {
-            return content_views[i];
-        }
-    }
-    return NULL;
-}
-
-int native_views_count(void)
-{
-    return content_view_count;
 }
 
 static void on_view_touch(float x, float y, int action)
@@ -468,31 +427,19 @@ static int native_set_content_view_object(Runtime *rt, const JValue *args, uint3
     }
     show_java_views(rt, screen, args[1].l);
     native_activity_mark_content_open();
-    fprintf(stderr, "setContentView %s widgets %d\n", java_object_class(args[1].l),
-            native_views_count());
+    memset(&stored, 0, sizeof(stored));
+    stored.l = args[1].l;
+    if (java_object_set_field(args[0].l, "Landroid/app/Activity;", "mContentView", stored) != 0) {
+        fprintf(stderr, "setContentView mContentView field failed\n");
+        return -1;
+    }
+    fprintf(stderr, "setContentView %s\n", java_object_class(args[1].l));
     ui_set_touch_handler(on_view_touch);
     touch_view = args[1].l;
     memset(&stored, 0, sizeof(stored));
     if (java_object_get_field(args[1].l, NULL, "holder", &stored) == 0 && java_object_check(stored.l)) {
         return surface_created(rt, args[1].l);
     }
-    return 0;
-}
-
-static int native_find_view_by_id(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
-{
-    JavaObject *view;
-
-    (void)rt;
-    if (argc < 2 || result == NULL) {
-        return -1;
-    }
-    view = native_views_find((uint32_t)args[1].i);
-    if (view == NULL) {
-        fprintf(stderr, "findViewById %#x missing\n", (unsigned)args[1].i);
-        return -1;
-    }
-    result->l = view;
     return 0;
 }
 
@@ -537,7 +484,6 @@ int native_register_content(Runtime *rt)
         {"Landroid/app/Activity;", "setContentView", "(I)V", native_set_content_view},
         {"Landroid/app/Activity;", "setContentView", "(Landroid/view/View;)V",
          native_set_content_view_object},
-        {"Landroid/app/Activity;", "findViewById", "(I)Landroid/view/View;", native_find_view_by_id},
         {"Landroid/view/View;", "invalidate", "()V", native_view_invalidate},
     };
 

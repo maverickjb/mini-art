@@ -150,7 +150,6 @@ static int views_from_xml(Runtime *rt, const XmlView *node, JavaObject *parent)
                 apply_layout_params(rt, object, node) != 0) {
                 return -1;
             }
-            native_views_remember(object);
         } else {
             char class_desc[256];
 
@@ -166,9 +165,6 @@ static int views_from_xml(Runtime *rt, const XmlView *node, JavaObject *parent)
                 apply_view_attrs(rt, object, node) != 0 ||
                 apply_layout_params(rt, object, node) != 0) {
                 return -1;
-            }
-            if (node->id != 0) {
-                native_views_remember(object);
             }
             if (views_from_xml(rt, node->child, object) != 0) {
                 return -1;
@@ -200,9 +196,6 @@ int native_inflate_xml_root(Runtime *rt, const XmlView *root, JavaObject **out)
         set_linear_orientation(view, root->horizontal) != 0 ||
         apply_view_attrs(rt, view, root) != 0 || apply_layout_params(rt, view, root) != 0) {
         return -1;
-    }
-    if (root->id != 0) {
-        native_views_remember(view);
     }
     if (views_from_xml(rt, root->child, view) != 0) {
         return -1;
@@ -260,44 +253,11 @@ static int native_layout_inflate(Runtime *rt, const JValue *args, uint32_t argc,
     return 0;
 }
 
-static JavaObject *find_in_tree(Runtime *rt, JavaObject *view, uint32_t id)
-{
-    int32_t count;
-    int32_t i;
-
-    if (!java_object_check(view)) {
-        return NULL;
-    }
-    if (native_views_has_id(view, id)) {
-        return view;
-    }
-    if (view_group_child_count(rt, view, &count) != 0) {
-        return NULL;
-    }
-    for (i = 0; i < count; i++) {
-        JavaObject *found = find_in_tree(rt, view_group_child_at(rt, view, i), id);
-        if (found != NULL) {
-            return found;
-        }
-    }
-    return NULL;
-}
-
-static int native_view_find_view_by_id(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
-{
-    if (argc < 2 || result == NULL || !java_object_check(args[0].l)) {
-        return -1;
-    }
-    result->l = find_in_tree(rt, args[0].l, (uint32_t)args[1].i);
-    return 0;
-}
-
 int native_register_inflate(Runtime *rt)
 {
     static const struct NativeBinding rows[] = {
         {"Landroid/view/LayoutInflater;", "inflate", "(ILandroid/view/ViewGroup;Z)Landroid/view/View;",
          native_layout_inflate},
-        {"Landroid/view/View;", "findViewById", "(I)Landroid/view/View;", native_view_find_view_by_id},
     };
 
     return native_bind(rt, rows, sizeof(rows) / sizeof(rows[0]));
