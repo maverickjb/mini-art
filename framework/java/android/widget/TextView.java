@@ -18,6 +18,7 @@ public class TextView extends View {
 
     public void setText(CharSequence text) {
         this.text = text;
+        invalidate();
     }
 
     public CharSequence getText() {
@@ -26,10 +27,12 @@ public class TextView extends View {
 
     public void setTextSize(float size) {
         this.textSize = size;
+        invalidate();
     }
 
     public void setTextColor(int color) {
         this.textColor = color;
+        invalidate();
     }
 
     public void setGravity(int gravity) {

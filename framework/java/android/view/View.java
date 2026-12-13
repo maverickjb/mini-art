@@ -47,4 +47,11 @@ public class View {
     public void setOnClickListener(OnClickListener listener) {
         mOnClickListener = listener;
     }
+
+    /**
+     * Ask the platform mirror to refresh from Java fields. mini-art binds this
+     * to a display sync; it is not a full Android draw pass.
+     */
+    public void invalidate() {
+    }
 }

@@ -496,52 +496,38 @@ static int native_find_view_by_id(Runtime *rt, const JValue *args, uint32_t argc
     return 0;
 }
 
-static int native_text_view_set_text(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+/* Push Java TextView fields to the platform mirror. Not a TextView API native. */
+static void sync_view_display(JavaObject *view)
 {
-    JValue stored;
-    void *widget;
+    PlatformView widget;
     char *utf8;
+    JValue stored;
 
-    (void)rt;
-    (void)result;
-    if (argc < 2 || !java_object_check(args[0].l)) {
-        return -1;
+    widget = platform_view_for(view);
+    if (widget == NULL || !java_object_check(view)) {
+        return;
     }
-    memset(&stored, 0, sizeof(stored));
-    stored.l = args[1].l;
-    if (java_object_set_field(args[0].l, "Landroid/widget/TextView;", "text", stored) != 0) {
-        fprintf(stderr, "TextView.setText field failed\n");
-        return -1;
-    }
-    widget = platform_view_for(args[0].l);
-    utf8 = java_object_check(args[1].l) ? java_string_utf8(args[1].l) : NULL;
-    if (widget != NULL) {
+    if (java_object_has_field(view, NULL, "text")) {
+        utf8 = native_views_text_utf8(view);
         platform_view_set_text(widget, utf8 != NULL ? utf8 : "");
+        free(utf8);
     }
-    free(utf8);
-    return 0;
+    if (java_object_has_field(view, NULL, "textColor")) {
+        memset(&stored, 0, sizeof(stored));
+        if (java_object_get_field(view, NULL, "textColor", &stored) == 0) {
+            platform_view_set_text_color(widget, (uint32_t)stored.i);
+        }
+    }
 }
 
-static int native_text_view_set_text_color(Runtime *rt, const JValue *args, uint32_t argc,
-                                          JValue *result)
+static int native_view_invalidate(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
-    JValue stored;
-    void *widget;
-
     (void)rt;
     (void)result;
-    if (argc < 2 || !java_object_check(args[0].l)) {
+    if (argc < 1 || !java_object_check(args[0].l)) {
         return -1;
     }
-    memset(&stored, 0, sizeof(stored));
-    stored.i = args[1].i;
-    if (java_object_set_field(args[0].l, "Landroid/widget/TextView;", "textColor", stored) != 0) {
-        return -1;
-    }
-    widget = platform_view_for(args[0].l);
-    if (widget != NULL) {
-        platform_view_set_text_color(widget, (uint32_t)args[1].i);
-    }
+    sync_view_display(args[0].l);
     return 0;
 }
 
@@ -552,9 +538,7 @@ int native_register_content(Runtime *rt)
         {"Landroid/app/Activity;", "setContentView", "(Landroid/view/View;)V",
          native_set_content_view_object},
         {"Landroid/app/Activity;", "findViewById", "(I)Landroid/view/View;", native_find_view_by_id},
-        {"Landroid/widget/TextView;", "setText", "(Ljava/lang/CharSequence;)V",
-         native_text_view_set_text},
-        {"Landroid/widget/TextView;", "setTextColor", "(I)V", native_text_view_set_text_color},
+        {"Landroid/view/View;", "invalidate", "()V", native_view_invalidate},
     };
 
     return native_bind(rt, rows, sizeof(rows) / sizeof(rows[0]));
