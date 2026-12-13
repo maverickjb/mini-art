@@ -1,4 +1,5 @@
 #include "native_activity_internal.h"
+#include "platform_view.h"
 #include "ui.h"
 
 #include <stdio.h>
@@ -292,7 +293,7 @@ static void apply_view_padding(void *widget, const JavaObject *view)
     field_int(view, "mPaddingTop", &top);
     field_int(view, "mPaddingRight", &right);
     field_int(view, "mPaddingBottom", &bottom);
-    ui_content_set_padding(widget, left, top, right, bottom);
+    platform_view_set_padding(widget, left, top, right, bottom);
 }
 
 static void apply_layout_params(void *widget, const JavaObject *view)
@@ -323,7 +324,7 @@ static void apply_layout_params(void *widget, const JavaObject *view)
     if (java_object_get_field(params, NULL, "weight", &stored) == 0) {
         weight = stored.f;
     }
-    ui_content_apply_layout(widget, width, height, left, top, right, bottom, weight);
+    platform_view_set_layout(widget, width, height, left, top, right, bottom, weight);
 }
 
 static int group_child_count(Runtime *rt, JavaObject *parent, int32_t *out)
@@ -389,16 +390,16 @@ static void show_java_views(Runtime *rt, void *parent, JavaObject *view)
         const char *text = label != NULL ? label : "";
 
         if (strcmp(class_desc, "Landroid/widget/Button;") == 0) {
-            widget = ui_content_button(parent, text, view);
+            widget = platform_view_create_button(parent, text, view);
         } else if (text_view_style(view, &color, &size, &gravity, &background, &has_background)) {
             fprintf(stderr, "TextView style size=%g color=%#x bg=%#x gravity=%#x\n", size, color,
                     has_background ? background : 0u, gravity);
-            widget = ui_content_label_styled(parent, text, color, size, gravity);
+            widget = platform_view_create_label_styled(parent, text, color, size, gravity);
             if (has_background) {
-                ui_content_set_background(widget, background);
+                platform_view_set_bg_color(widget, background);
             }
         } else {
-            widget = ui_content_label(parent, text);
+            widget = platform_view_create_label(parent, text);
         }
         free(label);
         apply_layout_params(widget, view);
@@ -412,20 +413,20 @@ static void show_java_views(Runtime *rt, void *parent, JavaObject *view)
         int horizontal = linear_is_horizontal(view);
         int32_t gravity = 0;
         int32_t bg = 0;
-        void *box = ui_content_box(parent, horizontal);
+        void *box = platform_view_create_group(parent, horizontal);
         void *child_parent = box;
 
         field_int(view, "mGravity", &gravity);
-        ui_content_set_gravity(box, gravity, horizontal);
+        platform_view_set_gravity(box, gravity, horizontal);
         apply_view_padding(box, view);
         if (field_int(view, "backgroundColor", &bg) == 0 &&
             java_object_has_field(view, NULL, "backgroundColor")) {
-            ui_content_set_background(box, (uint32_t)bg);
+            platform_view_set_bg_color(box, (uint32_t)bg);
         }
         apply_layout_params(box, view);
         /* Pack wrap-content children so LinearLayout gravity can center the group. */
         if (gravity != 0) {
-            child_parent = ui_content_pack(box, horizontal);
+            child_parent = platform_view_create_pack(box, horizontal);
         }
         if (group_child_count(rt, view, &count) != 0) {
             return;
@@ -433,9 +434,9 @@ static void show_java_views(Runtime *rt, void *parent, JavaObject *view)
         for (i = 0; i < count; i++) {
             show_java_views(rt, child_parent, group_child_at(rt, view, i));
         }
-        ui_content_set_gravity(box, gravity, horizontal);
+        platform_view_set_gravity(box, gravity, horizontal);
         if (gravity != 0 && child_parent != box) {
-            ui_content_align_child(box, child_parent, gravity);
+            platform_view_align_child(box, child_parent, gravity);
         }
     }
 }
@@ -537,8 +538,8 @@ static int native_set_content_view_object(Runtime *rt, const JValue *args, uint3
     if (argc < 2 || !java_object_check(args[0].l) || !java_object_check(args[1].l)) {
         return -1;
     }
-    ui_content_on_click(on_button_click);
-    screen = ui_content_begin();
+    platform_view_on_click(on_button_click);
+    screen = platform_content_root();
     if (screen == NULL) {
         return -1;
     }
@@ -592,7 +593,7 @@ static int native_text_view_set_text(Runtime *rt, const JValue *args, uint32_t a
     widget = native_views_widget(args[0].l);
     utf8 = java_object_check(args[1].l) ? java_string_utf8(args[1].l) : NULL;
     if (widget != NULL) {
-        ui_content_set_text(widget, utf8 != NULL ? utf8 : "");
+        platform_view_set_text(widget, utf8 != NULL ? utf8 : "");
     }
     free(utf8);
     return 0;
@@ -616,7 +617,7 @@ static int native_text_view_set_text_color(Runtime *rt, const JValue *args, uint
     }
     widget = native_views_widget(args[0].l);
     if (widget != NULL) {
-        ui_content_set_text_color(widget, (uint32_t)args[1].i);
+        platform_view_set_text_color(widget, (uint32_t)args[1].i);
     }
     return 0;
 }

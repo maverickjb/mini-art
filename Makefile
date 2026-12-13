@@ -76,6 +76,7 @@ SRCS := \
 	src/framework/native/native_media.c \
 	src/framework/native/native_string.c \
 	src/framework/native/native_math.c \
+	src/platform/platform_view.c \
 	src/ui/ui.c \
 	src/ui/toast_view.c \
 	src/abi/native_loader.c \
