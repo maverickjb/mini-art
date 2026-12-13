@@ -11,8 +11,8 @@ void native_views_reset(void);
 char *native_views_text_utf8(const JavaObject *object);
 
 /*
- * Mirror an inflated Java View tree onto PlatformView nodes.
- * Reads layout/style from Java fields (LayoutParams, gravity, …); does not inflate.
+ * platform_sync: post-inflate display bind only (docs/inflate-boundary.md).
+ * Must not parse XML, construct Views, or invent LayoutParams.
  */
 void platform_sync_tree(Runtime *rt, void *parent, JavaObject *root);
 /* Push one mapped view's display fields (text/color) after Java mutate + invalidate. */
@@ -20,7 +20,7 @@ void platform_sync_view_display(JavaObject *view);
 
 int native_register_inflate(Runtime *rt);
 int native_register_content(Runtime *rt);
-/* Build the Java view tree for a parsed layout root (caller frees xml). */
+/* DELETE TARGET: C-owned XmlView → Java tree; Java LayoutInflater should own this. */
 int native_inflate_xml_root(Runtime *rt, const XmlView *root, JavaObject **out);
 
 #endif

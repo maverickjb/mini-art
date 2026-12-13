@@ -64,3 +64,6 @@ qemu-aarch64-static -L /usr/aarch64-linux-gnu \
 - `src/framework` launches the activity; `src/framework/native` is the framework method stubs
 - `src/ui` draws toasts and inflated layouts with LVGL and SDL
 - `src/abi` loads `lib/<abi>/*.so` and looks up `JNI_OnLoad`
+
+Inflate ownership (C decode / Java View tree / platform mirror) is locked in
+[`docs/inflate-boundary.md`](docs/inflate-boundary.md).

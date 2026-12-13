@@ -5,12 +5,15 @@
 #include <string.h>
 
 /*
- * Inflate split:
- *   C  — binary XML parse (apk/binary_xml.c) → XmlView tree; fill ParsedAttrs bag.
- *   Java — LayoutInflater.createView + applyParsedAttrs (setters / LayoutParams).
+ * Inflate bridge — TEMPORARY. Ownership: docs/inflate-boundary.md
  *
- * TODO(AttributeSet): Drop ParsedAttrs bag once android.util.AttributeSet and an
- * AOSP-shaped LayoutInflater exist; C should only decode resources into that bag.
+ * Today: C walks XmlView, calls LayoutInflater.createView + applyParsedAttrs.
+ * Target (AOSP): Java LayoutInflater.createViewFromTag / rInflate; C only
+ * decodes binary XML into parser/AttributeSet-shaped attrs.
+ *
+ * DELETE TARGETS (do not grow): fill_parsed_attrs, create_and_bind,
+ * views_from_xml, native_inflate_xml_root tree walk, ParsedAttrs fill.
+ * STOP-ADDING: no new View logic here — thin or delete only.
  */
 
 static int invoke_virtual(Runtime *rt, JavaObject *object, const char *name, const char *proto,
@@ -60,6 +63,7 @@ static int set_bool_field(JavaObject *object, const char *name, int value)
     return java_object_set_field(object, NULL, name, link);
 }
 
+/* DELETE TARGET: C→ParsedAttrs field poke; replaced by AttributeSet. */
 static int fill_parsed_attrs(Runtime *rt, JavaObject *attrs, const XmlView *node)
 {
     JValue link;
@@ -105,6 +109,7 @@ static int fill_parsed_attrs(Runtime *rt, JavaObject *attrs, const XmlView *node
     return 0;
 }
 
+/* DELETE TARGET: View construction belongs in Java createViewFromTag. */
 static JavaObject *create_and_bind(Runtime *rt, JavaObject *inflater, const XmlView *node)
 {
     JavaObject *name;
@@ -152,6 +157,7 @@ static JavaObject *create_and_bind(Runtime *rt, JavaObject *inflater, const XmlV
     return view;
 }
 
+/* DELETE TARGET: tree recurse belongs in Java rInflate. */
 static int views_from_xml(Runtime *rt, JavaObject *inflater, const XmlView *node,
                           JavaObject *parent)
 {
@@ -175,6 +181,7 @@ static JavaObject *ensure_inflater(Runtime *rt)
     return java_object_new(rt, "Landroid/view/LayoutInflater;");
 }
 
+/* DELETE TARGET: entry that keeps tree walk in C; Java should own inflate. */
 int native_inflate_xml_root(Runtime *rt, const XmlView *root, JavaObject **out)
 {
     JavaObject *inflater;
@@ -198,6 +205,8 @@ int native_inflate_xml_root(Runtime *rt, const XmlView *root, JavaObject **out)
     return 0;
 }
 
+/* Bridge entry: open layout bytes + decode; tree build still via native_inflate_xml_root.
+ * Target: thin native open → Java LayoutInflater.inflate(XmlPullParser, …). */
 static int native_layout_inflate(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     uint32_t id;

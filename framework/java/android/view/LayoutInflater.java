@@ -8,12 +8,15 @@ import android.widget.RelativeLayout;
 import android.widget.TextView;
 
 /**
- * mini-art LayoutInflater: Java owns createView + attr apply via setters.
- * Binary XML decode stays in C ({@code binary_xml.c}).
+ * LayoutInflater — target is AOSP API 28 Framework ownership.
  *
- * TODO(AttributeSet): Replace {@link ParsedAttrs} and the C XmlView → field bag
- * bridge with {@code android.util.AttributeSet} and an AOSP-shaped
- * {@code createViewFromTag} / {@code rInflate} path.
+ * Boundary: docs/inflate-boundary.md
+ *   C decodes binary XML; this class (Java) must own tag→class, recurse, attrs.
+ *   platform_* only mirrors an already-built View tree.
+ *
+ * Today: {@link #createView} + {@link #applyParsedAttrs}; C still walks XmlView.
+ * Next: {@code AttributeSet}, then {@code createViewFromTag} / {@code rInflate};
+ * delete {@link ParsedAttrs} and the C tree walk. Do not add more ParsedAttrs fields.
  */
 public class LayoutInflater {
     private Context mContext;
@@ -30,8 +33,8 @@ public class LayoutInflater {
     }
 
     /**
-     * Temporary attribute bag filled by C from parsed XmlView nodes.
-     * Not AttributeSet — see class TODO.
+     * DELETE TARGET: bridge bag filled by C from XmlView.
+     * Not AttributeSet — freeze schema; new attrs wait for AttributeSet.
      */
     public static final class ParsedAttrs {
         public int id;
@@ -96,7 +99,7 @@ public class LayoutInflater {
     }
 
     /**
-     * Apply parsed XML attrs through Java setters / LayoutParams — not raw field poke.
+     * DELETE TARGET with {@link ParsedAttrs}: apply via AttributeSet / View ctors later.
      */
     public void applyParsedAttrs(View view, ParsedAttrs attrs) {
         if (view == null || attrs == null) {

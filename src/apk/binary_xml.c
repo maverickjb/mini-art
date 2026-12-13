@@ -4,6 +4,15 @@
 #include <stdlib.h>
 #include <string.h>
 
+/*
+ * Binary XML decode only (AOSP ResXMLTree / XmlBlock role).
+ * Ownership: docs/inflate-boundary.md
+ *
+ * STOP-ADDING: do not map new android: attrs into XmlView fields; do not add
+ * XML_VIEW_* kinds. Attribute interpretation and View class choice belong in
+ * Java LayoutInflater once AttributeSet exists.
+ */
+
 static uint16_t ru16(const uint8_t *p)
 {
     uint16_t v;

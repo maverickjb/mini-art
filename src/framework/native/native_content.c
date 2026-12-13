@@ -113,8 +113,8 @@ static int native_set_content_view_object(Runtime *rt, const JValue *args, uint3
                                           JValue *result);
 
 /*
- * setContentView(layoutId): inflate XML → Java tree, then platform_sync_tree.
- * Inflate owns Android object construction; sync only mirrors to the display.
+ * setContentView(layoutId): inflate then platform_sync_tree.
+ * Inflate boundary: docs/inflate-boundary.md — sync must stay post-inflate only.
  */
 static int native_set_content_view(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {

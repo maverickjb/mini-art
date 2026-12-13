@@ -6,8 +6,8 @@
 #include <string.h>
 
 /*
- * Bind / sync: walk an already-built Java View tree and mirror it to PlatformView.
- * Inflate (XML → Java) stays elsewhere. Layout/style come from Java fields only.
+ * Bind / sync: mirror an already-built Java View tree to PlatformView / LVGL.
+ * Ownership: docs/inflate-boundary.md — does not inflate; does not grow inflate logic.
  */
 
 static int text_view_style(const JavaObject *view, uint32_t *color, float *size, int *gravity,
