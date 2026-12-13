@@ -71,6 +71,7 @@ SRCS := \
 	src/framework/native/native_activity.c \
 	src/framework/native/native_inflate.c \
 	src/framework/native/native_content.c \
+	src/framework/native/platform_sync.c \
 	src/framework/native/layout_attach.c \
 	src/framework/native/native_widget.c \
 	src/framework/native/native_media.c \
