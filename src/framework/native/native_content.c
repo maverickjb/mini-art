@@ -13,32 +13,6 @@ void native_views_reset(void)
     platform_view_reset_map();
 }
 
-int native_views_set_id(JavaObject *object, uint32_t id)
-{
-    JValue stored;
-
-    if (id == 0) {
-        return 0;
-    }
-    memset(&stored, 0, sizeof(stored));
-    stored.i = (int32_t)id;
-    return java_object_set_field(object, "Landroid/view/View;", "mID", stored);
-}
-
-int native_views_set_text(Runtime *rt, JavaObject *object, const char *text)
-{
-    JavaObject *value;
-    JValue stored;
-
-    value = native_new_string(rt, text != NULL ? text : "");
-    if (value == NULL) {
-        return -1;
-    }
-    memset(&stored, 0, sizeof(stored));
-    stored.l = value;
-    return java_object_set_field(object, "Landroid/widget/TextView;", "text", stored);
-}
-
 char *native_views_text_utf8(const JavaObject *object)
 {
     JValue stored;
