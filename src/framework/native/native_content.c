@@ -291,47 +291,6 @@ static void apply_layout_params(void *widget, const JavaObject *view)
     platform_view_set_layout(widget, width, height, left, top, right, bottom, weight);
 }
 
-static int group_child_count(Runtime *rt, JavaObject *parent, int32_t *out)
-{
-    ArtMethod *method;
-    JValue args[1];
-    JValue result;
-
-    method = runtime_resolve_virtual(rt, java_object_class(parent), "getChildCount", "()I");
-    if (method == NULL) {
-        return -1;
-    }
-    memset(args, 0, sizeof(args));
-    memset(&result, 0, sizeof(result));
-    args[0].l = parent;
-    if (runtime_invoke(rt, method, args, &result) != 0) {
-        return -1;
-    }
-    *out = result.i;
-    return 0;
-}
-
-static JavaObject *group_child_at(Runtime *rt, JavaObject *parent, int32_t index)
-{
-    ArtMethod *method;
-    JValue args[2];
-    JValue result;
-
-    method = runtime_resolve_virtual(rt, java_object_class(parent), "getChildAt",
-                                     "(I)Landroid/view/View;");
-    if (method == NULL) {
-        return NULL;
-    }
-    memset(args, 0, sizeof(args));
-    memset(&result, 0, sizeof(result));
-    args[0].l = parent;
-    args[1].i = index;
-    if (runtime_invoke(rt, method, args, &result) != 0) {
-        return NULL;
-    }
-    return result.l;
-}
-
 static void show_java_views(Runtime *rt, void *parent, JavaObject *view)
 {
     const char *class_desc;
@@ -392,11 +351,11 @@ static void show_java_views(Runtime *rt, void *parent, JavaObject *view)
         if (gravity != 0) {
             child_parent = platform_view_create_pack(box, horizontal);
         }
-        if (group_child_count(rt, view, &count) != 0) {
+        if (view_group_child_count(rt, view, &count) != 0) {
             return;
         }
         for (i = 0; i < count; i++) {
-            show_java_views(rt, child_parent, group_child_at(rt, view, i));
+            show_java_views(rt, child_parent, view_group_child_at(rt, view, i));
         }
         platform_view_set_gravity(box, gravity, horizontal);
         if (gravity != 0 && child_parent != box) {

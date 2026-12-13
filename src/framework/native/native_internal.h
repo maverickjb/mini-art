@@ -30,5 +30,8 @@ const Apk *native_activity_apk(void);
 int view_group_attach(Runtime *rt, JavaObject *parent, JavaObject *view, int attach,
                       JavaObject **out);
 int view_group_add_child(Runtime *rt, JavaObject *parent, JavaObject *child);
+/* Live View hierarchy is Java-only (ViewGroup.mChildren). These invoke DEX. */
+int view_group_child_count(Runtime *rt, JavaObject *parent, int32_t *out);
+JavaObject *view_group_child_at(Runtime *rt, JavaObject *parent, int32_t index);
 
 #endif

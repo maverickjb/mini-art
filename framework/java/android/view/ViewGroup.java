@@ -3,8 +3,10 @@ package android.view;
 import android.content.Context;
 
 /**
- * Child list shaped like Android's ViewGroup: a growable {@code View[]} plus count.
- * Measure/layout stay out of this dex; inflate and the UI backend call these APIs.
+ * Sole owner of the live View parent/child tree in mini-art ({@code mChildren}).
+ * Inflate and the platform bridge must use {@link #addView}, {@link #getChildCount},
+ * and {@link #getChildAt} — C must not keep a parallel child list.
+ * Measure/layout stay out of this dex for now.
  */
 public class ViewGroup extends View {
     private static final int ARRAY_CAPACITY_INCREMENT = 12;

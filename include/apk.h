@@ -52,6 +52,7 @@ struct XmlView {
     int has_weight;
     char *name;
     char *text;
+    /* Parse-tree links only. Freed after inflate; not the live Java View hierarchy. */
     XmlView *child;
     XmlView *next;
 };
