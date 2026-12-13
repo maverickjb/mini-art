@@ -2,6 +2,14 @@
 
 #include "ui.h"
 
+#include <stddef.h>
+
+enum { PLATFORM_VIEW_MAP_CAP = 256 };
+
+static void *map_java[PLATFORM_VIEW_MAP_CAP];
+static PlatformView map_native[PLATFORM_VIEW_MAP_CAP];
+static int map_count;
+
 PlatformView platform_content_root(void)
 {
     return ui_content_begin();
@@ -72,4 +80,45 @@ void platform_view_align_child(PlatformView parent, PlatformView child, int grav
 void platform_view_on_click(void (*fn)(void *user))
 {
     ui_content_on_click(fn);
+}
+
+void platform_view_attach(void *java_view, PlatformView native)
+{
+    int i;
+
+    if (java_view == NULL) {
+        return;
+    }
+    for (i = 0; i < map_count; i++) {
+        if (map_java[i] == java_view) {
+            map_native[i] = native;
+            return;
+        }
+    }
+    if (map_count >= PLATFORM_VIEW_MAP_CAP) {
+        return;
+    }
+    map_java[map_count] = java_view;
+    map_native[map_count] = native;
+    map_count++;
+}
+
+PlatformView platform_view_for(const void *java_view)
+{
+    int i;
+
+    if (java_view == NULL) {
+        return NULL;
+    }
+    for (i = 0; i < map_count; i++) {
+        if (map_java[i] == java_view) {
+            return map_native[i];
+        }
+    }
+    return NULL;
+}
+
+void platform_view_reset_map(void)
+{
+    map_count = 0;
 }

@@ -33,4 +33,12 @@ void platform_view_align_child(PlatformView parent, PlatformView child, int grav
 
 void platform_view_on_click(void (*fn)(void *user));
 
+/*
+ * Pair a Java View object (opaque host pointer) with its display node.
+ * No Android semantics — pointer map only. Cleared on content reset.
+ */
+void platform_view_attach(void *java_view, PlatformView native);
+PlatformView platform_view_for(const void *java_view);
+void platform_view_reset_map(void);
+
 #endif

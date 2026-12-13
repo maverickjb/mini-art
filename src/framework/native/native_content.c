@@ -8,16 +8,13 @@
 
 static JavaObject *content_views[256];
 static int content_view_count;
-static JavaObject *widget_views[256];
-static void *widget_objects[256];
-static int widget_count;
 static JavaObject *touch_view;
 static JavaObject *touch_event;
 
 void native_views_reset(void)
 {
     content_view_count = 0;
-    widget_count = 0;
+    platform_view_reset_map();
 }
 
 void native_views_remember(JavaObject *object)
@@ -94,39 +91,6 @@ JavaObject *native_views_find(uint32_t id)
 int native_views_count(void)
 {
     return content_view_count;
-}
-
-void native_views_set_widget(JavaObject *object, void *widget)
-{
-    int i;
-
-    if (!java_object_check(object)) {
-        return;
-    }
-    for (i = 0; i < widget_count; i++) {
-        if (widget_views[i] == object) {
-            widget_objects[i] = widget;
-            return;
-        }
-    }
-    if (widget_count >= (int)(sizeof(widget_views) / sizeof(widget_views[0]))) {
-        return;
-    }
-    widget_views[widget_count] = object;
-    widget_objects[widget_count] = widget;
-    widget_count++;
-}
-
-void *native_views_widget(const JavaObject *object)
-{
-    int i;
-
-    for (i = 0; i < widget_count; i++) {
-        if (widget_views[i] == object) {
-            return widget_objects[i];
-        }
-    }
-    return NULL;
 }
 
 static void on_view_touch(float x, float y, int action)
@@ -403,7 +367,7 @@ static void show_java_views(Runtime *rt, void *parent, JavaObject *view)
         }
         free(label);
         apply_layout_params(widget, view);
-        native_views_set_widget(view, widget);
+        platform_view_attach(view, widget);
         return;
     }
     if (!view_is_group(rt, view)) {
@@ -590,7 +554,7 @@ static int native_text_view_set_text(Runtime *rt, const JValue *args, uint32_t a
         fprintf(stderr, "TextView.setText field failed\n");
         return -1;
     }
-    widget = native_views_widget(args[0].l);
+    widget = platform_view_for(args[0].l);
     utf8 = java_object_check(args[1].l) ? java_string_utf8(args[1].l) : NULL;
     if (widget != NULL) {
         platform_view_set_text(widget, utf8 != NULL ? utf8 : "");
@@ -615,7 +579,7 @@ static int native_text_view_set_text_color(Runtime *rt, const JValue *args, uint
     if (java_object_set_field(args[0].l, "Landroid/widget/TextView;", "textColor", stored) != 0) {
         return -1;
     }
-    widget = native_views_widget(args[0].l);
+    widget = platform_view_for(args[0].l);
     if (widget != NULL) {
         platform_view_set_text_color(widget, (uint32_t)args[1].i);
     }
