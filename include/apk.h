@@ -63,6 +63,7 @@ enum {
     XML_VIEW_BUTTON = 2
 };
 
+/* Platform service: decode binary layout XML into a parse tree (not live Views). */
 int binary_xml_views(const uint8_t *xml, size_t size, XmlView **out);
 void xml_view_free(XmlView *view);
 

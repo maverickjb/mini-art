@@ -48,6 +48,14 @@ public class View {
         mOnClickListener = listener;
     }
 
+    public void setId(int id) {
+        mID = id;
+    }
+
+    public int getId() {
+        return mID;
+    }
+
     /**
      * Ask the platform mirror to refresh from Java fields. mini-art binds this
      * to a display sync; it is not a full Android draw pass.

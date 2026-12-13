@@ -4,39 +4,33 @@
 #include <stdlib.h>
 #include <string.h>
 
-static int descriptor_for_element(const char *element, char *out, size_t cap)
-{
-    size_t i;
+/*
+ * Inflate split:
+ *   C  — binary XML parse (apk/binary_xml.c) → XmlView tree; fill ParsedAttrs bag.
+ *   Java — LayoutInflater.createView + applyParsedAttrs (setters / LayoutParams).
+ *
+ * TODO(AttributeSet): Drop ParsedAttrs bag once android.util.AttributeSet and an
+ * AOSP-shaped LayoutInflater exist; C should only decode resources into that bag.
+ */
 
-    if (element == NULL || element[0] == '\0' || cap < 4) {
+static int invoke_virtual(Runtime *rt, JavaObject *object, const char *name, const char *proto,
+                          JValue *args, uint32_t argc, JValue *result)
+{
+    ArtMethod *method;
+
+    (void)argc;
+    if (!java_object_check(object)) {
         return -1;
     }
-    if (strchr(element, '.') != NULL) {
-        if (strlen(element) + 3 > cap) {
-            return -1;
-        }
-        out[0] = 'L';
-        for (i = 0; element[i] != '\0'; i++) {
-            out[i + 1] = element[i] == '.' ? '/' : element[i];
-        }
-        out[i + 1] = ';';
-        out[i + 2] = '\0';
-        return 0;
+    method = runtime_resolve_virtual(rt, java_object_class(object), name, proto);
+    if (method == NULL) {
+        method = runtime_find_method(rt, java_object_class(object), name, proto);
     }
-    if (strcmp(element, "View") == 0 || strcmp(element, "ViewGroup") == 0 ||
-        strcmp(element, "SurfaceView") == 0) {
-        snprintf(out, cap, "Landroid/view/%s;", element);
-        return 0;
+    if (method == NULL) {
+        fprintf(stderr, "inflate missing %s%s on %s\n", name, proto, java_object_class(object));
+        return -1;
     }
-    if (strcmp(element, "Button") == 0 || strcmp(element, "TextView") == 0 ||
-        strcmp(element, "EditText") == 0 || strcmp(element, "ImageView") == 0 ||
-        strcmp(element, "LinearLayout") == 0 || strcmp(element, "FrameLayout") == 0 ||
-        strcmp(element, "RelativeLayout") == 0) {
-        snprintf(out, cap, "Landroid/widget/%s;", element);
-        return 0;
-    }
-    snprintf(out, cap, "Landroid/view/ViewGroup;");
-    return 0;
+    return runtime_invoke(rt, method, args, result);
 }
 
 static int set_int_field(JavaObject *object, const char *name, int32_t value)
@@ -57,118 +51,117 @@ static int set_float_field(JavaObject *object, const char *name, float value)
     return java_object_set_field(object, NULL, name, link);
 }
 
-static int set_linear_orientation(JavaObject *object, int horizontal)
+static int set_bool_field(JavaObject *object, const char *name, int value)
 {
-    const char *class_desc = java_object_class(object);
+    JValue link;
 
-    if (class_desc == NULL || strcmp(class_desc, "Landroid/widget/LinearLayout;") != 0) {
-        return 0;
-    }
-    /* XmlView.horizontal mirrors android:orientation==horizontal; LinearLayout uses 0/1. */
-    return set_int_field(object, "mOrientation", horizontal ? 0 : 1);
+    memset(&link, 0, sizeof(link));
+    link.i = value != 0;
+    return java_object_set_field(object, NULL, name, link);
 }
 
-static int apply_view_attrs(Runtime *rt, JavaObject *object, const XmlView *node)
+static int fill_parsed_attrs(Runtime *rt, JavaObject *attrs, const XmlView *node)
 {
-    (void)rt;
-    if (node->has_gravity) {
-        const char *class_desc = java_object_class(object);
-        if (class_desc != NULL && strcmp(class_desc, "Landroid/widget/LinearLayout;") == 0) {
-            if (set_int_field(object, "mGravity", node->gravity) != 0) {
-                return -1;
-            }
-        } else if (set_int_field(object, "gravity", node->gravity) != 0) {
+    JValue link;
+
+    if (set_int_field(attrs, "id", (int32_t)node->id) != 0 ||
+        set_int_field(attrs, "paddingLeft", node->padding_left) != 0 ||
+        set_int_field(attrs, "paddingTop", node->padding_top) != 0 ||
+        set_int_field(attrs, "paddingRight", node->padding_right) != 0 ||
+        set_int_field(attrs, "paddingBottom", node->padding_bottom) != 0 ||
+        set_int_field(attrs, "layoutWidth", node->layout_width) != 0 ||
+        set_int_field(attrs, "layoutHeight", node->layout_height) != 0 ||
+        set_int_field(attrs, "marginLeft", node->margin_left) != 0 ||
+        set_int_field(attrs, "marginTop", node->margin_top) != 0 ||
+        set_int_field(attrs, "marginRight", node->margin_right) != 0 ||
+        set_int_field(attrs, "marginBottom", node->margin_bottom) != 0) {
+        return -1;
+    }
+    if (node->text != NULL) {
+        JavaObject *text = native_new_string(rt, node->text);
+        if (text == NULL) {
+            return -1;
+        }
+        memset(&link, 0, sizeof(link));
+        link.l = text;
+        if (java_object_set_field(attrs, NULL, "text", link) != 0) {
             return -1;
         }
     }
-    if (set_int_field(object, "mPaddingLeft", node->padding_left) != 0 ||
-        set_int_field(object, "mPaddingTop", node->padding_top) != 0 ||
-        set_int_field(object, "mPaddingRight", node->padding_right) != 0 ||
-        set_int_field(object, "mPaddingBottom", node->padding_bottom) != 0) {
-        return -1;
-    }
-    if (node->has_background && set_int_field(object, "backgroundColor", (int32_t)node->background) != 0) {
-        return -1;
-    }
-    if (node->has_text_color && set_int_field(object, "textColor", node->text_color) != 0) {
-        return -1;
-    }
-    if (node->has_text_size && set_float_field(object, "textSize", node->text_size) != 0) {
+    if (set_bool_field(attrs, "hasGravity", node->has_gravity) != 0 ||
+        set_int_field(attrs, "gravity", node->gravity) != 0 ||
+        set_bool_field(attrs, "hasTextColor", node->has_text_color) != 0 ||
+        set_int_field(attrs, "textColor", node->text_color) != 0 ||
+        set_bool_field(attrs, "hasTextSize", node->has_text_size) != 0 ||
+        set_float_field(attrs, "textSize", node->text_size) != 0 ||
+        set_bool_field(attrs, "hasBackground", node->has_background) != 0 ||
+        set_int_field(attrs, "background", (int32_t)node->background) != 0 ||
+        set_bool_field(attrs, "hasOrientation", 1) != 0 ||
+        set_bool_field(attrs, "horizontal", node->horizontal) != 0 ||
+        set_bool_field(attrs, "hasWeight", node->has_weight) != 0 ||
+        set_float_field(attrs, "weight", node->weight) != 0) {
         return -1;
     }
     return 0;
 }
 
-static int apply_layout_params(Runtime *rt, JavaObject *object, const XmlView *node)
+static JavaObject *create_and_bind(Runtime *rt, JavaObject *inflater, const XmlView *node)
 {
-    JavaObject *params;
-    JValue link;
-    const char *params_class = node->has_weight ? "Landroid/widget/LinearLayout$LayoutParams;"
-                                                : "Landroid/view/ViewGroup$MarginLayoutParams;";
+    JavaObject *name;
+    JavaObject *attrs;
+    JavaObject *view;
+    JValue args[3];
+    JValue result;
 
-    params = java_object_new(rt, params_class);
-    if (params == NULL) {
-        params = java_object_new(rt, "Landroid/view/ViewGroup$MarginLayoutParams;");
+    if (node == NULL || node->name == NULL) {
+        return NULL;
     }
-    if (params == NULL) {
-        params = java_object_new(rt, "Landroid/view/ViewGroup$LayoutParams;");
+    name = native_new_string(rt, node->name);
+    if (name == NULL) {
+        return NULL;
     }
-    if (params == NULL) {
-        return -1;
+    memset(args, 0, sizeof(args));
+    memset(&result, 0, sizeof(result));
+    args[0].l = inflater;
+    args[1].l = name;
+    args[2].l = NULL; /* Context; constructors accept null in mini-art. */
+    if (invoke_virtual(rt, inflater, "createView",
+                       "(Ljava/lang/String;Landroid/content/Context;)Landroid/view/View;", args, 3,
+                       &result) != 0 ||
+        !java_object_check(result.l)) {
+        fprintf(stderr, "LayoutInflater.createView failed for %s\n", node->name);
+        return NULL;
     }
-    if (set_int_field(params, "width", node->layout_width) != 0 ||
-        set_int_field(params, "height", node->layout_height) != 0 ||
-        set_int_field(params, "leftMargin", node->margin_left) != 0 ||
-        set_int_field(params, "topMargin", node->margin_top) != 0 ||
-        set_int_field(params, "rightMargin", node->margin_right) != 0 ||
-        set_int_field(params, "bottomMargin", node->margin_bottom) != 0) {
-        return -1;
+    view = result.l;
+
+    attrs = java_object_new(rt, "Landroid/view/LayoutInflater$ParsedAttrs;");
+    if (attrs == NULL || fill_parsed_attrs(rt, attrs, node) != 0) {
+        fprintf(stderr, "ParsedAttrs fill failed for %s\n", node->name);
+        return NULL;
     }
-    if (node->has_weight) {
-        set_float_field(params, "weight", node->weight);
+    memset(args, 0, sizeof(args));
+    args[0].l = inflater;
+    args[1].l = view;
+    args[2].l = attrs;
+    if (invoke_virtual(rt, inflater, "applyParsedAttrs",
+                       "(Landroid/view/View;Landroid/view/LayoutInflater$ParsedAttrs;)V", args, 3,
+                       NULL) != 0) {
+        fprintf(stderr, "LayoutInflater.applyParsedAttrs failed for %s\n", node->name);
+        return NULL;
     }
-    memset(&link, 0, sizeof(link));
-    link.l = params;
-    return java_object_set_field(object, "Landroid/view/View;", "mLayoutParams", link);
+    return view;
 }
 
-static int views_from_xml(Runtime *rt, const XmlView *node, JavaObject *parent)
+static int views_from_xml(Runtime *rt, JavaObject *inflater, const XmlView *node,
+                          JavaObject *parent)
 {
     for (; node != NULL; node = node->next) {
-        JavaObject *object;
-
-        if (node->kind == XML_VIEW_BUTTON || node->kind == XML_VIEW_TEXT) {
-            const char *class_desc = node->kind == XML_VIEW_BUTTON ? "Landroid/widget/Button;"
-                                                                   : "Landroid/widget/TextView;";
-            object = java_object_new(rt, class_desc);
-            if (object == NULL) {
-                return -1;
-            }
-            if (native_views_set_text(rt, object, node->text) != 0 ||
-                native_views_set_id(object, node->id) != 0 ||
-                apply_view_attrs(rt, object, node) != 0 ||
-                apply_layout_params(rt, object, node) != 0) {
-                return -1;
-            }
-        } else {
-            char class_desc[256];
-
-            if (descriptor_for_element(node->name, class_desc, sizeof(class_desc)) != 0) {
-                return -1;
-            }
-            object = java_object_new(rt, class_desc);
-            if (object == NULL) {
-                return -1;
-            }
-            if (native_views_set_id(object, node->id) != 0 ||
-                set_linear_orientation(object, node->horizontal) != 0 ||
-                apply_view_attrs(rt, object, node) != 0 ||
-                apply_layout_params(rt, object, node) != 0) {
-                return -1;
-            }
-            if (views_from_xml(rt, node->child, object) != 0) {
-                return -1;
-            }
+        JavaObject *object = create_and_bind(rt, inflater, node);
+        if (object == NULL) {
+            return -1;
+        }
+        if (node->child != NULL && views_from_xml(rt, inflater, node->child, object) != 0) {
+            return -1;
         }
         if (parent != NULL && view_group_add_child(rt, parent, object) != 0) {
             return -1;
@@ -177,27 +170,28 @@ static int views_from_xml(Runtime *rt, const XmlView *node, JavaObject *parent)
     return 0;
 }
 
+static JavaObject *ensure_inflater(Runtime *rt)
+{
+    return java_object_new(rt, "Landroid/view/LayoutInflater;");
+}
+
 int native_inflate_xml_root(Runtime *rt, const XmlView *root, JavaObject **out)
 {
+    JavaObject *inflater;
     JavaObject *view;
-    char class_desc[256];
 
     if (rt == NULL || root == NULL || out == NULL) {
         return -1;
     }
-    if (descriptor_for_element(root->name, class_desc, sizeof(class_desc)) != 0) {
+    inflater = ensure_inflater(rt);
+    if (inflater == NULL) {
         return -1;
     }
-    view = java_object_new(rt, class_desc);
+    view = create_and_bind(rt, inflater, root);
     if (view == NULL) {
         return -1;
     }
-    if (native_views_set_id(view, root->id) != 0 ||
-        set_linear_orientation(view, root->horizontal) != 0 ||
-        apply_view_attrs(rt, view, root) != 0 || apply_layout_params(rt, view, root) != 0) {
-        return -1;
-    }
-    if (views_from_xml(rt, root->child, view) != 0) {
+    if (views_from_xml(rt, inflater, root->child, view) != 0) {
         return -1;
     }
     *out = view;
