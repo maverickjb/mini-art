@@ -93,6 +93,24 @@ static void apply_view_padding(PlatformView widget, const JavaObject *view)
     platform_view_set_padding(widget, left, top, right, bottom);
 }
 
+static int layout_params_size(const JavaObject *view, int32_t *width, int32_t *height)
+{
+    JValue stored;
+    JavaObject *params;
+
+    *width = -2;
+    *height = -2;
+    memset(&stored, 0, sizeof(stored));
+    if (java_object_get_field(view, NULL, "mLayoutParams", &stored) != 0 ||
+        !java_object_check(stored.l)) {
+        return -1;
+    }
+    params = stored.l;
+    field_int(params, "width", width);
+    field_int(params, "height", height);
+    return 0;
+}
+
 static void apply_layout_params(PlatformView widget, const JavaObject *view)
 {
     JValue stored;
@@ -186,9 +204,28 @@ static void sync_subtree(Runtime *rt, PlatformView parent, JavaObject *view)
             platform_view_set_bg_color(box, (uint32_t)bg);
         }
         apply_layout_params(box, view);
-        /* Pack wrap-content children so LinearLayout gravity can center the group. */
-        if (gravity != 0) {
-            child_parent = platform_view_create_pack(box, horizontal);
+        /*
+         * Pack + absolute align: only when a fill-parent group must place a
+         * wrap-content child stack on the *main* axis (center/end).
+         * Cross-axis-only gravity (e.g. center_horizontal on a column) must use
+         * flex alone — a SIZE_CONTENT pack centered on screen clips long labels
+         * to their middle.
+         * Nested wrap_content groups never pack (align_child would expand them).
+         */
+        {
+            int32_t lw = -2;
+            int32_t lh = -2;
+            int fill_parent;
+            int axis_h = gravity & 0x07;
+            int axis_v = gravity & 0x70;
+            int main_axis_place = horizontal ? (axis_h == 0x01 || axis_h == 0x05)
+                                            : (axis_v == 0x10 || axis_v == 0x50);
+
+            layout_params_size(view, &lw, &lh);
+            fill_parent = (lw == -1 && lh == -1);
+            if (main_axis_place && fill_parent) {
+                child_parent = platform_view_create_pack(box, horizontal);
+            }
         }
         if (view_group_child_count(rt, view, &count) != 0) {
             return;

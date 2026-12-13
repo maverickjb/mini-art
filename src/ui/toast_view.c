@@ -65,7 +65,12 @@ int ui_show_toast(const char *text, int32_t duration, int32_t gravity, int32_t x
     /* Screen uses flex for content; toast must float above it. */
     lv_obj_set_flag(label, LV_OBJ_FLAG_FLOATING, true);
     lv_obj_set_flag(label, LV_OBJ_FLAG_IGNORE_LAYOUT, true);
-    lv_label_set_text(label, text);
+    {
+        char shown[256];
+
+        ui_display_text(text, shown, sizeof shown);
+        lv_label_set_text(label, shown);
+    }
     lv_obj_set_width(label, LV_SIZE_CONTENT);
     lv_obj_set_style_max_width(label, 320, 0);
     lv_obj_set_style_text_color(label, lv_color_white(), 0);

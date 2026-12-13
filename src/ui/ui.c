@@ -127,7 +127,7 @@ void ui_pump(uint32_t duration_ms)
 
 static void (*content_click)(void *user);
 
-static void display_text(const char *text, char *out, size_t cap)
+void ui_display_text(const char *text, char *out, size_t cap)
 {
     size_t n = 0;
     const unsigned char *s = (const unsigned char *)(text != NULL ? text : "");
@@ -153,6 +153,16 @@ static void display_text(const char *text, char *out, size_t cap)
             out[n++] = 'p';
             out[n++] = 'i';
             s += 2;
+        } else if (s[0] == 0xe2 && s[1] == 0x86 && s[2] == 0x92) {
+            /* U+2192 RIGHTWARDS ARROW — not in default Montserrat. */
+            out[n++] = '-';
+            out[n++] = '>';
+            s += 3;
+        } else if (s[0] == 0xe2 && s[1] == 0x86 && s[2] == 0x90) {
+            /* U+2190 LEFTWARDS ARROW */
+            out[n++] = '<';
+            out[n++] = '-';
+            s += 3;
         } else {
             out[n++] = (char)*s++;
         }
@@ -228,8 +238,15 @@ void *ui_content_pack(void *parent, int horizontal)
     }
     pack = lv_obj_create(parent);
     box_style(pack, horizontal);
-    lv_obj_set_width(pack, LV_SIZE_CONTENT);
-    lv_obj_set_height(pack, LV_SIZE_CONTENT);
+    /* Column pack: full width so centered labels are not side-clipped; height wraps.
+     * Row pack: full height; width wraps. */
+    if (horizontal) {
+        lv_obj_set_width(pack, LV_SIZE_CONTENT);
+        lv_obj_set_height(pack, lv_pct(100));
+    } else {
+        lv_obj_set_width(pack, lv_pct(100));
+        lv_obj_set_height(pack, LV_SIZE_CONTENT);
+    }
     lv_obj_set_flex_grow(pack, 0);
     lv_obj_set_style_pad_all(pack, 0, 0);
     return pack;
@@ -284,16 +301,23 @@ void ui_content_align_child(void *box, void *child, int gravity)
     }
     /* Disable flex on the box so lv_obj_align can place the pack. */
     lv_obj_set_layout(box, LV_LAYOUT_NONE);
-    if (display != NULL) {
-        w = lv_display_get_horizontal_resolution(display);
-        h = lv_display_get_vertical_resolution(display);
-        if (w > 0 && h > 0) {
-            lv_obj_set_size(box, w, h);
+    /*
+     * Only pin to the display when this box is a direct child of the screen.
+     * Nested groups keep layout_params size; forcing display size there made
+     * wrap_content sections fill the window and hide siblings.
+     */
+    if (lv_obj_get_parent(box) == lv_screen_active()) {
+        if (display != NULL) {
+            w = lv_display_get_horizontal_resolution(display);
+            h = lv_display_get_vertical_resolution(display);
+            if (w > 0 && h > 0) {
+                lv_obj_set_size(box, w, h);
+            } else {
+                lv_obj_set_size(box, lv_pct(100), lv_pct(100));
+            }
         } else {
             lv_obj_set_size(box, lv_pct(100), lv_pct(100));
         }
-    } else {
-        lv_obj_set_size(box, lv_pct(100), lv_pct(100));
     }
     if (axis_v == 0x10 && axis_h == 0x01) {
         align = LV_ALIGN_CENTER;
@@ -370,7 +394,7 @@ void *ui_content_label(void *parent, const char *text)
     }
     char shown[64];
 
-    display_text(text, shown, sizeof shown);
+    ui_display_text(text, shown, sizeof shown);
     label = lv_label_create(parent);
     lv_label_set_text(label, shown);
     lv_obj_set_width(label, lv_pct(100));
@@ -405,7 +429,7 @@ void *ui_content_label_styled(void *parent, const char *text, uint32_t argb, flo
     if (parent == NULL) {
         return NULL;
     }
-    display_text(text, shown, sizeof shown);
+    ui_display_text(text, shown, sizeof shown);
     /* TextView gravity aligns text inside the view; parent flex places the view. */
     if (horizontal == 0x05) {
         align = LV_TEXT_ALIGN_RIGHT;
@@ -442,7 +466,7 @@ void *ui_content_button(void *parent, const char *text, void *user)
     lv_obj_remove_flag(button, LV_OBJ_FLAG_SCROLLABLE);
     char shown[64];
 
-    display_text(text, shown, sizeof shown);
+    ui_display_text(text, shown, sizeof shown);
     label = lv_label_create(button);
     lv_label_set_text(label, shown);
     lv_obj_set_style_text_font(label, &lv_font_montserrat_28, 0);
@@ -479,7 +503,7 @@ void ui_content_set_text(void *widget, const char *text)
     if (obj == NULL || !lv_obj_check_type(obj, &lv_label_class)) {
         return;
     }
-    display_text(text, shown, sizeof shown);
+    ui_display_text(text, shown, sizeof shown);
     lv_label_set_text(obj, shown);
 }
 

@@ -885,6 +885,23 @@ static int native_color_argb(Runtime *rt, const JValue *args, uint32_t argc, JVa
     return 0;
 }
 
+static int native_color_rgb(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    unsigned color;
+
+    (void)rt;
+    if (argc < 3 || result == NULL) {
+        return -1;
+    }
+    /* Opaque ARGB; even taps in uitest use Color.rgb before Toast.show. */
+    color = 0xff000000u | ((unsigned)args[0].i << 16) | ((unsigned)args[1].i << 8) |
+            (unsigned)args[2].i;
+    memset(result, 0, sizeof(*result));
+    result->i = (int32_t)color;
+    fprintf(stderr, "Color.rgb %d,%d,%d -> %#x\n", args[0].i, args[1].i, args[2].i, color);
+    return 0;
+}
+
 int native_register_widget(Runtime *rt)
 {
     static const struct NativeBinding rows[] = {
@@ -895,6 +912,7 @@ int native_register_widget(Runtime *rt)
          native_toast_make_char_sequence},
         {"Landroid/widget/Toast;", "show", "()V", native_toast_show},
         {"Landroid/graphics/Color;", "argb", "(IIII)I", native_color_argb},
+        {"Landroid/graphics/Color;", "rgb", "(III)I", native_color_rgb},
         {"Landroid/view/SurfaceView;", "<init>", "(Landroid/content/Context;)V",
          native_surface_view_init},
         {"Landroid/view/SurfaceView;", "getHolder", "()Landroid/view/SurfaceHolder;",
