@@ -1,6 +1,6 @@
 #include "native_activity_internal.h"
 #include "native_internal.h"
-#include "ui.h"
+#include "platform_view.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -118,7 +118,7 @@ static int native_toast_show(Runtime *rt, const JValue *args, uint32_t argc, JVa
     }
     fprintf(stderr, "Toast.show: %s gravity=%#x\n", message != NULL ? message : "",
             (unsigned)gravity);
-    rc = ui_show_toast(message != NULL ? message : "", duration, gravity, x_offset, y_offset);
+    rc = platform_show_toast(message != NULL ? message : "", duration, gravity, x_offset, y_offset);
     free(message);
     if (rc != 0) {
         fprintf(stderr, "toast window failed\n");
@@ -233,7 +233,7 @@ static int native_surface_holder_lock_canvas(Runtime *rt, const JValue *args, ui
     }
     fprintf(stderr, "SurfaceHolder.lockCanvas\n");
     result->l = stored.l;
-    ui_canvas_begin();
+    platform_canvas_begin();
     return 0;
 }
 
@@ -246,7 +246,7 @@ static int native_surface_holder_unlock_canvas(Runtime *rt, const JValue *args, 
         return -1;
     }
     fprintf(stderr, "SurfaceHolder.unlockCanvasAndPost\n");
-    ui_canvas_post();
+    platform_canvas_post();
     return 0;
 }
 
@@ -359,7 +359,7 @@ static int native_canvas_draw_rect(Runtime *rt, const JValue *args, uint32_t arg
     {
         uint32_t second = 0;
         uint32_t color = paint_argb(args[5].l, &second);
-        ui_canvas_rect(args[1].f, args[2].f, args[3].f, args[4].f, color, second);
+        platform_canvas_rect(args[1].f, args[2].f, args[3].f, args[4].f, color, second);
     }
     fprintf(stderr, "Canvas.drawRect %g %g %g %g\n", args[1].f, args[2].f, args[3].f, args[4].f);
     return 0;
@@ -402,7 +402,7 @@ static int native_canvas_draw_round_rect(Runtime *rt, const JValue *args, uint32
     {
         uint32_t second = 0;
         uint32_t color = paint_argb(args[4].l, &second);
-        ui_canvas_round_rect(left, top, right, bottom, radius, color, second);
+        platform_canvas_round_rect(left, top, right, bottom, radius, color, second);
     }
     fprintf(stderr, "Canvas.drawRoundRect %g %g %g %g r=%g\n", left, top, right, bottom, radius);
     return 0;
@@ -424,7 +424,7 @@ static int native_canvas_draw_line(Runtime *rt, const JValue *args, uint32_t arg
     }
     {
         uint32_t color = paint_argb(args[5].l, NULL);
-        ui_canvas_line(args[1].f, args[2].f, args[3].f, args[4].f, stroke, color);
+        platform_canvas_line(args[1].f, args[2].f, args[3].f, args[4].f, stroke, color);
     }
     fprintf(stderr, "Canvas.drawLine %g %g %g %g\n", args[1].f, args[2].f, args[3].f, args[4].f);
     return 0;
@@ -465,7 +465,7 @@ static int native_canvas_draw_text(Runtime *rt, const JValue *args, uint32_t arg
     java_object_get_field(args[4].l, NULL, "textSize", &field);
     encoded = java_string_utf8(args[1].l);
     text = encoded != NULL ? encoded : "";
-    ui_canvas_text(text, args[2].f, args[3].f, field.f, paint_argb(args[4].l, NULL));
+    platform_canvas_text(text, args[2].f, args[3].f, field.f, paint_argb(args[4].l, NULL));
     fprintf(stderr, "Canvas.drawText %s %g %g size %g\n", text, args[2].f, args[3].f, field.f);
     free(encoded);
     return 0;

@@ -1,6 +1,5 @@
 #include "native_activity_internal.h"
 #include "platform_view.h"
-#include "ui.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -251,7 +250,7 @@ static int native_set_content_view_object(Runtime *rt, const JValue *args, uint3
         return -1;
     }
     fprintf(stderr, "setContentView %s\n", java_object_class(args[1].l));
-    ui_set_touch_handler(on_view_touch);
+    platform_set_touch_handler(on_view_touch);
     touch_view = args[1].l;
     memset(&stored, 0, sizeof(stored));
     if (java_object_get_field(args[1].l, NULL, "holder", &stored) == 0 && java_object_check(stored.l)) {

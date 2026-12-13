@@ -122,3 +122,56 @@ void platform_view_reset_map(void)
 {
     map_count = 0;
 }
+
+int platform_show_toast(const char *text, int32_t duration, int32_t gravity, int32_t x_offset,
+                        int32_t y_offset)
+{
+    return ui_show_toast(text, duration, gravity, x_offset, y_offset);
+}
+
+void platform_set_title(const char *title)
+{
+    ui_set_title(title);
+}
+
+void platform_set_touch_handler(void (*fn)(float x, float y, int action))
+{
+    ui_set_touch_handler(fn);
+}
+
+void platform_run(void)
+{
+    ui_run();
+}
+
+void platform_canvas_begin(void)
+{
+    ui_canvas_begin();
+}
+
+void platform_canvas_rect(float left, float top, float right, float bottom, uint32_t color,
+                          uint32_t color1)
+{
+    ui_canvas_rect(left, top, right, bottom, color, color1);
+}
+
+void platform_canvas_round_rect(float left, float top, float right, float bottom, float radius,
+                                uint32_t color, uint32_t color1)
+{
+    ui_canvas_round_rect(left, top, right, bottom, radius, color, color1);
+}
+
+void platform_canvas_line(float x1, float y1, float x2, float y2, float stroke, uint32_t color)
+{
+    ui_canvas_line(x1, y1, x2, y2, stroke, color);
+}
+
+void platform_canvas_text(const char *text, float x, float y, float size, uint32_t color)
+{
+    ui_canvas_text(text, x, y, size, color);
+}
+
+void platform_canvas_post(void)
+{
+    ui_canvas_post();
+}

@@ -1,6 +1,6 @@
 #include "framework.h"
 #include "java_object.h"
-#include "ui.h"
+#include "platform_view.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -139,7 +139,7 @@ int activity_thread_launch(Runtime *rt, LoadedApk *loaded)
     }
     rc = 0;
     if (native_activity_content_open()) {
-        ui_run();
+        platform_run();
     }
 
 out:

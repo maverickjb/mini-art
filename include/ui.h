@@ -3,6 +3,11 @@
 
 #include <stdint.h>
 
+/*
+ * Rendering backend (Layer 3: SDL / LVGL). Call only from src/platform and src/ui.
+ * Framework code must use platform_view.h instead.
+ */
+
 /* duration is Toast.LENGTH_SHORT (0) or Toast.LENGTH_LONG (1).
  * gravity/x_offset/y_offset come from Toast Java fields (Android Gravity bits). */
 int ui_show_toast(const char *text, int32_t duration, int32_t gravity, int32_t x_offset,

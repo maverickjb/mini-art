@@ -1,7 +1,7 @@
 #include "class_linker.h"
 #include "native_internal.h"
 #include "native_activity_internal.h"
-#include "ui.h"
+#include "platform_view.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -973,7 +973,7 @@ static int native_set_title(Runtime *rt, const JValue *args, uint32_t argc, JVal
     }
     encoded = java_string_utf8(args[1].l);
     text = encoded != NULL ? encoded : "";
-    ui_set_title(text);
+    platform_set_title(text);
     fprintf(stderr, "Activity.setTitle %s\n", text);
     free(encoded);
     return 0;
@@ -991,7 +991,7 @@ static int native_set_title_resource(Runtime *rt, const JValue *args, uint32_t a
     if (text == NULL) {
         return -1;
     }
-    ui_set_title(text);
+    platform_set_title(text);
     fprintf(stderr, "Activity.setTitle %#x %s\n", (unsigned)args[1].i, text);
     return 0;
 }

@@ -6,12 +6,16 @@
 /*
  * Platform display bridge (Layer 2).
  *
- * These are rendering operations for native display nodes — not Android
- * Framework APIs. Java View / TextView / ViewGroup own semantics; this layer
- * only creates and updates the mirror used by the rendering backend (LVGL).
+ * Framework natives call this header only — not ui.h / LVGL.
+ * Content widget ops wrap the ui_content_* backend; toast/canvas/run are
+ * other rendering surfaces that stay implemented under src/ui.
+ *
+ * Java View / TextView / ViewGroup own Android semantics; this layer mirrors
+ * and drives the display backend.
  */
 typedef void *PlatformView;
 
+/* --- Content tree mirror (was ui_content_*; only platform may call ui_content_*) --- */
 PlatformView platform_content_root(void);
 PlatformView platform_view_create_group(PlatformView parent, int horizontal);
 /* Wrap-content pack so a parent can center its children as a group. */
@@ -28,6 +32,7 @@ void platform_view_set_padding(PlatformView view, int left, int top, int right, 
 /* width/height: MATCH_PARENT (-1), WRAP_CONTENT (-2), or px. */
 void platform_view_set_layout(PlatformView view, int width, int height, int left, int top,
                               int right, int bottom, float weight);
+/* gravity is an Android Gravity int; bit decode lives in the UI backend. */
 void platform_view_set_gravity(PlatformView group, int gravity, int horizontal);
 void platform_view_align_child(PlatformView parent, PlatformView child, int gravity);
 
@@ -40,5 +45,21 @@ void platform_view_on_click(void (*fn)(void *user));
 void platform_view_attach(void *java_view, PlatformView native);
 PlatformView platform_view_for(const void *java_view);
 void platform_view_reset_map(void);
+
+/* --- Other display surfaces (toast / canvas / window loop) --- */
+int platform_show_toast(const char *text, int32_t duration, int32_t gravity, int32_t x_offset,
+                        int32_t y_offset);
+void platform_set_title(const char *title);
+void platform_set_touch_handler(void (*fn)(float x, float y, int action));
+void platform_run(void);
+
+void platform_canvas_begin(void);
+void platform_canvas_rect(float left, float top, float right, float bottom, uint32_t color,
+                          uint32_t color1);
+void platform_canvas_round_rect(float left, float top, float right, float bottom, float radius,
+                                uint32_t color, uint32_t color1);
+void platform_canvas_line(float x1, float y1, float x2, float y2, float stroke, uint32_t color);
+void platform_canvas_text(const char *text, float x, float y, float size, uint32_t color);
+void platform_canvas_post(void);
 
 #endif
