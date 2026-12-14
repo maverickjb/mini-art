@@ -16,13 +16,29 @@ void native_views_reset(void)
 char *native_views_text_utf8(const JavaObject *object)
 {
     JValue stored;
+    char *utf8;
+    char *p;
 
     memset(&stored, 0, sizeof(stored));
     if (java_object_get_field(object, "Landroid/widget/TextView;", "text", &stored) != 0 ||
         !java_object_check(stored.l)) {
         return NULL;
     }
-    return java_string_utf8(stored.l);
+    utf8 = java_string_utf8(stored.l);
+    if (utf8 == NULL) {
+        return NULL;
+    }
+    /* android:textAllCaps — keep stored text; transform only for display. */
+    memset(&stored, 0, sizeof(stored));
+    if (java_object_has_field(object, NULL, "allCaps") &&
+        java_object_get_field(object, NULL, "allCaps", &stored) == 0 && stored.i) {
+        for (p = utf8; *p != '\0'; p++) {
+            if (*p >= 'a' && *p <= 'z') {
+                *p = (char)(*p - ('a' - 'A'));
+            }
+        }
+    }
+    return utf8;
 }
 
 static void on_view_touch(float x, float y, int action)

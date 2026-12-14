@@ -136,10 +136,86 @@ static void apply_layout_params(PlatformView widget, const JavaObject *view)
     field_int(params, "rightMargin", &right);
     field_int(params, "bottomMargin", &bottom);
     memset(&stored, 0, sizeof(stored));
-    if (java_object_get_field(params, NULL, "weight", &stored) == 0) {
+    if (java_object_has_field(params, NULL, "weight") &&
+        java_object_get_field(params, NULL, "weight", &stored) == 0) {
         weight = stored.f;
     }
     platform_view_set_layout(widget, width, height, left, top, right, bottom, weight);
+}
+
+/* Child android:layout_gravity from MarginLayoutParams.gravity; -1 if unset. */
+static int layout_params_gravity(const JavaObject *view, int32_t *gravity)
+{
+    JValue stored;
+    JavaObject *params;
+
+    *gravity = -1;
+    memset(&stored, 0, sizeof(stored));
+    if (java_object_get_field(view, NULL, "mLayoutParams", &stored) != 0 ||
+        !java_object_check(stored.l)) {
+        return -1;
+    }
+    params = stored.l;
+    if (!java_object_has_field(params, NULL, "gravity")) {
+        return -1;
+    }
+    return field_int(params, "gravity", gravity);
+}
+
+/*
+ * FrameLayout: place children with layout_gravity.
+ * Use flex pack when all children share one gravity (survives 0dp+weight sizing).
+ * Mixed gravities fall back to absolute align after a layout pass.
+ */
+static void frame_align_children(Runtime *rt, PlatformView box, JavaObject *frame)
+{
+    int32_t count;
+    int32_t i;
+    int32_t shared = -2;
+
+    if (view_group_child_count(rt, frame, &count) != 0 || count <= 0) {
+        return;
+    }
+    for (i = 0; i < count; i++) {
+        JavaObject *child = view_group_child_at(rt, frame, i);
+        int32_t gravity = -1;
+
+        if (!java_object_check(child)) {
+            continue;
+        }
+        layout_params_gravity(child, &gravity);
+        if (gravity < 0) {
+            gravity = 0x30; /* top|start */
+        }
+        if (shared == -2) {
+            shared = gravity;
+        } else if (shared != gravity) {
+            shared = -1;
+        }
+    }
+    if (shared >= 0) {
+        /* Column flex: vertical = main, horizontal = cross. */
+        platform_view_set_gravity(box, shared, 0);
+        return;
+    }
+    for (i = 0; i < count; i++) {
+        JavaObject *child = view_group_child_at(rt, frame, i);
+        PlatformView child_view;
+        int32_t gravity = -1;
+
+        if (!java_object_check(child)) {
+            continue;
+        }
+        child_view = platform_view_for(child);
+        if (child_view == NULL) {
+            continue;
+        }
+        layout_params_gravity(child, &gravity);
+        if (gravity < 0) {
+            gravity = 0x30;
+        }
+        platform_view_align_child(box, child_view, gravity);
+    }
 }
 
 static void sync_leaf(PlatformView parent, JavaObject *view, const char *class_desc)
@@ -183,6 +259,14 @@ static void sync_subtree(Runtime *rt, PlatformView parent, JavaObject *view)
     if (strcmp(class_desc, "Landroid/widget/Button;") == 0 ||
         strcmp(class_desc, "Landroid/widget/TextView;") == 0) {
         sync_leaf(parent, view, class_desc);
+        return;
+    }
+    /* Plain View: layout spacer (e.g. weighted invisible sibling of Tap Me). */
+    if (strcmp(class_desc, "Landroid/view/View;") == 0) {
+        PlatformView spacer = platform_view_create_spacer(parent);
+
+        apply_layout_params(spacer, view);
+        platform_view_attach(view, spacer);
         return;
     }
     if (!view_is_group(rt, view)) {
@@ -233,9 +317,14 @@ static void sync_subtree(Runtime *rt, PlatformView parent, JavaObject *view)
         for (i = 0; i < count; i++) {
             sync_subtree(rt, child_parent, view_group_child_at(rt, view, i));
         }
-        platform_view_set_gravity(box, gravity, horizontal);
-        if (gravity != 0 && child_parent != box) {
-            platform_view_align_child(box, child_parent, gravity);
+        if (strcmp(class_desc, "Landroid/widget/FrameLayout;") == 0) {
+            /* Position each child with layout_gravity (e.g. center in the blue banner). */
+            frame_align_children(rt, box, view);
+        } else {
+            platform_view_set_gravity(box, gravity, horizontal);
+            if (gravity != 0 && child_parent != box) {
+                platform_view_align_child(box, child_parent, gravity);
+            }
         }
     }
 }

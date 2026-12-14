@@ -38,6 +38,8 @@ public class ViewGroup extends View {
         public int topMargin;
         public int rightMargin;
         public int bottomMargin;
+        /** Child layout_gravity; -1 means unset (FrameLayout defaults to top-start). */
+        public int gravity = -1;
 
         public MarginLayoutParams(int width, int height) {
             super(width, height);

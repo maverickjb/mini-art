@@ -41,6 +41,11 @@ PlatformView platform_view_create_button(PlatformView parent, const char *text, 
     return ui_content_button(parent, text, click_user);
 }
 
+PlatformView platform_view_create_spacer(PlatformView parent)
+{
+    return ui_content_spacer(parent);
+}
+
 void platform_view_set_text(PlatformView view, const char *text)
 {
     ui_content_set_text(view, text);

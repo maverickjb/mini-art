@@ -24,6 +24,7 @@ PlatformView platform_view_create_label(PlatformView parent, const char *text);
 PlatformView platform_view_create_label_styled(PlatformView parent, const char *text,
                                                uint32_t argb, float size, int gravity);
 PlatformView platform_view_create_button(PlatformView parent, const char *text, void *click_user);
+PlatformView platform_view_create_spacer(PlatformView parent);
 
 void platform_view_set_text(PlatformView view, const char *text);
 void platform_view_set_text_color(PlatformView view, uint32_t argb);

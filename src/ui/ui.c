@@ -138,6 +138,10 @@ void ui_display_text(const char *text, char *out, size_t cap)
             out[n++] = '^';
             out[n++] = '2';
             s += 2;
+        } else if (s[0] == 0xc2 && s[1] == 0xb7) {
+            /* U+00B7 MIDDLE DOT — not in Montserrat; avoid tofu box. */
+            out[n++] = '-';
+            s += 2;
         } else if (s[0] == 0xc3 && s[1] == 0x97) {
             out[n++] = '*';
             s += 2;
@@ -260,6 +264,9 @@ void ui_content_set_gravity(void *box, int gravity, int horizontal)
     lv_flex_align_t cross_place = LV_FLEX_ALIGN_START;
     int axis_h = gravity & 0x07;
     int axis_v = gravity & 0x70;
+    uint32_t i;
+    uint32_t n;
+    int any_grow = 0;
 
     if (box == NULL) {
         return;
@@ -287,6 +294,21 @@ void ui_content_set_gravity(void *box, int gravity, int horizontal)
             cross_place = LV_FLEX_ALIGN_END;
         }
     }
+    /*
+     * Weighted children already consume the main axis (Android layout_weight).
+     * Main-axis center/end would keep them wrap-sized and ignore grow — then
+     * e.g. Tap Me stays narrow and its label cannot sit in the widget middle.
+     */
+    n = lv_obj_get_child_count(box);
+    for (i = 0; i < n; i++) {
+        if (lv_obj_get_style_flex_grow(lv_obj_get_child(box, i), 0) > 0) {
+            any_grow = 1;
+            break;
+        }
+    }
+    if (any_grow) {
+        main_place = LV_FLEX_ALIGN_START;
+    }
     lv_obj_set_flex_align(box, main_place, cross_place, cross_place);
 }
 
@@ -301,7 +323,7 @@ void ui_content_align_child(void *box, void *child, int gravity)
     if (box == NULL || child == NULL) {
         return;
     }
-    /* Disable flex on the box so lv_obj_align can place the pack. */
+    /* Disable flex on the box so lv_obj_align can place the child. */
     lv_obj_set_layout(box, LV_LAYOUT_NONE);
     /*
      * Only pin to the display when this box is a direct child of the screen.
@@ -321,6 +343,8 @@ void ui_content_align_child(void *box, void *child, int gravity)
             lv_obj_set_size(box, lv_pct(100), lv_pct(100));
         }
     }
+    /* Resolve parent size (e.g. 0dp + weight) before computing align offsets. */
+    lv_obj_update_layout(box);
     if (axis_v == 0x10 && axis_h == 0x01) {
         align = LV_ALIGN_CENTER;
     } else if (axis_v == 0x10 && axis_h == 0x05) {
@@ -338,6 +362,7 @@ void ui_content_align_child(void *box, void *child, int gravity)
     } else if (axis_h == 0x05) {
         align = LV_ALIGN_TOP_RIGHT;
     }
+    lv_obj_set_align(child, align);
     lv_obj_align(child, align, 0, 0);
 }
 
@@ -365,6 +390,7 @@ void ui_content_apply_layout(void *widget, int width, int height, int left, int 
     } else if (width == -2) {
         lv_obj_set_width(widget, LV_SIZE_CONTENT);
     } else if (width >= 0) {
+        /* 0dp + weight: base 0 so flex_grow owns the size (Android LinearLayout). */
         lv_obj_set_width(widget, width);
     }
     if (height == -1) {
@@ -447,6 +473,24 @@ void *ui_content_label_styled(void *parent, const char *text, uint32_t argb, flo
     lv_obj_set_style_text_align(label, align, 0);
     lv_obj_set_style_bg_opa(label, LV_OPA_TRANSP, 0);
     return label;
+}
+
+void *ui_content_spacer(void *parent)
+{
+    lv_obj_t *spacer;
+
+    if (parent == NULL) {
+        return NULL;
+    }
+    spacer = lv_obj_create(parent);
+    lv_obj_set_style_bg_opa(spacer, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(spacer, 0, 0);
+    lv_obj_set_style_pad_all(spacer, 0, 0);
+    lv_obj_remove_flag(spacer, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_flag(spacer, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_width(spacer, 0);
+    lv_obj_set_height(spacer, 0);
+    return spacer;
 }
 
 void *ui_content_button(void *parent, const char *text, void *user)

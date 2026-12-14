@@ -167,6 +167,9 @@ public class LayoutInflater {
             if (xmlAttrs != null && xmlAttrs.hasAttribute("gravity")) {
                 textView.setGravity(attrs.getAttributeIntValue(null, "gravity", 0));
             }
+            if (xmlAttrs != null && xmlAttrs.hasAttribute("textAllCaps")) {
+                textView.setAllCaps(attrs.getAttributeIntValue(null, "textAllCaps", 0) != 0);
+            }
         }
 
         int width = attrs.getAttributeIntValue(null, "layout_width",
@@ -202,6 +205,9 @@ public class LayoutInflater {
             params = new ViewGroup.MarginLayoutParams(width, height);
         }
         params.setMargins(marginL, marginT, marginR, marginB);
+        if (xmlAttrs != null && xmlAttrs.hasAttribute("layout_gravity")) {
+            params.gravity = attrs.getAttributeIntValue(null, "layout_gravity", -1);
+        }
         view.setLayoutParams(params);
     }
 

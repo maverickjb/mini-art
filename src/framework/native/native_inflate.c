@@ -207,7 +207,8 @@ static int fill_attribute_set(Runtime *rt, JavaObject *attrs, const XmlView *nod
             } else if (attrs_put_int(rt, attrs, name, complex_to_px(data)) != 0) {
                 return -1;
             }
-        } else if (type == 0x10 || type == 0x11) {
+        } else if (type == 0x10 || type == 0x11 || type == 0x12) {
+            /* 0x12 = TYPE_INT_BOOLEAN (e.g. textAllCaps=true → 0xffffffff). */
             if (strcmp(name, "layout_width") == 0 || strcmp(name, "layout_height") == 0) {
                 if (attrs_put_int(rt, attrs, name, layout_size_value(type, data)) != 0) {
                     return -1;

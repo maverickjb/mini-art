@@ -350,6 +350,7 @@ $(FRAMEWORK_DEX): $(FRAMEWORK_JAVA) $(HIERARCHY_JAVA) $(ARRAYS_JAVA) $(UNSAFE_JA
 		$(BUILD)/javac-stubs/android/widget/LinearLayout.class \
 		$(BUILD)/javac-stubs/android/widget/LinearLayout\$$LayoutParams.class \
 		$(BUILD)/javac-stubs/android/widget/FrameLayout.class \
+		$(BUILD)/javac-stubs/android/widget/FrameLayout\$$LayoutParams.class \
 		$(BUILD)/javac-stubs/android/widget/RelativeLayout.class \
 		$(BUILD)/javac-stubs/android/widget/Toast.class \
 		$(BUILD)/framework-classes/android/widget/

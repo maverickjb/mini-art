@@ -11,6 +11,7 @@ public class TextView extends View {
     protected float textSize;
     protected int textColor;
     protected int gravity;
+    protected boolean allCaps;
 
     public TextView(Context context) {
         super(context);
@@ -37,5 +38,10 @@ public class TextView extends View {
 
     public void setGravity(int gravity) {
         this.gravity = gravity;
+    }
+
+    public void setAllCaps(boolean allCaps) {
+        this.allCaps = allCaps;
+        invalidate();
     }
 }
