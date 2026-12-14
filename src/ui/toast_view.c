@@ -68,6 +68,11 @@ void ui_toast_poll(void)
     }
 }
 
+int ui_toast_is_showing(void)
+{
+    return toast_label != NULL;
+}
+
 int ui_show_toast(const char *text, int32_t duration, int32_t gravity, int32_t x_offset,
                   int32_t y_offset)
 {

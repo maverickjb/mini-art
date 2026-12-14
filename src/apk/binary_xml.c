@@ -8,9 +8,8 @@
  * Binary XML decode only (AOSP ResXMLTree / XmlBlock role).
  * Ownership: docs/inflate-boundary.md
  *
- * STOP-ADDING: do not map new android: attrs into XmlView fields; do not add
- * XML_VIEW_* kinds. Attribute interpretation and View class choice belong in
- * Java LayoutInflater once AttributeSet exists.
+ * Emits element name + raw Res_value attrs. No View construction, no kind enum,
+ * no layout/text field interpretation — that belongs in AttributeSet / Java.
  */
 
 static uint16_t ru16(const uint8_t *p)
@@ -356,71 +355,57 @@ static void view_append(XmlView *parent, XmlView *child)
     tail->next = child;
 }
 
-/* Android TypedValue complex dimension → px (density 1). */
-static int32_t complex_to_px(uint32_t data)
+static void xml_attr_free(XmlAttr *attrs, size_t count)
 {
-    int32_t mantissa = ((int32_t)data) >> 8;
-    int radix = (data >> 4) & 0x3;
-    float value;
+    size_t i;
 
-    switch (radix) {
-    case 1:
-        value = (float)mantissa / 128.0f;
-        break;
-    case 2:
-        value = (float)mantissa / 32768.0f;
-        break;
-    case 3:
-        value = (float)mantissa / 8388608.0f;
-        break;
-    default:
-        value = (float)mantissa;
-        break;
+    if (attrs == NULL) {
+        return;
     }
-    if (value > 0.0f && value < 1.0f) {
-        return 1;
+    for (i = 0; i < count; i++) {
+        free(attrs[i].name);
+        free(attrs[i].string_value);
     }
-    return (int32_t)value;
+    free(attrs);
 }
 
-static float complex_to_float(uint32_t data)
+static XmlView *view_new(void)
 {
-    int32_t mantissa = ((int32_t)data) >> 8;
-    int radix = (data >> 4) & 0x3;
-
-    switch (radix) {
-    case 1:
-        return (float)mantissa / 128.0f;
-    case 2:
-        return (float)mantissa / 32768.0f;
-    case 3:
-        return (float)mantissa / 8388608.0f;
-    default:
-        return (float)mantissa;
-    }
+    return calloc(1, sizeof(XmlView));
 }
 
-static int32_t layout_size_value(uint8_t value_type, uint32_t data)
+static int view_add_attr(XmlView *view, const char *name, uint8_t value_type, uint32_t data,
+                         const char *string_value)
 {
-    if (value_type == 0x10) {
-        return (int32_t)data;
-    }
-    if (value_type == 0x05) {
-        return complex_to_px(data);
-    }
-    return -2;
-}
+    XmlAttr *grown;
+    XmlAttr *slot;
 
-static XmlView *view_new(int kind)
-{
-    XmlView *view = calloc(1, sizeof(*view));
-    if (view != NULL) {
-        view->kind = kind;
-        view->layout_width = -2;
-        view->layout_height = -2;
-        view->text = strdup("");
+    if (view == NULL || name == NULL) {
+        return -1;
     }
-    return view;
+    grown = realloc(view->attrs, (view->attr_count + 1) * sizeof(*grown));
+    if (grown == NULL) {
+        return -1;
+    }
+    view->attrs = grown;
+    slot = &view->attrs[view->attr_count];
+    memset(slot, 0, sizeof(*slot));
+    slot->name = strdup(name);
+    if (slot->name == NULL) {
+        return -1;
+    }
+    slot->value_type = value_type;
+    slot->data = data;
+    if (string_value != NULL) {
+        slot->string_value = strdup(string_value);
+        if (slot->string_value == NULL) {
+            free(slot->name);
+            slot->name = NULL;
+            return -1;
+        }
+    }
+    view->attr_count++;
+    return 0;
 }
 
 void xml_view_free(XmlView *view)
@@ -428,8 +413,8 @@ void xml_view_free(XmlView *view)
     while (view != NULL) {
         XmlView *next = view->next;
         xml_view_free(view->child);
+        xml_attr_free(view->attrs, view->attr_count);
         free(view->name);
-        free(view->text);
         free(view);
         view = next;
     }
@@ -475,7 +460,6 @@ int binary_xml_views(const uint8_t *xml, size_t size, XmlView **out)
             uint16_t attr_size;
             const char *element;
             XmlView *view;
-            int kind;
             uint16_t a;
 
             depth++;
@@ -485,14 +469,7 @@ int binary_xml_views(const uint8_t *xml, size_t size, XmlView **out)
                 continue;
             }
             element = pool_get(strings, string_count, ru32(xml + cursor + name_at));
-            if (strcmp(element, "Button") == 0) {
-                kind = XML_VIEW_BUTTON;
-            } else if (strcmp(element, "TextView") == 0) {
-                kind = XML_VIEW_TEXT;
-            } else {
-                kind = XML_VIEW_CONTAINER;
-            }
-            view = view_new(kind);
+            view = view_new();
             if (view == NULL) {
                 xml_view_free(root);
                 return -1;
@@ -508,83 +485,18 @@ int binary_xml_views(const uint8_t *xml, size_t size, XmlView **out)
                 const char *attr_name = pool_get(strings, string_count, ru32(attr + 4));
                 uint8_t value_type = attr[15];
                 uint32_t data = ru32(attr + 16);
+                const char *string_value = NULL;
 
-                if (strcmp(attr_name, "id") == 0 && value_type == 0x01) {
-                    view->id = data;
-                } else if (value_type == 0x01 &&
-                           strcmp(attr_name, "layout_constraintTop_toTopOf") == 0) {
-                    view->constraint_top = data;
-                } else if (value_type == 0x01 &&
-                           strcmp(attr_name, "layout_constraintBottom_toBottomOf") == 0) {
-                    view->constraint_bottom = data;
-                } else if (value_type == 0x01 &&
-                           strcmp(attr_name, "layout_constraintLeft_toLeftOf") == 0) {
-                    view->constraint_left = data;
-                } else if (value_type == 0x01 &&
-                           strcmp(attr_name, "layout_constraintRight_toRightOf") == 0) {
-                    view->constraint_right = data;
-                } else if (strcmp(attr_name, "text") == 0 && value_type == 0x03) {
-                    free(view->text);
-                    view->text = strdup(pool_get(strings, string_count, data));
-                } else if (strcmp(attr_name, "orientation") == 0 && value_type == 0x10) {
-                    view->horizontal = data == 0;
-                } else if (strcmp(attr_name, "layout_width") == 0) {
-                    view->layout_width = layout_size_value(value_type, data);
-                } else if (strcmp(attr_name, "layout_height") == 0) {
-                    view->layout_height = layout_size_value(value_type, data);
-                } else if (strcmp(attr_name, "layout_margin") == 0 && value_type == 0x05) {
-                    int32_t px = complex_to_px(data);
-                    view->margin_left = px;
-                    view->margin_top = px;
-                    view->margin_right = px;
-                    view->margin_bottom = px;
-                } else if (strcmp(attr_name, "layout_marginLeft") == 0 && value_type == 0x05) {
-                    view->margin_left = complex_to_px(data);
-                } else if (strcmp(attr_name, "layout_marginTop") == 0 && value_type == 0x05) {
-                    view->margin_top = complex_to_px(data);
-                } else if (strcmp(attr_name, "layout_marginRight") == 0 && value_type == 0x05) {
-                    view->margin_right = complex_to_px(data);
-                } else if (strcmp(attr_name, "layout_marginBottom") == 0 && value_type == 0x05) {
-                    view->margin_bottom = complex_to_px(data);
-                } else if (strcmp(attr_name, "padding") == 0 && value_type == 0x05) {
-                    int32_t px = complex_to_px(data);
-                    view->padding_left = px;
-                    view->padding_top = px;
-                    view->padding_right = px;
-                    view->padding_bottom = px;
-                } else if (strcmp(attr_name, "paddingLeft") == 0 && value_type == 0x05) {
-                    view->padding_left = complex_to_px(data);
-                } else if (strcmp(attr_name, "paddingTop") == 0 && value_type == 0x05) {
-                    view->padding_top = complex_to_px(data);
-                } else if (strcmp(attr_name, "paddingRight") == 0 && value_type == 0x05) {
-                    view->padding_right = complex_to_px(data);
-                } else if (strcmp(attr_name, "paddingBottom") == 0 && value_type == 0x05) {
-                    view->padding_bottom = complex_to_px(data);
-                } else if (strcmp(attr_name, "gravity") == 0 &&
-                           (value_type == 0x10 || value_type == 0x11)) {
-                    view->gravity = (int32_t)data;
-                    view->has_gravity = 1;
-                } else if (strcmp(attr_name, "layout_weight") == 0 && value_type == 0x04) {
-                    union {
-                        uint32_t u;
-                        float f;
-                    } bits;
-                    bits.u = data;
-                    view->weight = bits.f;
-                    view->has_weight = 1;
-                } else if (strcmp(attr_name, "textSize") == 0 && value_type == 0x05) {
-                    view->text_size = complex_to_float(data);
-                    view->has_text_size = 1;
-                } else if (strcmp(attr_name, "textColor") == 0 &&
-                           (value_type == 0x1c || value_type == 0x1d || value_type == 0x1e ||
-                            value_type == 0x1f)) {
-                    view->text_color = (int32_t)data;
-                    view->has_text_color = 1;
-                } else if (strcmp(attr_name, "background") == 0 &&
-                           (value_type == 0x1c || value_type == 0x1d || value_type == 0x1e ||
-                            value_type == 0x1f)) {
-                    view->background = data;
-                    view->has_background = 1;
+                if (attr_name == NULL || attr_name[0] == '\0') {
+                    continue;
+                }
+                if (value_type == 0x03) {
+                    string_value = pool_get(strings, string_count, data);
+                }
+                if (view_add_attr(view, attr_name, value_type, data, string_value) != 0) {
+                    xml_view_free(view);
+                    xml_view_free(root);
+                    return -1;
                 }
             }
             if (root == NULL) {
@@ -592,7 +504,8 @@ int binary_xml_views(const uint8_t *xml, size_t size, XmlView **out)
             } else if (top > 0) {
                 view_append(stack[top - 1], view);
             }
-            if (kind == XML_VIEW_CONTAINER && top < 64) {
+            /* Push every element; END_TAG pops. No widget-kind policy in the decoder. */
+            if (top < 64) {
                 stack[top] = view;
                 stack_depth[top] = depth;
                 top++;

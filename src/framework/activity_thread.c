@@ -138,7 +138,8 @@ int activity_thread_launch(Runtime *rt, LoadedApk *loaded)
         goto out;
     }
     rc = 0;
-    if (native_activity_content_open()) {
+    /* Content view or toast-only apps (e.g. Hello) both need the UI loop. */
+    if (native_activity_content_open() || platform_display_is_open()) {
         platform_run();
     }
 

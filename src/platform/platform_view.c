@@ -144,6 +144,16 @@ void platform_set_touch_handler(void (*fn)(float x, float y, int action))
     ui_set_touch_handler(fn);
 }
 
+int platform_display_is_open(void)
+{
+    return ui_display_is_open();
+}
+
+void platform_request_finish(void)
+{
+    ui_request_finish();
+}
+
 void platform_run(void)
 {
     ui_run();

@@ -23,61 +23,30 @@ int binary_xml_find_launcher(const uint8_t *xml, size_t size, char *out, size_t 
 /*
  * Inflate boundary: docs/inflate-boundary.md
  *
- * C owns binary XML decode only (AOSP XmlBlock / ResXMLTree role). It must not
- * construct Views or apply Framework layout policy.
- *
- * XmlView is a TEMPORARY decode bag: typed layout/text fields and XML_VIEW_*
- * kinds are delete targets. Do not add new attr fields or widget kinds here —
- * next attrs go through AttributeSet-shaped access (see that doc).
+ * C owns binary XML decode only (AOSP ResXMLTree / XmlBlock role).
+ * XmlView is an element + raw/typed attr list — not a View and not LayoutParams.
  */
+typedef struct XmlAttr XmlAttr;
 typedef struct XmlView XmlView;
 
-struct XmlView {
-    /* DELETE TARGET: parser View-class policy; use Java createViewFromTag. */
-    int kind;
-    int horizontal;
-    uint32_t id;
-    uint32_t constraint_top;
-    uint32_t constraint_bottom;
-    uint32_t constraint_left;
-    uint32_t constraint_right;
-    /* DELETE TARGET: Framework-typed attrs — replace with raw/typed attr list. */
-    int32_t layout_width;
-    int32_t layout_height;
-    int32_t margin_left;
-    int32_t margin_top;
-    int32_t margin_right;
-    int32_t margin_bottom;
-    int32_t padding_left;
-    int32_t padding_top;
-    int32_t padding_right;
-    int32_t padding_bottom;
-    int32_t gravity;
-    int32_t text_color;
-    float text_size;
-    float weight;
-    uint32_t background;
-    int has_gravity;
-    int has_text_color;
-    int has_text_size;
-    int has_background;
-    int has_weight;
+/* One compiled XML attribute (aapt Res_value), local name only for now. */
+struct XmlAttr {
     char *name;
-    char *text;
+    uint8_t value_type; /* android Res_value.type */
+    uint32_t data;      /* android Res_value.data */
+    char *string_value; /* pool string when value_type is TYPE_STRING; else NULL */
+};
+
+struct XmlView {
+    char *name;
+    XmlAttr *attrs;
+    size_t attr_count;
     /* Parse-tree links only. Freed after inflate; not the live Java View hierarchy. */
     XmlView *child;
     XmlView *next;
 };
 
-/* DELETE TARGET: widget class hints in the decoder. */
-enum {
-    XML_VIEW_CONTAINER = 0,
-    XML_VIEW_TEXT = 1,
-    XML_VIEW_BUTTON = 2
-};
-
-/* Frozen path: decode binary layout XML into XmlView. Not live Views.
- * Target API: pull parser + per-tag attr access (docs/inflate-boundary.md). */
+/* Decode binary layout XML into an element/attr tree (not live Views). */
 int binary_xml_views(const uint8_t *xml, size_t size, XmlView **out);
 void xml_view_free(XmlView *view);
 

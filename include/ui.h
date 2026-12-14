@@ -45,6 +45,10 @@ void ui_canvas_text(const char *text, float x, float y, float size, uint32_t col
 void ui_canvas_post(void);
 void ui_set_title(const char *title);
 void ui_set_touch_handler(void (*fn)(float x, float y, int action));
+/* 1 if SDL/LVGL display was opened (toast or content). */
+int ui_display_is_open(void);
+/* Activity.finish: leave the loop once any toast deadline has passed. */
+void ui_request_finish(void);
 void ui_run(void);
 
 #endif

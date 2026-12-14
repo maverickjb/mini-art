@@ -1,6 +1,8 @@
 package android.view;
 
 import android.content.Context;
+import android.util.AttributeSet;
+import android.util.XmlAttributeSet;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -8,18 +10,25 @@ import android.widget.RelativeLayout;
 import android.widget.TextView;
 
 /**
- * LayoutInflater — target is AOSP API 28 Framework ownership.
+ * LayoutInflater — AOSP-shaped ownership: Java builds the View tree.
  *
  * Boundary: docs/inflate-boundary.md
- *   C decodes binary XML; this class (Java) must own tag→class, recurse, attrs.
+ *   C decodes binary XML into {@link InflateNode} + {@link AttributeSet};
+ *   this class owns {@link #createViewFromTag}, {@link #rInflate}, attr apply.
  *   platform_* only mirrors an already-built View tree.
- *
- * Today: {@link #createView} + {@link #applyParsedAttrs}; C still walks XmlView.
- * Next: {@code AttributeSet}, then {@code createViewFromTag} / {@code rInflate};
- * delete {@link ParsedAttrs} and the C tree walk. Do not add more ParsedAttrs fields.
  */
 public class LayoutInflater {
     private Context mContext;
+
+    /**
+     * Decoded layout node (not a View). C builds this from binary XML; Java walks it.
+     */
+    public static final class InflateNode {
+        public String name;
+        public XmlAttributeSet attrs;
+        public InflateNode firstChild;
+        public InflateNode next;
+    }
 
     public LayoutInflater() {
     }
@@ -33,34 +42,40 @@ public class LayoutInflater {
     }
 
     /**
-     * DELETE TARGET: bridge bag filled by C from XmlView.
-     * Not AttributeSet — freeze schema; new attrs wait for AttributeSet.
+     * Entry used by the native bridge after C has decoded XML into an {@link InflateNode} tree.
      */
-    public static final class ParsedAttrs {
-        public int id;
-        public String text;
-        public int paddingLeft;
-        public int paddingTop;
-        public int paddingRight;
-        public int paddingBottom;
-        public int gravity;
-        public boolean hasGravity;
-        public int textColor;
-        public boolean hasTextColor;
-        public float textSize;
-        public boolean hasTextSize;
-        public int background;
-        public boolean hasBackground;
-        public boolean hasOrientation;
-        public boolean horizontal;
-        public int layoutWidth = ViewGroup.LayoutParams.WRAP_CONTENT;
-        public int layoutHeight = ViewGroup.LayoutParams.WRAP_CONTENT;
-        public int marginLeft;
-        public int marginTop;
-        public int marginRight;
-        public int marginBottom;
-        public float weight;
-        public boolean hasWeight;
+    public View inflateTree(InflateNode root) {
+        if (root == null) {
+            return null;
+        }
+        View view = createViewFromTag(root.name, root.attrs);
+        applyAttributes(view, root.attrs);
+        rInflate(root, view);
+        return view;
+    }
+
+    /**
+     * Recurse children under {@code parent} — AOSP {@code rInflate} role.
+     */
+    public void rInflate(InflateNode node, View parent) {
+        if (node == null || parent == null) {
+            return;
+        }
+        for (InflateNode child = node.firstChild; child != null; child = child.next) {
+            View view = createViewFromTag(child.name, child.attrs);
+            applyAttributes(view, child.attrs);
+            rInflate(child, view);
+            if (parent instanceof ViewGroup) {
+                ((ViewGroup) parent).addView(view);
+            }
+        }
+    }
+
+    /**
+     * Tag → View instance (AOSP {@code createViewFromTag} shape; Factory2 later).
+     */
+    public View createViewFromTag(String name, AttributeSet attrs) {
+        return createView(name, mContext);
     }
 
     /**
@@ -94,60 +109,99 @@ public class LayoutInflater {
         if ("ViewGroup".equals(simple) || "ImageView".equals(simple)) {
             return new ViewGroup(ctx);
         }
-        /* Unknown tag: container fallback (same as former C descriptor_for_element). */
         return new ViewGroup(ctx);
     }
 
     /**
-     * DELETE TARGET with {@link ParsedAttrs}: apply via AttributeSet / View ctors later.
+     * Apply decoded attrs through View / LayoutParams setters (not a frozen field bag).
      */
-    public void applyParsedAttrs(View view, ParsedAttrs attrs) {
+    public void applyAttributes(View view, AttributeSet attrs) {
         if (view == null || attrs == null) {
             return;
         }
-        if (attrs.id != 0) {
-            view.setId(attrs.id);
+        XmlAttributeSet xmlAttrs = attrs instanceof XmlAttributeSet ? (XmlAttributeSet) attrs : null;
+
+        int id = attrs.getAttributeResourceValue(null, "id", 0);
+        if (id == 0) {
+            id = attrs.getAttributeIntValue(null, "id", 0);
         }
-        view.setPadding(attrs.paddingLeft, attrs.paddingTop, attrs.paddingRight,
-                attrs.paddingBottom);
-        if (attrs.hasBackground) {
-            view.setBackgroundColor(attrs.background);
+        if (id != 0) {
+            view.setId(id);
         }
+
+        int padL = attrs.getAttributeIntValue(null, "paddingLeft", 0);
+        int padT = attrs.getAttributeIntValue(null, "paddingTop", 0);
+        int padR = attrs.getAttributeIntValue(null, "paddingRight", 0);
+        int padB = attrs.getAttributeIntValue(null, "paddingBottom", 0);
+        if (xmlAttrs != null && xmlAttrs.hasAttribute("padding")) {
+            int pad = attrs.getAttributeIntValue(null, "padding", 0);
+            padL = padT = padR = padB = pad;
+        }
+        view.setPadding(padL, padT, padR, padB);
+
+        if (xmlAttrs != null && xmlAttrs.hasAttribute("background")) {
+            view.setBackgroundColor(attrs.getAttributeIntValue(null, "background", 0));
+        }
+
         if (view instanceof LinearLayout) {
             LinearLayout linear = (LinearLayout) view;
-            if (attrs.hasOrientation) {
-                linear.setOrientation(
-                        attrs.horizontal ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+            if (xmlAttrs != null && xmlAttrs.hasAttribute("orientation")) {
+                linear.setOrientation(attrs.getAttributeIntValue(null, "orientation",
+                        LinearLayout.VERTICAL));
             }
-            if (attrs.hasGravity) {
-                linear.setGravity(attrs.gravity);
+            if (xmlAttrs != null && xmlAttrs.hasAttribute("gravity")) {
+                linear.setGravity(attrs.getAttributeIntValue(null, "gravity", 0));
             }
         } else if (view instanceof TextView) {
             TextView textView = (TextView) view;
-            if (attrs.text != null) {
-                textView.setText(attrs.text);
+            String text = attrs.getAttributeValue(null, "text");
+            if (text != null) {
+                textView.setText(text);
             }
-            if (attrs.hasTextColor) {
-                textView.setTextColor(attrs.textColor);
+            if (xmlAttrs != null && xmlAttrs.hasAttribute("textColor")) {
+                textView.setTextColor(attrs.getAttributeIntValue(null, "textColor", 0xffffffff));
             }
-            if (attrs.hasTextSize) {
-                textView.setTextSize(attrs.textSize);
+            if (xmlAttrs != null && xmlAttrs.hasAttribute("textSize")) {
+                textView.setTextSize(attrs.getAttributeFloatValue(null, "textSize", 28.0f));
             }
-            if (attrs.hasGravity) {
-                textView.setGravity(attrs.gravity);
+            if (xmlAttrs != null && xmlAttrs.hasAttribute("gravity")) {
+                textView.setGravity(attrs.getAttributeIntValue(null, "gravity", 0));
             }
         }
+
+        int width = attrs.getAttributeIntValue(null, "layout_width",
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        int height = attrs.getAttributeIntValue(null, "layout_height",
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        int marginL = 0;
+        int marginT = 0;
+        int marginR = 0;
+        int marginB = 0;
+        if (xmlAttrs != null && xmlAttrs.hasAttribute("layout_margin")) {
+            int m = attrs.getAttributeIntValue(null, "layout_margin", 0);
+            marginL = marginT = marginR = marginB = m;
+        }
+        if (xmlAttrs != null && xmlAttrs.hasAttribute("layout_marginLeft")) {
+            marginL = attrs.getAttributeIntValue(null, "layout_marginLeft", marginL);
+        }
+        if (xmlAttrs != null && xmlAttrs.hasAttribute("layout_marginTop")) {
+            marginT = attrs.getAttributeIntValue(null, "layout_marginTop", marginT);
+        }
+        if (xmlAttrs != null && xmlAttrs.hasAttribute("layout_marginRight")) {
+            marginR = attrs.getAttributeIntValue(null, "layout_marginRight", marginR);
+        }
+        if (xmlAttrs != null && xmlAttrs.hasAttribute("layout_marginBottom")) {
+            marginB = attrs.getAttributeIntValue(null, "layout_marginBottom", marginB);
+        }
+
         ViewGroup.MarginLayoutParams params;
-        if (attrs.hasWeight) {
-            LinearLayout.LayoutParams linearParams =
-                    new LinearLayout.LayoutParams(attrs.layoutWidth, attrs.layoutHeight,
-                            attrs.weight);
-            params = linearParams;
+        if (xmlAttrs != null && xmlAttrs.hasAttribute("layout_weight")) {
+            float weight = attrs.getAttributeFloatValue(null, "layout_weight", 0.0f);
+            params = new LinearLayout.LayoutParams(width, height, weight);
         } else {
-            params = new ViewGroup.MarginLayoutParams(attrs.layoutWidth, attrs.layoutHeight);
+            params = new ViewGroup.MarginLayoutParams(width, height);
         }
-        params.setMargins(attrs.marginLeft, attrs.marginTop, attrs.marginRight,
-                attrs.marginBottom);
+        params.setMargins(marginL, marginT, marginR, marginB);
         view.setLayoutParams(params);
     }
 

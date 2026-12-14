@@ -979,6 +979,17 @@ static int native_set_title(Runtime *rt, const JValue *args, uint32_t argc, JVal
     return 0;
 }
 
+static int native_activity_finish(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    (void)rt;
+    (void)args;
+    (void)argc;
+    (void)result;
+    /* Defer window close until toast (if any) has finished showing. */
+    platform_request_finish();
+    return 0;
+}
+
 static int native_set_title_resource(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     const char *text;
@@ -1032,7 +1043,7 @@ int native_register_activity(Runtime *rt)
          native_window_set_navigation_bar_color},
         {"Landroid/view/Window;", "peekDecorView", "()Landroid/view/View;", native_peek_decor_view},
         {"Landroid/view/Window;", "getDecorView", "()Landroid/view/View;", native_get_decor_view},
-        {"Landroid/app/Activity;", "finish", "()V", native_return_void},
+        {"Landroid/app/Activity;", "finish", "()V", native_activity_finish},
         {"Landroid/app/Activity;", "setTitle", "(Ljava/lang/CharSequence;)V", native_set_title},
         {"Landroid/app/Activity;", "setTitle", "(I)V", native_set_title_resource},
         {"Landroid/app/Activity;", "startActivityIfNeeded", "(Landroid/content/Intent;I)Z",

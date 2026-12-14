@@ -18,6 +18,7 @@ static int window_title_set;
 static void (*touch_handler)(float x, float y, int action);
 static int touch_down;
 static lv_point_t touch_point;
+static int finish_requested;
 
 void ui_set_touch_handler(void (*fn)(float x, float y, int action))
 {
@@ -823,6 +824,16 @@ static void ui_canvas_apply(void)
     }
 }
 
+int ui_display_is_open(void)
+{
+    return display != NULL;
+}
+
+void ui_request_finish(void)
+{
+    finish_requested = 1;
+}
+
 void ui_run(void)
 {
     SDL_Window *window;
@@ -837,9 +848,18 @@ void ui_run(void)
     while (window_id != 0 && SDL_GetWindowFromID(window_id) != NULL) {
         ui_canvas_apply();
         ui_toast_poll();
+        /* Hello-style: Toast.show then finish() — keep the window for the toast. */
+        if (finish_requested && !ui_toast_is_showing()) {
+            window = lv_sdl_window_get_window(display);
+            if (window != NULL) {
+                SDL_DestroyWindow(window);
+            }
+            break;
+        }
         lv_timer_handler();
         poll_touch();
         SDL_Delay(5);
     }
+    finish_requested = 0;
     display = NULL;
 }

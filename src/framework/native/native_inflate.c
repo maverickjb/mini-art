@@ -5,15 +5,9 @@
 #include <string.h>
 
 /*
- * Inflate bridge — TEMPORARY. Ownership: docs/inflate-boundary.md
- *
- * Today: C walks XmlView, calls LayoutInflater.createView + applyParsedAttrs.
- * Target (AOSP): Java LayoutInflater.createViewFromTag / rInflate; C only
- * decodes binary XML into parser/AttributeSet-shaped attrs.
- *
- * DELETE TARGETS (do not grow): fill_parsed_attrs, create_and_bind,
- * views_from_xml, native_inflate_xml_root tree walk, ParsedAttrs fill.
- * STOP-ADDING: no new View logic here — thin or delete only.
+ * Inflate bridge — C decodes XmlView → InflateNode + XmlAttributeSet only.
+ * Java LayoutInflater.inflateTree owns createViewFromTag / rInflate / View tree.
+ * Ownership: docs/inflate-boundary.md
  */
 
 static int invoke_virtual(Runtime *rt, JavaObject *object, const char *name, const char *proto,
@@ -36,156 +30,292 @@ static int invoke_virtual(Runtime *rt, JavaObject *object, const char *name, con
     return runtime_invoke(rt, method, args, result);
 }
 
-static int set_int_field(JavaObject *object, const char *name, int32_t value)
+static int attrs_put_int(Runtime *rt, JavaObject *attrs, const char *name, int32_t value)
 {
-    JValue link;
-
-    memset(&link, 0, sizeof(link));
-    link.i = value;
-    return java_object_set_field(object, NULL, name, link);
-}
-
-static int set_float_field(JavaObject *object, const char *name, float value)
-{
-    JValue link;
-
-    memset(&link, 0, sizeof(link));
-    link.f = value;
-    return java_object_set_field(object, NULL, name, link);
-}
-
-static int set_bool_field(JavaObject *object, const char *name, int value)
-{
-    JValue link;
-
-    memset(&link, 0, sizeof(link));
-    link.i = value != 0;
-    return java_object_set_field(object, NULL, name, link);
-}
-
-/* DELETE TARGET: C→ParsedAttrs field poke; replaced by AttributeSet. */
-static int fill_parsed_attrs(Runtime *rt, JavaObject *attrs, const XmlView *node)
-{
-    JValue link;
-
-    if (set_int_field(attrs, "id", (int32_t)node->id) != 0 ||
-        set_int_field(attrs, "paddingLeft", node->padding_left) != 0 ||
-        set_int_field(attrs, "paddingTop", node->padding_top) != 0 ||
-        set_int_field(attrs, "paddingRight", node->padding_right) != 0 ||
-        set_int_field(attrs, "paddingBottom", node->padding_bottom) != 0 ||
-        set_int_field(attrs, "layoutWidth", node->layout_width) != 0 ||
-        set_int_field(attrs, "layoutHeight", node->layout_height) != 0 ||
-        set_int_field(attrs, "marginLeft", node->margin_left) != 0 ||
-        set_int_field(attrs, "marginTop", node->margin_top) != 0 ||
-        set_int_field(attrs, "marginRight", node->margin_right) != 0 ||
-        set_int_field(attrs, "marginBottom", node->margin_bottom) != 0) {
-        return -1;
-    }
-    if (node->text != NULL) {
-        JavaObject *text = native_new_string(rt, node->text);
-        if (text == NULL) {
-            return -1;
-        }
-        memset(&link, 0, sizeof(link));
-        link.l = text;
-        if (java_object_set_field(attrs, NULL, "text", link) != 0) {
-            return -1;
-        }
-    }
-    if (set_bool_field(attrs, "hasGravity", node->has_gravity) != 0 ||
-        set_int_field(attrs, "gravity", node->gravity) != 0 ||
-        set_bool_field(attrs, "hasTextColor", node->has_text_color) != 0 ||
-        set_int_field(attrs, "textColor", node->text_color) != 0 ||
-        set_bool_field(attrs, "hasTextSize", node->has_text_size) != 0 ||
-        set_float_field(attrs, "textSize", node->text_size) != 0 ||
-        set_bool_field(attrs, "hasBackground", node->has_background) != 0 ||
-        set_int_field(attrs, "background", (int32_t)node->background) != 0 ||
-        set_bool_field(attrs, "hasOrientation", 1) != 0 ||
-        set_bool_field(attrs, "horizontal", node->horizontal) != 0 ||
-        set_bool_field(attrs, "hasWeight", node->has_weight) != 0 ||
-        set_float_field(attrs, "weight", node->weight) != 0) {
-        return -1;
-    }
-    return 0;
-}
-
-/* DELETE TARGET: View construction belongs in Java createViewFromTag. */
-static JavaObject *create_and_bind(Runtime *rt, JavaObject *inflater, const XmlView *node)
-{
-    JavaObject *name;
-    JavaObject *attrs;
-    JavaObject *view;
+    JavaObject *key;
     JValue args[3];
-    JValue result;
 
-    if (node == NULL || node->name == NULL) {
-        return NULL;
-    }
-    name = native_new_string(rt, node->name);
-    if (name == NULL) {
-        return NULL;
+    key = native_new_string(rt, name);
+    if (key == NULL) {
+        return -1;
     }
     memset(args, 0, sizeof(args));
-    memset(&result, 0, sizeof(result));
-    args[0].l = inflater;
-    args[1].l = name;
-    args[2].l = NULL; /* Context; constructors accept null in mini-art. */
-    if (invoke_virtual(rt, inflater, "createView",
-                       "(Ljava/lang/String;Landroid/content/Context;)Landroid/view/View;", args, 3,
-                       &result) != 0 ||
-        !java_object_check(result.l)) {
-        fprintf(stderr, "LayoutInflater.createView failed for %s\n", node->name);
-        return NULL;
-    }
-    view = result.l;
-
-    attrs = java_object_new(rt, "Landroid/view/LayoutInflater$ParsedAttrs;");
-    if (attrs == NULL || fill_parsed_attrs(rt, attrs, node) != 0) {
-        fprintf(stderr, "ParsedAttrs fill failed for %s\n", node->name);
-        return NULL;
-    }
-    memset(args, 0, sizeof(args));
-    args[0].l = inflater;
-    args[1].l = view;
-    args[2].l = attrs;
-    if (invoke_virtual(rt, inflater, "applyParsedAttrs",
-                       "(Landroid/view/View;Landroid/view/LayoutInflater$ParsedAttrs;)V", args, 3,
-                       NULL) != 0) {
-        fprintf(stderr, "LayoutInflater.applyParsedAttrs failed for %s\n", node->name);
-        return NULL;
-    }
-    return view;
+    args[0].l = attrs;
+    args[1].l = key;
+    args[2].i = value;
+    return invoke_virtual(rt, attrs, "putInt", "(Ljava/lang/String;I)V", args, 3, NULL);
 }
 
-/* DELETE TARGET: tree recurse belongs in Java rInflate. */
-static int views_from_xml(Runtime *rt, JavaObject *inflater, const XmlView *node,
-                          JavaObject *parent)
+static int attrs_put_float(Runtime *rt, JavaObject *attrs, const char *name, float value)
 {
-    for (; node != NULL; node = node->next) {
-        JavaObject *object = create_and_bind(rt, inflater, node);
-        if (object == NULL) {
-            return -1;
+    JavaObject *key;
+    JValue args[3];
+
+    key = native_new_string(rt, name);
+    if (key == NULL) {
+        return -1;
+    }
+    memset(args, 0, sizeof(args));
+    args[0].l = attrs;
+    args[1].l = key;
+    args[2].f = value;
+    return invoke_virtual(rt, attrs, "putFloat", "(Ljava/lang/String;F)V", args, 3, NULL);
+}
+
+static int attrs_put_string(Runtime *rt, JavaObject *attrs, const char *name, const char *value)
+{
+    JavaObject *key;
+    JavaObject *text;
+    JValue args[3];
+
+    if (value == NULL) {
+        return 0;
+    }
+    key = native_new_string(rt, name);
+    text = native_new_string(rt, value);
+    if (key == NULL || text == NULL) {
+        return -1;
+    }
+    memset(args, 0, sizeof(args));
+    args[0].l = attrs;
+    args[1].l = key;
+    args[2].l = text;
+    return invoke_virtual(rt, attrs, "putString", "(Ljava/lang/String;Ljava/lang/String;)V", args, 3,
+                          NULL);
+}
+
+static int attrs_put_resource(Runtime *rt, JavaObject *attrs, const char *name, int32_t res_id)
+{
+    JavaObject *key;
+    JValue args[3];
+
+    key = native_new_string(rt, name);
+    if (key == NULL) {
+        return -1;
+    }
+    memset(args, 0, sizeof(args));
+    args[0].l = attrs;
+    args[1].l = key;
+    args[2].i = res_id;
+    return invoke_virtual(rt, attrs, "putResource", "(Ljava/lang/String;I)V", args, 3, NULL);
+}
+
+/* Res_value dimension → px at density 1 (bridge helper until TypedArray exists). */
+static int32_t complex_to_px(uint32_t data)
+{
+    int32_t mantissa = ((int32_t)data) >> 8;
+    int radix = (data >> 4) & 0x3;
+    float value;
+
+    switch (radix) {
+    case 1:
+        value = (float)mantissa / 128.0f;
+        break;
+    case 2:
+        value = (float)mantissa / 32768.0f;
+        break;
+    case 3:
+        value = (float)mantissa / 8388608.0f;
+        break;
+    default:
+        value = (float)mantissa;
+        break;
+    }
+    if (value > 0.0f && value < 1.0f) {
+        return 1;
+    }
+    return (int32_t)value;
+}
+
+static float complex_to_float(uint32_t data)
+{
+    int32_t mantissa = ((int32_t)data) >> 8;
+    int radix = (data >> 4) & 0x3;
+
+    switch (radix) {
+    case 1:
+        return (float)mantissa / 128.0f;
+    case 2:
+        return (float)mantissa / 32768.0f;
+    case 3:
+        return (float)mantissa / 8388608.0f;
+    default:
+        return (float)mantissa;
+    }
+}
+
+static int32_t layout_size_value(uint8_t value_type, uint32_t data)
+{
+    if (value_type == 0x10) {
+        return (int32_t)data;
+    }
+    if (value_type == 0x05) {
+        return complex_to_px(data);
+    }
+    return -2;
+}
+
+static int is_color_type(uint8_t value_type)
+{
+    return value_type == 0x1c || value_type == 0x1d || value_type == 0x1e || value_type == 0x1f;
+}
+
+/*
+ * Map decoded Res_value attrs into XmlAttributeSet (local names).
+ * Dimension/float coercion stays here until Resources.Theme/TypedArray exists.
+ */
+static int fill_attribute_set(Runtime *rt, JavaObject *attrs, const XmlView *node)
+{
+    size_t i;
+
+    for (i = 0; i < node->attr_count; i++) {
+        const XmlAttr *attr = &node->attrs[i];
+        const char *name = attr->name;
+        uint8_t type = attr->value_type;
+        uint32_t data = attr->data;
+
+        if (name == NULL) {
+            continue;
         }
-        if (node->child != NULL && views_from_xml(rt, inflater, node->child, object) != 0) {
-            return -1;
-        }
-        if (parent != NULL && view_group_add_child(rt, parent, object) != 0) {
-            return -1;
+        if (type == 0x01) {
+            if (attrs_put_resource(rt, attrs, name, (int32_t)data) != 0) {
+                return -1;
+            }
+        } else if (type == 0x03) {
+            const char *text = attr->string_value != NULL ? attr->string_value : "";
+            if (attrs_put_string(rt, attrs, name, text) != 0) {
+                return -1;
+            }
+        } else if (type == 0x04) {
+            union {
+                uint32_t u;
+                float f;
+            } bits;
+            bits.u = data;
+            if (attrs_put_float(rt, attrs, name, bits.f) != 0) {
+                return -1;
+            }
+        } else if (type == 0x05) {
+            if (strcmp(name, "textSize") == 0) {
+                if (attrs_put_float(rt, attrs, name, complex_to_float(data)) != 0) {
+                    return -1;
+                }
+            } else if (strcmp(name, "layout_width") == 0 || strcmp(name, "layout_height") == 0) {
+                if (attrs_put_int(rt, attrs, name, layout_size_value(type, data)) != 0) {
+                    return -1;
+                }
+            } else if (attrs_put_int(rt, attrs, name, complex_to_px(data)) != 0) {
+                return -1;
+            }
+        } else if (type == 0x10 || type == 0x11) {
+            if (strcmp(name, "layout_width") == 0 || strcmp(name, "layout_height") == 0) {
+                if (attrs_put_int(rt, attrs, name, layout_size_value(type, data)) != 0) {
+                    return -1;
+                }
+            } else if (attrs_put_int(rt, attrs, name, (int32_t)data) != 0) {
+                return -1;
+            }
+        } else if (is_color_type(type)) {
+            if (attrs_put_int(rt, attrs, name, (int32_t)data) != 0) {
+                return -1;
+            }
         }
     }
     return 0;
+}
+
+static int set_object_field(JavaObject *object, const char *name, JavaObject *value)
+{
+    JValue link;
+
+    memset(&link, 0, sizeof(link));
+    link.l = value;
+    return java_object_set_field(object, NULL, name, link);
+}
+
+/* java_object_new does not run <init>; field array initializers need it. */
+static int invoke_default_init(Runtime *rt, JavaObject *object)
+{
+    ArtMethod *method;
+    JValue args[1];
+
+    if (!java_object_check(object)) {
+        return -1;
+    }
+    method = runtime_find_method(rt, java_object_class(object), "<init>", "()V");
+    if (method == NULL) {
+        return -1;
+    }
+    memset(args, 0, sizeof(args));
+    args[0].l = object;
+    return runtime_invoke(rt, method, args, NULL);
+}
+
+static JavaObject *new_initialized(Runtime *rt, const char *class_desc)
+{
+    JavaObject *object = java_object_new(rt, class_desc);
+
+    if (object == NULL || invoke_default_init(rt, object) != 0) {
+        return NULL;
+    }
+    return object;
+}
+
+/* Decode tree only — no View construction. */
+static JavaObject *inflate_node_from_xml(Runtime *rt, const XmlView *xml)
+{
+    JavaObject *node;
+    JavaObject *attrs;
+    JavaObject *name;
+    JavaObject *first_child = NULL;
+    JavaObject *prev_sibling = NULL;
+    const XmlView *child;
+
+    if (xml == NULL || xml->name == NULL) {
+        return NULL;
+    }
+    node = new_initialized(rt, "Landroid/view/LayoutInflater$InflateNode;");
+    attrs = new_initialized(rt, "Landroid/util/XmlAttributeSet;");
+    name = native_new_string(rt, xml->name);
+    if (node == NULL || attrs == NULL || name == NULL) {
+        return NULL;
+    }
+    if (set_object_field(node, "name", name) != 0 || set_object_field(node, "attrs", attrs) != 0) {
+        return NULL;
+    }
+    if (fill_attribute_set(rt, attrs, xml) != 0) {
+        fprintf(stderr, "AttributeSet fill failed for %s\n", xml->name);
+        return NULL;
+    }
+    for (child = xml->child; child != NULL; child = child->next) {
+        JavaObject *child_node = inflate_node_from_xml(rt, child);
+        if (child_node == NULL) {
+            return NULL;
+        }
+        if (first_child == NULL) {
+            first_child = child_node;
+            if (set_object_field(node, "firstChild", first_child) != 0) {
+                return NULL;
+            }
+        } else if (set_object_field(prev_sibling, "next", child_node) != 0) {
+            return NULL;
+        }
+        prev_sibling = child_node;
+    }
+    return node;
 }
 
 static JavaObject *ensure_inflater(Runtime *rt)
 {
-    return java_object_new(rt, "Landroid/view/LayoutInflater;");
+    return new_initialized(rt, "Landroid/view/LayoutInflater;");
 }
 
-/* DELETE TARGET: entry that keeps tree walk in C; Java should own inflate. */
 int native_inflate_xml_root(Runtime *rt, const XmlView *root, JavaObject **out)
 {
     JavaObject *inflater;
-    JavaObject *view;
+    JavaObject *node;
+    JValue args[2];
+    JValue result;
 
     if (rt == NULL || root == NULL || out == NULL) {
         return -1;
@@ -194,19 +324,27 @@ int native_inflate_xml_root(Runtime *rt, const XmlView *root, JavaObject **out)
     if (inflater == NULL) {
         return -1;
     }
-    view = create_and_bind(rt, inflater, root);
-    if (view == NULL) {
+    node = inflate_node_from_xml(rt, root);
+    if (node == NULL) {
+        fprintf(stderr, "failed to build InflateNode tree\n");
         return -1;
     }
-    if (views_from_xml(rt, inflater, root->child, view) != 0) {
+    memset(args, 0, sizeof(args));
+    memset(&result, 0, sizeof(result));
+    args[0].l = inflater;
+    args[1].l = node;
+    if (invoke_virtual(rt, inflater, "inflateTree",
+                       "(Landroid/view/LayoutInflater$InflateNode;)Landroid/view/View;", args, 2,
+                       &result) != 0 ||
+        !java_object_check(result.l)) {
+        fprintf(stderr, "LayoutInflater.inflateTree failed\n");
         return -1;
     }
-    *out = view;
+    *out = result.l;
     return 0;
 }
 
-/* Bridge entry: open layout bytes + decode; tree build still via native_inflate_xml_root.
- * Target: thin native open → Java LayoutInflater.inflate(XmlPullParser, …). */
+/* Open layout bytes + decode; View tree built in Java inflateTree. */
 static int native_layout_inflate(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     uint32_t id;

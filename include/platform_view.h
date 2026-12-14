@@ -52,6 +52,8 @@ int platform_show_toast(const char *text, int32_t duration, int32_t gravity, int
 void platform_hide_toast(void);
 void platform_set_title(const char *title);
 void platform_set_touch_handler(void (*fn)(float x, float y, int action));
+int platform_display_is_open(void);
+void platform_request_finish(void);
 void platform_run(void);
 
 void platform_canvas_begin(void);
