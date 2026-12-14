@@ -178,7 +178,51 @@ static int fill_attribute_set(Runtime *rt, JavaObject *attrs, const XmlView *nod
             continue;
         }
         if (type == 0x01) {
-            if (attrs_put_resource(rt, attrs, name, (int32_t)data) != 0) {
+            uint8_t resolved_type = 0;
+            uint32_t resolved_data = 0;
+
+            /*
+             * android:id="@+id/foo" — the reference data is the view id. Resolving
+             * the id resource yields a boolean false (0) and would wipe setId.
+             */
+            if (strcmp(name, "id") == 0) {
+                if (attrs_put_resource(rt, attrs, name, (int32_t)data) != 0) {
+                    return -1;
+                }
+                continue;
+            }
+            /*
+             * @color/@dimen/@string references: resolve once into AttributeSet so
+             * LayoutInflater can apply concrete ints (padding must not be a res id).
+             */
+            if (runtime_resource_value(rt, data, &resolved_type, &resolved_data) == 0) {
+                if (resolved_type == 0x03) {
+                    const char *text = runtime_resource_string(rt, data);
+                    if (attrs_put_string(rt, attrs, name, text != NULL ? text : "") != 0) {
+                        return -1;
+                    }
+                } else if (resolved_type == 0x05) {
+                    if (strcmp(name, "textSize") == 0) {
+                        if (attrs_put_float(rt, attrs, name, complex_to_float(resolved_data)) !=
+                            0) {
+                            return -1;
+                        }
+                    } else if (attrs_put_int(rt, attrs, name, complex_to_px(resolved_data)) != 0) {
+                        return -1;
+                    }
+                } else if (is_color_type(resolved_type)) {
+                    if (attrs_put_int(rt, attrs, name, (int32_t)resolved_data) != 0) {
+                        return -1;
+                    }
+                } else if (resolved_type == 0x10 || resolved_type == 0x11 ||
+                           resolved_type == 0x12) {
+                    if (attrs_put_int(rt, attrs, name, (int32_t)resolved_data) != 0) {
+                        return -1;
+                    }
+                } else if (attrs_put_resource(rt, attrs, name, (int32_t)data) != 0) {
+                    return -1;
+                }
+            } else if (attrs_put_resource(rt, attrs, name, (int32_t)data) != 0) {
                 return -1;
             }
         } else if (type == 0x03) {

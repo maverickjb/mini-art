@@ -3,13 +3,15 @@
 #include <stdlib.h>
 #include <string.h>
 
-typedef struct ResString {
+typedef struct ResItem {
     uint32_t id;
+    uint8_t value_type;
+    uint32_t data;
     char *text;
-} ResString;
+} ResItem;
 
 struct ResourceTable {
-    ResString *items;
+    ResItem *items;
     size_t count;
 };
 
@@ -152,26 +154,27 @@ static int read_string_pool(const uint8_t *chunk, size_t size, char ***out_strin
     return 0;
 }
 
-static int add_string(ResourceTable *table, uint32_t id, const char *text)
+static int add_item(ResourceTable *table, uint32_t id, uint8_t value_type, uint32_t data,
+                    const char *text)
 {
-    ResString *grown;
-    char *copy;
+    ResItem *grown;
+    char *copy = NULL;
     size_t i;
 
+    if (text != NULL) {
+        copy = strdup(text);
+        if (copy == NULL) {
+            return -1;
+        }
+    }
     for (i = 0; i < table->count; i++) {
         if (table->items[i].id == id) {
-            copy = strdup(text);
-            if (copy == NULL) {
-                return -1;
-            }
             free(table->items[i].text);
+            table->items[i].value_type = value_type;
+            table->items[i].data = data;
             table->items[i].text = copy;
             return 0;
         }
-    }
-    copy = strdup(text);
-    if (copy == NULL) {
-        return -1;
     }
     grown = realloc(table->items, (table->count + 1) * sizeof(*grown));
     if (grown == NULL) {
@@ -180,6 +183,8 @@ static int add_string(ResourceTable *table, uint32_t id, const char *text)
     }
     table->items = grown;
     table->items[table->count].id = id;
+    table->items[table->count].value_type = value_type;
+    table->items[table->count].data = data;
     table->items[table->count].text = copy;
     table->count++;
     return 0;
@@ -224,11 +229,15 @@ static int parse_type(ResourceTable *table, const uint8_t *chunk, size_t size,
         }
         value_type = chunk[entry + 11];
         data = ru32(chunk + entry + 12);
-        if (value_type != 0x03 || data >= string_count || strings[data] == NULL) {
-            continue;
-        }
         res_id = (package_id << 24) | ((uint32_t)type_id << 16) | i;
-        if (add_string(table, res_id, strings[data]) != 0) {
+        if (value_type == 0x03) {
+            if (data >= string_count || strings[data] == NULL) {
+                continue;
+            }
+            if (add_item(table, res_id, value_type, data, strings[data]) != 0) {
+                return -1;
+            }
+        } else if (add_item(table, res_id, value_type, data, NULL) != 0) {
             return -1;
         }
     }
@@ -332,6 +341,24 @@ const char *resource_table_string(const ResourceTable *table, uint32_t res_id)
         }
     }
     return NULL;
+}
+
+int resource_table_value(const ResourceTable *table, uint32_t res_id, uint8_t *value_type,
+                         uint32_t *data)
+{
+    size_t i;
+
+    if (table == NULL || value_type == NULL || data == NULL) {
+        return -1;
+    }
+    for (i = 0; i < table->count; i++) {
+        if (table->items[i].id == res_id) {
+            *value_type = table->items[i].value_type;
+            *data = table->items[i].data;
+            return 0;
+        }
+    }
+    return -1;
 }
 
 int resource_table_check(const uint8_t *arsc, size_t size)

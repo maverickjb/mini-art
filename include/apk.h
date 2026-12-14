@@ -55,6 +55,9 @@ typedef struct ResourceTable ResourceTable;
 ResourceTable *resource_table_open(const uint8_t *arsc, size_t size);
 void resource_table_close(ResourceTable *table);
 const char *resource_table_string(const ResourceTable *table, uint32_t res_id);
+/* Simple Res_value lookup (color/dimen/string data). Returns 0 on hit. */
+int resource_table_value(const ResourceTable *table, uint32_t res_id, uint8_t *value_type,
+                         uint32_t *data);
 int resource_table_check(const uint8_t *arsc, size_t size);
 
 #endif

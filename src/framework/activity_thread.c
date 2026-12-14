@@ -28,6 +28,11 @@ static const char *lookup_string(void *cookie, uint32_t res_id)
     return resource_table_string(cookie, res_id);
 }
 
+static int lookup_value(void *cookie, uint32_t res_id, uint8_t *value_type, uint32_t *data)
+{
+    return resource_table_value(cookie, res_id, value_type, data);
+}
+
 int activity_thread_launch(Runtime *rt, LoadedApk *loaded)
 {
     const char *launcher;
@@ -65,6 +70,7 @@ int activity_thread_launch(Runtime *rt, LoadedApk *loaded)
             goto out;
         }
         runtime_set_resource_string(rt, lookup_string, table);
+        runtime_set_resource_value(rt, lookup_value, table);
     }
 
     dex_count = apk_dex_count(apk);

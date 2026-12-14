@@ -40,8 +40,13 @@ int runtime_register_native(Runtime *rt, const char *class_desc, const char *nam
 void runtime_set_resource_string(Runtime *rt,
                                  const char *(*lookup)(void *cookie, uint32_t res_id),
                                  void *cookie);
+void runtime_set_resource_value(Runtime *rt,
+                                int (*lookup)(void *cookie, uint32_t res_id, uint8_t *value_type,
+                                              uint32_t *data),
+                                void *cookie);
 void *runtime_alloc(Runtime *rt, size_t size);
 const char *runtime_resource_string(const Runtime *rt, uint32_t res_id);
+int runtime_resource_value(const Runtime *rt, uint32_t res_id, uint8_t *value_type, uint32_t *data);
 
 ArtMethod *runtime_find_method(Runtime *rt, const char *class_desc,
                                const char *name, const char *proto);
