@@ -6,7 +6,8 @@ import android.util.XmlAttributeSet;
 
 /**
  * Thin Resources for mini-art. Style/value bags still live in C; Theme resolves
- * AttributeSet (+ merged style=) into TypedArray until a full theme arsc exists.
+ * AttributeSet (+ merged style=) into TypedArray. Dimension coerce is Java-owned
+ * ({@link TypedArray#getDimensionPixelSize} / {@link TypedValue}).
  */
 public class Resources {
     private static Resources sSystem;
@@ -31,6 +32,15 @@ public class Resources {
     public Theme newTheme() {
         return new Theme(this);
     }
+
+    public native String getString(int id);
+
+    public native int getColor(int id);
+
+    /** Resolve {@code @dimen} to px float (density 1 until DisplayMetrics exists). */
+    public native float getDimension(int id);
+
+    public native int getDimensionPixelSize(int id);
 
     /**
      * Theme for this Resources. Holds optional APK theme id; obtainStyledAttributes
@@ -90,7 +100,7 @@ public class Resources {
          */
         public TypedArray obtainStyledAttributes(AttributeSet set, int[] attrs, int defStyleAttr,
                 int defStyleRes) {
-            TypedArray array = new TypedArray(attrs);
+            TypedArray array = new TypedArray(mResources, attrs);
             if (attrs == null) {
                 return array;
             }
@@ -100,7 +110,7 @@ public class Resources {
                 if (name != null && set instanceof XmlAttributeSet) {
                     XmlAttributeSet xml = (XmlAttributeSet) set;
                     if (xml.hasAttribute(name)) {
-                        fillFromAttributeSet(array, i, attr, set);
+                        fillFromAttributeSet(array, i, attr, xml);
                     }
                 } else if (name != null && set != null) {
                     fillFromAttributeSetIfPresent(array, i, attr, name, set);
@@ -125,32 +135,100 @@ public class Resources {
             if (attr == android.R.attr.background) {
                 return "background";
             }
+            if (attr == android.R.attr.padding) {
+                return "padding";
+            }
+            if (attr == android.R.attr.paddingLeft) {
+                return "paddingLeft";
+            }
+            if (attr == android.R.attr.paddingTop) {
+                return "paddingTop";
+            }
+            if (attr == android.R.attr.paddingRight) {
+                return "paddingRight";
+            }
+            if (attr == android.R.attr.paddingBottom) {
+                return "paddingBottom";
+            }
+            if (attr == android.R.attr.layout_margin) {
+                return "layout_margin";
+            }
+            if (attr == android.R.attr.layout_marginLeft) {
+                return "layout_marginLeft";
+            }
+            if (attr == android.R.attr.layout_marginTop) {
+                return "layout_marginTop";
+            }
+            if (attr == android.R.attr.layout_marginRight) {
+                return "layout_marginRight";
+            }
+            if (attr == android.R.attr.layout_marginBottom) {
+                return "layout_marginBottom";
+            }
             return null;
         }
 
-        private void fillFromAttributeSet(TypedArray array, int index, int attr, AttributeSet set) {
-            if (attr == android.R.attr.textSize) {
-                array.putFloat(index, set.getAttributeFloatValue(null, "textSize", 28.0f));
-            } else if (attr == android.R.attr.textAllCaps) {
-                array.putBoolean(index, set.getAttributeIntValue(null, "textAllCaps", 0) != 0);
-            } else if (attr == android.R.attr.textColor || attr == android.R.attr.background) {
-                array.putColor(index, set.getAttributeIntValue(null, attrLocalName(attr), 0));
-            } else {
-                array.putInt(index, set.getAttributeIntValue(null, attrLocalName(attr), 0));
+        private boolean isDimensionAttr(int attr) {
+            return attr == android.R.attr.padding || attr == android.R.attr.paddingLeft
+                    || attr == android.R.attr.paddingTop || attr == android.R.attr.paddingRight
+                    || attr == android.R.attr.paddingBottom || attr == android.R.attr.layout_margin
+                    || attr == android.R.attr.layout_marginLeft
+                    || attr == android.R.attr.layout_marginTop
+                    || attr == android.R.attr.layout_marginRight
+                    || attr == android.R.attr.layout_marginBottom
+                    || attr == android.R.attr.textSize;
+        }
+
+        private void fillFromAttributeSet(TypedArray array, int index, int attr,
+                XmlAttributeSet set) {
+            String name = attrLocalName(attr);
+            int type = set.getAttributeType(name);
+            if (attr == android.R.attr.textAllCaps) {
+                array.putBoolean(index, set.getAttributeIntValue(null, name, 0) != 0);
+                return;
             }
+            if (type == XmlAttributeSet.TYPE_RESOURCE) {
+                array.putResource(index, set.getAttributeResourceValue(null, name, 0));
+                return;
+            }
+            if (type == XmlAttributeSet.TYPE_DIMENSION) {
+                array.putDimension(index, set.getAttributeDimensionValue(null, name, 0));
+                return;
+            }
+            if (attr == android.R.attr.textSize) {
+                if (type == XmlAttributeSet.TYPE_FLOAT) {
+                    array.putFloat(index, set.getAttributeFloatValue(null, name, 28.0f));
+                } else {
+                    array.putInt(index, set.getAttributeIntValue(null, name, 0));
+                }
+                return;
+            }
+            if (attr == android.R.attr.textColor || attr == android.R.attr.background) {
+                array.putColor(index, set.getAttributeIntValue(null, name, 0));
+                return;
+            }
+            if (isDimensionAttr(attr)) {
+                array.putInt(index, set.getAttributeIntValue(null, name, 0));
+                return;
+            }
+            array.putInt(index, set.getAttributeIntValue(null, name, 0));
         }
 
         private boolean fillFromAttributeSetIfPresent(TypedArray array, int index, int attr,
                 String name, AttributeSet set) {
-            int sentinel = 0x7f000001;
             if (attr == android.R.attr.textSize) {
                 float v = set.getAttributeFloatValue(null, name, Float.NaN);
-                if (Float.isNaN(v)) {
-                    return false;
+                if (!Float.isNaN(v)) {
+                    array.putFloat(index, v);
+                    return true;
                 }
-                array.putFloat(index, v);
+            }
+            int res = set.getAttributeResourceValue(null, name, 0);
+            if (res != 0) {
+                array.putResource(index, res);
                 return true;
             }
+            int sentinel = 0x7f000001;
             int v = set.getAttributeIntValue(null, name, sentinel);
             if (v == sentinel) {
                 return false;

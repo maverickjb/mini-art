@@ -10,6 +10,8 @@ public final class XmlAttributeSet implements AttributeSet {
     public static final int TYPE_FLOAT = 2;
     public static final int TYPE_STRING = 3;
     public static final int TYPE_RESOURCE = 4;
+    /** Raw Res_value TYPE_DIMENSION complex data — Java TypedArray coerces to px. */
+    public static final int TYPE_DIMENSION = 5;
 
     private static final int CAP = 64;
 
@@ -48,6 +50,22 @@ public final class XmlAttributeSet implements AttributeSet {
         }
     }
 
+    /** Store undecoded complex dimension (Res_value type 0x05 data word). */
+    public void putDimension(String name, int complex) {
+        int i = append(name, TYPE_DIMENSION);
+        if (i >= 0) {
+            mInts[i] = complex;
+        }
+    }
+
+    public int getAttributeType(String name) {
+        int i = indexOf(name);
+        if (i < 0) {
+            return 0;
+        }
+        return mTypes[i];
+    }
+
     @Override
     public int getAttributeCount() {
         return mCount;
@@ -73,7 +91,17 @@ public final class XmlAttributeSet implements AttributeSet {
     @Override
     public int getAttributeIntValue(String namespace, String name, int defaultValue) {
         int i = indexOf(name);
+        /* Dimensions stay typed — resolve via TypedArray.getDimensionPixelSize. */
         if (i < 0 || (mTypes[i] != TYPE_INT && mTypes[i] != TYPE_RESOURCE)) {
+            return defaultValue;
+        }
+        return mInts[i];
+    }
+
+    /** Raw complex dimension data, or {@code defaultValue} if not TYPE_DIMENSION. */
+    public int getAttributeDimensionValue(String namespace, String name, int defaultValue) {
+        int i = indexOf(name);
+        if (i < 0 || mTypes[i] != TYPE_DIMENSION) {
             return defaultValue;
         }
         return mInts[i];

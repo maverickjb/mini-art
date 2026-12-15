@@ -9,7 +9,7 @@ mini-art implements ART + runs Framework DEX; it is not a C reimplementation of 
 | Layer | Owns | Must not own |
 | --- | --- | --- |
 | **C `src/apk/binary_xml.c`** | Binary XML → element tags + raw/typed `XmlAttr` list (`value_type` / `data` / string) | `new View`, widget `kind`, LayoutParams field bags |
-| **C `native_inflate.c`** | `XmlView` → `InflateNode` + `XmlAttributeSet` (dimension coercion until TypedArray); call `inflateTree` | View construction / `addView` |
+| **C `native_inflate.c`** | `XmlView` → `InflateNode` + `XmlAttributeSet` (dims as resource/complex; layout_width/height ints); call `inflateTree` | View construction / `addView` / dimen→px |
 | **Java `LayoutInflater`** | `createViewFromTag`, `rInflate`, `applyAttributes` via `AttributeSet` | Re-parsing binary XML |
 | **`platform_*` / `ui_*` / `platform_sync_tree`** | Display bind after a Java View tree exists | Inflate |
 
@@ -37,19 +37,21 @@ APK layout bytes
 
 | Area | Notes |
 | --- | --- |
-| Dimension coercion in `native_inflate` | Move to `TypedArray` / `Resources` when those exist |
 | Native `LayoutInflater.inflate(I,…)` | Thin further toward Java inflate(parser) |
 | Pull-parser API | Optional; tree of raw attrs is enough for now |
+| Color/@attr theme bags | Still AttributeSet-first; full `?attr/` next |
 
 ## Done toward AndroidX path
 
 - Inflate ownership freeze
 - `AttributeSet` + Java `createViewFromTag` / `rInflate` / `inflateTree`
 - Raw attr list decoder (no XmlView layout/text field bag)
+- Thin `Theme` / `TypedArray`; padding/margins/textSize via `getDimension*` (`@dimen` stays resource until Java)
 
 ## Next steps
 
 1. Validate with richer non-AndroidX layouts (new attrs should “just appear” in AttributeSet).  
-2. Thin `Resources` / `Theme` / `TypedArray` for styles and dimension resolve.  
-3. Measure / Layout in Java — do not deepen LVGL flex as Android layout semantics.  
-4. Then minimal AndroidX APK as an acceptance bar.
+2. `LayoutInflater.Factory2` + class-name inflate for `androidx.*`.  
+3. Run AndroidX DEX from the APK (do not stub AppCompat in framework).  
+4. Measure / Layout in Java — do not deepen LVGL flex as Android layout semantics.  
+5. Minimal AppCompat APK as an acceptance bar.

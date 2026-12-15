@@ -860,6 +860,53 @@ static int native_resources_get_string(Runtime *rt, const JValue *args, uint32_t
     return 0;
 }
 
+/* Resolve resource id to Res_value, following one reference hop. */
+static int resources_lookup_value(Runtime *rt, uint32_t res_id, uint8_t *value_type, uint32_t *data)
+{
+    if (runtime_resource_value(rt, res_id, value_type, data) != 0) {
+        return -1;
+    }
+    if (*value_type == 0x01) {
+        uint8_t inner_type = 0;
+        uint32_t inner = 0;
+
+        if (runtime_resource_value(rt, *data, &inner_type, &inner) != 0) {
+            return -1;
+        }
+        *value_type = inner_type;
+        *data = inner;
+    }
+    return 0;
+}
+
+/* Res_value TYPE_DIMENSION complex → float (density 1; matches TypedValue.complexToFloat). */
+static float resources_complex_to_float(uint32_t data)
+{
+    int32_t mantissa = ((int32_t)data) >> 8;
+    int radix = (data >> 4) & 0x3;
+
+    switch (radix) {
+    case 1:
+        return (float)mantissa / 128.0f;
+    case 2:
+        return (float)mantissa / 32768.0f;
+    case 3:
+        return (float)mantissa / 8388608.0f;
+    default:
+        return (float)mantissa;
+    }
+}
+
+static int32_t resources_complex_to_px(uint32_t data)
+{
+    float value = resources_complex_to_float(data);
+
+    if (value > 0.0f && value < 1.0f) {
+        return 1;
+    }
+    return (int32_t)value;
+}
+
 /* Resolve @color / color resource id to ARGB (same Res_value path as inflate). */
 static int native_resources_get_color(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
@@ -869,27 +916,80 @@ static int native_resources_get_color(Runtime *rt, const JValue *args, uint32_t 
     if (argc < 2 || result == NULL || !java_object_check(args[0].l)) {
         return -1;
     }
-    if (runtime_resource_value(rt, (uint32_t)args[1].i, &value_type, &data) != 0) {
+    if (resources_lookup_value(rt, (uint32_t)args[1].i, &value_type, &data) != 0) {
         fprintf(stderr, "Resources.getColor %#x missing\n", (unsigned)args[1].i);
         return -1;
-    }
-    /* Follow references once (e.g. @color/foo → another res id). */
-    if (value_type == 0x01) {
-        uint8_t inner_type = 0;
-        uint32_t inner = 0;
-
-        if (runtime_resource_value(rt, data, &inner_type, &inner) != 0) {
-            fprintf(stderr, "Resources.getColor %#x ref %#x missing\n", (unsigned)args[1].i,
-                    (unsigned)data);
-            return -1;
-        }
-        value_type = inner_type;
-        data = inner;
     }
     fprintf(stderr, "Resources.getColor %#x -> type=%#x data=%#x\n", (unsigned)args[1].i,
             value_type, (unsigned)data);
     memset(result, 0, sizeof(*result));
     result->i = (int32_t)data;
+    return 0;
+}
+
+static int native_resources_get_dimension(Runtime *rt, const JValue *args, uint32_t argc,
+                                         JValue *result)
+{
+    uint8_t value_type = 0;
+    uint32_t data = 0;
+
+    if (argc < 2 || result == NULL || !java_object_check(args[0].l)) {
+        return -1;
+    }
+    if (resources_lookup_value(rt, (uint32_t)args[1].i, &value_type, &data) != 0) {
+        fprintf(stderr, "Resources.getDimension %#x missing\n", (unsigned)args[1].i);
+        return -1;
+    }
+    memset(result, 0, sizeof(*result));
+    if (value_type == 0x05) {
+        result->f = resources_complex_to_float(data);
+    } else if (value_type == 0x04) {
+        union {
+            uint32_t u;
+            float f;
+        } bits;
+        bits.u = data;
+        result->f = bits.f;
+    } else {
+        result->f = (float)(int32_t)data;
+    }
+    fprintf(stderr, "Resources.getDimension %#x -> %g (type=%#x)\n", (unsigned)args[1].i,
+            (double)result->f, value_type);
+    return 0;
+}
+
+static int native_resources_get_dimension_pixel_size(Runtime *rt, const JValue *args, uint32_t argc,
+                                                    JValue *result)
+{
+    uint8_t value_type = 0;
+    uint32_t data = 0;
+
+    if (argc < 2 || result == NULL || !java_object_check(args[0].l)) {
+        return -1;
+    }
+    if (resources_lookup_value(rt, (uint32_t)args[1].i, &value_type, &data) != 0) {
+        fprintf(stderr, "Resources.getDimensionPixelSize %#x missing\n", (unsigned)args[1].i);
+        return -1;
+    }
+    memset(result, 0, sizeof(*result));
+    if (value_type == 0x05) {
+        result->i = resources_complex_to_px(data);
+    } else if (value_type == 0x04) {
+        union {
+            uint32_t u;
+            float f;
+        } bits;
+        bits.u = data;
+        if (bits.f > 0.0f && bits.f < 1.0f) {
+            result->i = 1;
+        } else {
+            result->i = (int32_t)bits.f;
+        }
+    } else {
+        result->i = (int32_t)data;
+    }
+    fprintf(stderr, "Resources.getDimensionPixelSize %#x -> %d (type=%#x)\n",
+            (unsigned)args[1].i, result->i, value_type);
     return 0;
 }
 
@@ -1092,6 +1192,9 @@ int native_register_activity(Runtime *rt)
         {"Landroid/content/res/Resources;", "getString", "(I)Ljava/lang/String;",
          native_resources_get_string},
         {"Landroid/content/res/Resources;", "getColor", "(I)I", native_resources_get_color},
+        {"Landroid/content/res/Resources;", "getDimension", "(I)F", native_resources_get_dimension},
+        {"Landroid/content/res/Resources;", "getDimensionPixelSize", "(I)I",
+         native_resources_get_dimension_pixel_size},
         {"Landroid/content/Context;", "getString", "(I)Ljava/lang/String;",
          native_context_get_string},
         {"Landroid/content/res/Resources;", "getConfiguration",

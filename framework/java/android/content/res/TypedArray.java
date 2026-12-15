@@ -1,9 +1,13 @@
 package android.content.res;
 
+import android.util.TypedValue;
+
 /**
  * Thin TypedArray: resolved values for one obtainStyledAttributes request.
+ * Dimension entries may be resource ids or raw complex data — coerce here.
  */
 public final class TypedArray {
+    private final Resources mResources;
     private final int[] mAttrs;
     private final int[] mTypes;
     private final int[] mInts;
@@ -15,8 +19,11 @@ public final class TypedArray {
     static final int TYPE_FLOAT = 2;
     static final int TYPE_BOOLEAN = 3;
     static final int TYPE_COLOR = 4;
+    static final int TYPE_DIMENSION = 5;
+    static final int TYPE_RESOURCE = 6;
 
-    TypedArray(int[] attrs) {
+    TypedArray(Resources resources, int[] attrs) {
+        mResources = resources;
         mAttrs = attrs;
         mLength = attrs != null ? attrs.length : 0;
         mTypes = new int[mLength];
@@ -61,6 +68,24 @@ public final class TypedArray {
         mPresent[index] = true;
     }
 
+    void putDimension(int index, int complex) {
+        if (index < 0 || index >= mLength) {
+            return;
+        }
+        mTypes[index] = TYPE_DIMENSION;
+        mInts[index] = complex;
+        mPresent[index] = true;
+    }
+
+    void putResource(int index, int resId) {
+        if (index < 0 || index >= mLength) {
+            return;
+        }
+        mTypes[index] = TYPE_RESOURCE;
+        mInts[index] = resId;
+        mPresent[index] = true;
+    }
+
     public boolean hasValue(int index) {
         return index >= 0 && index < mLength && mPresent[index];
     }
@@ -68,6 +93,9 @@ public final class TypedArray {
     public int getColor(int index, int defValue) {
         if (!hasValue(index)) {
             return defValue;
+        }
+        if (mTypes[index] == TYPE_RESOURCE && mResources != null) {
+            return mResources.getColor(mInts[index]);
         }
         return mInts[index];
     }
@@ -80,10 +108,14 @@ public final class TypedArray {
     }
 
     public float getFloat(int index, float defValue) {
-        if (!hasValue(index) || mTypes[index] != TYPE_FLOAT) {
+        if (!hasValue(index)) {
             return defValue;
         }
-        return mFloats[index];
+        if (mTypes[index] == TYPE_FLOAT) {
+            return mFloats[index];
+        }
+        /* textSize may arrive as dimension / @dimen. */
+        return getDimension(index, defValue);
     }
 
     public boolean getBoolean(int index, boolean defValue) {
@@ -91,6 +123,42 @@ public final class TypedArray {
             return defValue;
         }
         return mInts[index] != 0;
+    }
+
+    public float getDimension(int index, float defValue) {
+        if (!hasValue(index)) {
+            return defValue;
+        }
+        if (mTypes[index] == TYPE_FLOAT) {
+            return mFloats[index];
+        }
+        if (mTypes[index] == TYPE_DIMENSION) {
+            return TypedValue.complexToDimension(mInts[index]);
+        }
+        if (mTypes[index] == TYPE_RESOURCE && mResources != null) {
+            return mResources.getDimension(mInts[index]);
+        }
+        return (float) mInts[index];
+    }
+
+    public int getDimensionPixelSize(int index, int defValue) {
+        if (!hasValue(index)) {
+            return defValue;
+        }
+        if (mTypes[index] == TYPE_DIMENSION) {
+            return TypedValue.complexToDimensionPixelSize(mInts[index]);
+        }
+        if (mTypes[index] == TYPE_RESOURCE && mResources != null) {
+            return mResources.getDimensionPixelSize(mInts[index]);
+        }
+        if (mTypes[index] == TYPE_FLOAT) {
+            float v = mFloats[index];
+            if (v > 0.0f && v < 1.0f) {
+                return 1;
+            }
+            return (int) v;
+        }
+        return mInts[index];
     }
 
     public int getIndexCount() {

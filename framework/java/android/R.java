@@ -14,6 +14,16 @@ public final class R {
         public static final int textStyle = 0x01010097;
         public static final int textColor = 0x01010098;
         public static final int background = 0x010100d4;
+        public static final int padding = 0x010100d5;
+        public static final int paddingLeft = 0x010100d6;
+        public static final int paddingTop = 0x010100d7;
+        public static final int paddingRight = 0x010100d8;
+        public static final int paddingBottom = 0x010100d9;
+        public static final int layout_margin = 0x010100f6;
+        public static final int layout_marginLeft = 0x010100f7;
+        public static final int layout_marginTop = 0x010100f8;
+        public static final int layout_marginRight = 0x010100f9;
+        public static final int layout_marginBottom = 0x010100fa;
         public static final int gravity = 0x010100af;
         public static final int buttonStyle = 0x01010048;
         public static final int textAllCaps = 0x0101038c;
@@ -23,7 +33,8 @@ public final class R {
     }
 
     /**
-     * Indices into {@link styleable#TextView} for {@code obtainStyledAttributes}.
+     * Indices into {@link styleable#TextView} / {@link styleable#View} for
+     * {@code obtainStyledAttributes}.
      */
     public static final class styleable {
         public static final int[] TextView = {
@@ -38,6 +49,29 @@ public final class R {
         public static final int TextView_gravity = 2;
         public static final int TextView_textAllCaps = 3;
         public static final int TextView_background = 4;
+
+        public static final int[] View = {
+                attr.padding,
+                attr.paddingLeft,
+                attr.paddingTop,
+                attr.paddingRight,
+                attr.paddingBottom,
+                attr.layout_margin,
+                attr.layout_marginLeft,
+                attr.layout_marginTop,
+                attr.layout_marginRight,
+                attr.layout_marginBottom,
+        };
+        public static final int View_padding = 0;
+        public static final int View_paddingLeft = 1;
+        public static final int View_paddingTop = 2;
+        public static final int View_paddingRight = 3;
+        public static final int View_paddingBottom = 4;
+        public static final int View_layout_margin = 5;
+        public static final int View_layout_marginLeft = 6;
+        public static final int View_layout_marginTop = 7;
+        public static final int View_layout_marginRight = 8;
+        public static final int View_layout_marginBottom = 9;
 
         private styleable() {
         }

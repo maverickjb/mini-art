@@ -132,12 +132,19 @@ public class LayoutInflater {
             view.setId(id);
         }
 
-        int padL = attrs.getAttributeIntValue(null, "paddingLeft", 0);
-        int padT = attrs.getAttributeIntValue(null, "paddingTop", 0);
-        int padR = attrs.getAttributeIntValue(null, "paddingRight", 0);
-        int padB = attrs.getAttributeIntValue(null, "paddingBottom", 0);
-        if (xmlAttrs != null && xmlAttrs.hasAttribute("padding")) {
-            int pad = attrs.getAttributeIntValue(null, "padding", 0);
+        Resources.Theme theme = mContext != null ? mContext.getTheme()
+                : Resources.getSystem().getTheme();
+        /*
+         * Padding / margins: TypedArray owns @dimen and complex dimension coerce.
+         * C only stores TYPE_RESOURCE / TYPE_DIMENSION on AttributeSet.
+         */
+        TypedArray viewTa = theme.obtainStyledAttributes(attrs, R.styleable.View, 0, 0);
+        int padL = viewTa.getDimensionPixelSize(R.styleable.View_paddingLeft, 0);
+        int padT = viewTa.getDimensionPixelSize(R.styleable.View_paddingTop, 0);
+        int padR = viewTa.getDimensionPixelSize(R.styleable.View_paddingRight, 0);
+        int padB = viewTa.getDimensionPixelSize(R.styleable.View_paddingBottom, 0);
+        if (viewTa.hasValue(R.styleable.View_padding)) {
+            int pad = viewTa.getDimensionPixelSize(R.styleable.View_padding, 0);
             padL = padT = padR = padB = pad;
         }
         view.setPadding(padL, padT, padR, padB);
@@ -162,18 +169,16 @@ public class LayoutInflater {
             }
             /*
              * Theme / TypedArray: AttributeSet (+ merged style=) only — no invented
-             * buttonStyle colors. AttrTapButton has textAllCaps/min sizes, not colors.
+             * buttonStyle colors. textSize may be @dimen / complex dimension.
              */
             int defStyleAttr = (view instanceof Button) ? R.attr.buttonStyle : 0;
-            Resources.Theme theme = mContext != null ? mContext.getTheme()
-                    : Resources.getSystem().getTheme();
             TypedArray a = theme.obtainStyledAttributes(attrs, R.styleable.TextView, defStyleAttr,
                     0);
             if (a.hasValue(R.styleable.TextView_textColor)) {
                 textView.setTextColor(a.getColor(R.styleable.TextView_textColor, 0));
             }
             if (a.hasValue(R.styleable.TextView_textSize)) {
-                textView.setTextSize(a.getFloat(R.styleable.TextView_textSize, 28.0f));
+                textView.setTextSize(a.getDimension(R.styleable.TextView_textSize, 28.0f));
             }
             if (a.hasValue(R.styleable.TextView_gravity)) {
                 textView.setGravity(a.getInt(R.styleable.TextView_gravity, 0));
@@ -197,22 +202,23 @@ public class LayoutInflater {
         int marginT = 0;
         int marginR = 0;
         int marginB = 0;
-        if (xmlAttrs != null && xmlAttrs.hasAttribute("layout_margin")) {
-            int m = attrs.getAttributeIntValue(null, "layout_margin", 0);
+        if (viewTa.hasValue(R.styleable.View_layout_margin)) {
+            int m = viewTa.getDimensionPixelSize(R.styleable.View_layout_margin, 0);
             marginL = marginT = marginR = marginB = m;
         }
-        if (xmlAttrs != null && xmlAttrs.hasAttribute("layout_marginLeft")) {
-            marginL = attrs.getAttributeIntValue(null, "layout_marginLeft", marginL);
+        if (viewTa.hasValue(R.styleable.View_layout_marginLeft)) {
+            marginL = viewTa.getDimensionPixelSize(R.styleable.View_layout_marginLeft, marginL);
         }
-        if (xmlAttrs != null && xmlAttrs.hasAttribute("layout_marginTop")) {
-            marginT = attrs.getAttributeIntValue(null, "layout_marginTop", marginT);
+        if (viewTa.hasValue(R.styleable.View_layout_marginTop)) {
+            marginT = viewTa.getDimensionPixelSize(R.styleable.View_layout_marginTop, marginT);
         }
-        if (xmlAttrs != null && xmlAttrs.hasAttribute("layout_marginRight")) {
-            marginR = attrs.getAttributeIntValue(null, "layout_marginRight", marginR);
+        if (viewTa.hasValue(R.styleable.View_layout_marginRight)) {
+            marginR = viewTa.getDimensionPixelSize(R.styleable.View_layout_marginRight, marginR);
         }
-        if (xmlAttrs != null && xmlAttrs.hasAttribute("layout_marginBottom")) {
-            marginB = attrs.getAttributeIntValue(null, "layout_marginBottom", marginB);
+        if (viewTa.hasValue(R.styleable.View_layout_marginBottom)) {
+            marginB = viewTa.getDimensionPixelSize(R.styleable.View_layout_marginBottom, marginB);
         }
+        viewTa.recycle();
 
         ViewGroup.MarginLayoutParams params;
         if (xmlAttrs != null && xmlAttrs.hasAttribute("layout_weight")) {

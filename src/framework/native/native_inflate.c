@@ -100,6 +100,23 @@ static int attrs_put_resource(Runtime *rt, JavaObject *attrs, const char *name, 
     return invoke_virtual(rt, attrs, "putResource", "(Ljava/lang/String;I)V", args, 3, NULL);
 }
 
+/* Raw TYPE_DIMENSION complex word — Java TypedArray coerces to px. */
+static int attrs_put_dimension(Runtime *rt, JavaObject *attrs, const char *name, int32_t complex)
+{
+    JavaObject *key;
+    JValue args[3];
+
+    key = native_new_string(rt, name);
+    if (key == NULL) {
+        return -1;
+    }
+    memset(args, 0, sizeof(args));
+    args[0].l = attrs;
+    args[1].l = key;
+    args[2].i = complex;
+    return invoke_virtual(rt, attrs, "putDimension", "(Ljava/lang/String;I)V", args, 3, NULL);
+}
+
 static int attrs_has(Runtime *rt, JavaObject *attrs, const char *name)
 {
     JavaObject *key;
@@ -158,7 +175,10 @@ static const char *android_attr_name(uint32_t attr_id)
     }
 }
 
-/* Res_value dimension → px at density 1 (bridge helper until TypedArray exists). */
+/*
+ * layout_width/height still need concrete ints for LayoutParams (match_parent /
+ * wrap_content / px). Padding/margins/textSize stay typed for Java TypedArray.
+ */
 static int32_t complex_to_px(uint32_t data)
 {
     int32_t mantissa = ((int32_t)data) >> 8;
@@ -185,23 +205,6 @@ static int32_t complex_to_px(uint32_t data)
     return (int32_t)value;
 }
 
-static float complex_to_float(uint32_t data)
-{
-    int32_t mantissa = ((int32_t)data) >> 8;
-    int radix = (data >> 4) & 0x3;
-
-    switch (radix) {
-    case 1:
-        return (float)mantissa / 128.0f;
-    case 2:
-        return (float)mantissa / 32768.0f;
-    case 3:
-        return (float)mantissa / 8388608.0f;
-    default:
-        return (float)mantissa;
-    }
-}
-
 static int32_t layout_size_value(uint8_t value_type, uint32_t data)
 {
     if (value_type == 0x10) {
@@ -219,8 +222,9 @@ static int is_color_type(uint8_t value_type)
 }
 
 /*
- * Put one Res_value into XmlAttributeSet (local name). Resolves @color/@dimen/@string.
- * id references stay as resource ids.
+ * Put one Res_value into XmlAttributeSet (local name).
+ * @dimen / TYPE_DIMENSION stay typed for Java TypedArray; @string/@color still
+ * resolve here so text/colors remain concrete AttributeSet values.
  */
 static int put_attr_value(Runtime *rt, JavaObject *attrs, const char *name, uint8_t type,
                           uint32_t data, const char *string_value)
@@ -239,20 +243,17 @@ static int put_attr_value(Runtime *rt, JavaObject *attrs, const char *name, uint
         if (strcmp(name, "id") == 0 || strcmp(name, "style") == 0) {
             return attrs_put_resource(rt, attrs, name, (int32_t)data);
         }
-        /*
-         * @color/@dimen/@string references: resolve once into AttributeSet so
-         * LayoutInflater can apply concrete ints (padding must not be a res id).
-         */
         if (runtime_resource_value(rt, data, &resolved_type, &resolved_data) == 0) {
             if (resolved_type == 0x03) {
                 const char *text = runtime_resource_string(rt, data);
                 return attrs_put_string(rt, attrs, name, text != NULL ? text : "");
             }
+            /* @dimen — keep resource id; TypedArray.getDimension* resolves. */
             if (resolved_type == 0x05) {
-                if (strcmp(name, "textSize") == 0) {
-                    return attrs_put_float(rt, attrs, name, complex_to_float(resolved_data));
+                if (strcmp(name, "layout_width") == 0 || strcmp(name, "layout_height") == 0) {
+                    return attrs_put_int(rt, attrs, name, complex_to_px(resolved_data));
                 }
-                return attrs_put_int(rt, attrs, name, complex_to_px(resolved_data));
+                return attrs_put_resource(rt, attrs, name, (int32_t)data);
             }
             if (is_color_type(resolved_type)) {
                 return attrs_put_int(rt, attrs, name, (int32_t)resolved_data);
@@ -276,13 +277,10 @@ static int put_attr_value(Runtime *rt, JavaObject *attrs, const char *name, uint
         return attrs_put_float(rt, attrs, name, bits.f);
     }
     if (type == 0x05) {
-        if (strcmp(name, "textSize") == 0) {
-            return attrs_put_float(rt, attrs, name, complex_to_float(data));
-        }
         if (strcmp(name, "layout_width") == 0 || strcmp(name, "layout_height") == 0) {
             return attrs_put_int(rt, attrs, name, layout_size_value(type, data));
         }
-        return attrs_put_int(rt, attrs, name, complex_to_px(data));
+        return attrs_put_dimension(rt, attrs, name, (int32_t)data);
     }
     if (type == 0x10 || type == 0x11 || type == 0x12) {
         /* 0x12 = TYPE_INT_BOOLEAN (e.g. textAllCaps=true → 0xffffffff). */
@@ -334,7 +332,7 @@ static int merge_style(Runtime *rt, JavaObject *attrs, uint32_t style_id, int de
 
 /*
  * Map decoded Res_value attrs into XmlAttributeSet (local names), then merge style=.
- * Dimension/float coercion stays here until Resources.Theme/TypedArray exists.
+ * Dimensions stay TYPE_DIMENSION / TYPE_RESOURCE for Java TypedArray.
  */
 static int fill_attribute_set(Runtime *rt, JavaObject *attrs, const XmlView *node)
 {
