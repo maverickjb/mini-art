@@ -231,6 +231,15 @@ static void sync_leaf(PlatformView parent, JavaObject *view, const char *class_d
 
     if (strcmp(class_desc, "Landroid/widget/Button;") == 0) {
         widget = platform_view_create_button(parent, text, view);
+        /* Mirror Java textColor / backgroundColor from Theme buttonStyle defaults. */
+        if (text_view_style(view, &color, &size, &gravity, &background, &has_background)) {
+            fprintf(stderr, "Button style size=%g color=%#x bg=%#x\n", size, color,
+                    has_background ? background : 0u);
+            platform_view_set_text_color(widget, color);
+            if (has_background) {
+                platform_view_set_bg_color(widget, background);
+            }
+        }
     } else if (text_view_style(view, &color, &size, &gravity, &background, &has_background)) {
         fprintf(stderr, "TextView style size=%g color=%#x bg=%#x gravity=%#x\n", size, color,
                 has_background ? background : 0u, gravity);

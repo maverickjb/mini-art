@@ -1062,11 +1062,7 @@ int native_register_activity(Runtime *rt)
          native_context_get_string},
         {"Landroid/content/res/Resources;", "getConfiguration",
          "()Landroid/content/res/Configuration;", native_resources_get_configuration},
-        {"Landroid/content/Context;", "getTheme", "()Landroid/content/res/Resources$Theme;",
-         native_get_theme},
-        {"Landroid/content/Context;", "setTheme", "(I)V", native_set_theme},
-        {"Landroid/content/res/Resources$Theme;", "resolveAttribute",
-         "(ILandroid/util/TypedValue;Z)Z", native_resolve_attribute},
+        /* getTheme / setTheme / Theme.resolveAttribute: Java Resources.Theme owns these. */
         {"Landroid/content/Context;", "getSharedPreferences",
          "(Ljava/lang/String;I)Landroid/content/SharedPreferences;", native_get_shared_preferences},
         {"Landroid/content/SharedPreferences;", "getInt", "(Ljava/lang/String;I)I",

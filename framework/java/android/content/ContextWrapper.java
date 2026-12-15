@@ -1,9 +1,33 @@
 package android.content;
 
+import android.content.res.Resources;
+import android.content.res.TypedArray;
+import android.util.AttributeSet;
+
 public class ContextWrapper extends Context {
     Context mBase;
 
     public ContextWrapper(Context base) {
         mBase = base;
+    }
+
+    public Context getBaseContext() {
+        return mBase;
+    }
+
+    @Override
+    public Resources getResources() {
+        return mBase != null ? mBase.getResources() : Resources.getSystem();
+    }
+
+    @Override
+    public Resources.Theme getTheme() {
+        return mBase != null ? mBase.getTheme() : getResources().getTheme();
+    }
+
+    @Override
+    public TypedArray obtainStyledAttributes(AttributeSet set, int[] attrs, int defStyleAttr,
+            int defStyleRes) {
+        return getTheme().obtainStyledAttributes(set, attrs, defStyleAttr, defStyleRes);
     }
 }

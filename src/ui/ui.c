@@ -506,7 +506,7 @@ void *ui_content_button(void *parent, const char *text, void *user)
     lv_obj_set_width(button, LV_SIZE_CONTENT);
     lv_obj_set_height(button, LV_SIZE_CONTENT);
     lv_obj_set_flex_grow(button, 0);
-    lv_obj_set_style_bg_color(button, lv_color_hex(0x1c1c1c), 0);
+    /* Colors come from Java Theme via platform_sync — do not invent defaults here. */
     lv_obj_set_style_pad_hor(button, 24, 0);
     lv_obj_set_style_pad_ver(button, 12, 0);
     lv_obj_remove_flag(button, LV_OBJ_FLAG_SCROLLABLE);
@@ -516,7 +516,6 @@ void *ui_content_button(void *parent, const char *text, void *user)
     label = lv_label_create(button);
     lv_label_set_text(label, shown);
     lv_obj_set_style_text_font(label, &lv_font_montserrat_28, 0);
-    lv_obj_set_style_text_color(label, lv_color_hex(0xffa500), 0);
     lv_obj_center(label);
     lv_obj_add_flag(label, LV_OBJ_FLAG_EVENT_BUBBLE);
     lv_obj_add_event_cb(button, on_content_clicked, LV_EVENT_CLICKED, user);

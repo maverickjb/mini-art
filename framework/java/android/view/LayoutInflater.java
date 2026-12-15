@@ -1,6 +1,9 @@
 package android.view;
 
+import android.R;
 import android.content.Context;
+import android.content.res.Resources;
+import android.content.res.TypedArray;
 import android.util.AttributeSet;
 import android.util.XmlAttributeSet;
 import android.widget.Button;
@@ -139,10 +142,6 @@ public class LayoutInflater {
         }
         view.setPadding(padL, padT, padR, padB);
 
-        if (xmlAttrs != null && xmlAttrs.hasAttribute("background")) {
-            view.setBackgroundColor(attrs.getAttributeIntValue(null, "background", 0));
-        }
-
         if (view instanceof LinearLayout) {
             LinearLayout linear = (LinearLayout) view;
             if (xmlAttrs != null && xmlAttrs.hasAttribute("orientation")) {
@@ -152,24 +151,42 @@ public class LayoutInflater {
             if (xmlAttrs != null && xmlAttrs.hasAttribute("gravity")) {
                 linear.setGravity(attrs.getAttributeIntValue(null, "gravity", 0));
             }
+            if (xmlAttrs != null && xmlAttrs.hasAttribute("background")) {
+                view.setBackgroundColor(attrs.getAttributeIntValue(null, "background", 0));
+            }
         } else if (view instanceof TextView) {
             TextView textView = (TextView) view;
             String text = attrs.getAttributeValue(null, "text");
             if (text != null) {
                 textView.setText(text);
             }
-            if (xmlAttrs != null && xmlAttrs.hasAttribute("textColor")) {
-                textView.setTextColor(attrs.getAttributeIntValue(null, "textColor", 0xffffffff));
+            /*
+             * Theme / TypedArray: AttributeSet (+ merged style=) wins; Button also
+             * pulls framework buttonStyle defaults for missing textColor/background.
+             */
+            int defStyleAttr = (view instanceof Button) ? R.attr.buttonStyle : 0;
+            Resources.Theme theme = mContext != null ? mContext.getTheme()
+                    : Resources.getSystem().getTheme();
+            TypedArray a = theme.obtainStyledAttributes(attrs, R.styleable.TextView, defStyleAttr,
+                    0);
+            if (a.hasValue(R.styleable.TextView_textColor)) {
+                textView.setTextColor(a.getColor(R.styleable.TextView_textColor, 0xffffffff));
             }
-            if (xmlAttrs != null && xmlAttrs.hasAttribute("textSize")) {
-                textView.setTextSize(attrs.getAttributeFloatValue(null, "textSize", 28.0f));
+            if (a.hasValue(R.styleable.TextView_textSize)) {
+                textView.setTextSize(a.getFloat(R.styleable.TextView_textSize, 28.0f));
             }
-            if (xmlAttrs != null && xmlAttrs.hasAttribute("gravity")) {
-                textView.setGravity(attrs.getAttributeIntValue(null, "gravity", 0));
+            if (a.hasValue(R.styleable.TextView_gravity)) {
+                textView.setGravity(a.getInt(R.styleable.TextView_gravity, 0));
             }
-            if (xmlAttrs != null && xmlAttrs.hasAttribute("textAllCaps")) {
-                textView.setAllCaps(attrs.getAttributeIntValue(null, "textAllCaps", 0) != 0);
+            if (a.hasValue(R.styleable.TextView_textAllCaps)) {
+                textView.setAllCaps(a.getBoolean(R.styleable.TextView_textAllCaps, false));
             }
+            if (a.hasValue(R.styleable.TextView_background)) {
+                view.setBackgroundColor(a.getColor(R.styleable.TextView_background, 0));
+            }
+            a.recycle();
+        } else if (xmlAttrs != null && xmlAttrs.hasAttribute("background")) {
+            view.setBackgroundColor(attrs.getAttributeIntValue(null, "background", 0));
         }
 
         int width = attrs.getAttributeIntValue(null, "layout_width",
