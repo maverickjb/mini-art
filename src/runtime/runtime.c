@@ -27,6 +27,8 @@ struct Runtime {
     struct NativeEntry *natives;
     const char *(*res_string)(void *cookie, uint32_t res_id);
     int (*res_value)(void *cookie, uint32_t res_id, uint8_t *value_type, uint32_t *data);
+    int (*res_style)(void *cookie, uint32_t style_id, uint32_t *parent,
+                     const ResourceStyleEntry **entries, size_t *count);
     void *res_cookie;
     JavaObject *application;
 };
@@ -260,6 +262,20 @@ void runtime_set_resource_value(Runtime *rt,
     }
 }
 
+void runtime_set_resource_style(Runtime *rt,
+                                int (*lookup)(void *cookie, uint32_t style_id, uint32_t *parent,
+                                              const ResourceStyleEntry **entries, size_t *count),
+                                void *cookie)
+{
+    if (rt == NULL) {
+        return;
+    }
+    rt->res_style = lookup;
+    if (cookie != NULL) {
+        rt->res_cookie = cookie;
+    }
+}
+
 void *runtime_alloc(Runtime *rt, size_t size)
 {
     if (rt == NULL) {
@@ -282,6 +298,15 @@ int runtime_resource_value(const Runtime *rt, uint32_t res_id, uint8_t *value_ty
         return -1;
     }
     return rt->res_value(rt->res_cookie, res_id, value_type, data);
+}
+
+int runtime_resource_style(const Runtime *rt, uint32_t style_id, uint32_t *parent,
+                           const ResourceStyleEntry **entries, size_t *count)
+{
+    if (rt == NULL || rt->res_style == NULL) {
+        return -1;
+    }
+    return rt->res_style(rt->res_cookie, style_id, parent, entries, count);
 }
 
 ArtMethod *runtime_find_method(Runtime *rt, const char *class_desc, const char *name,

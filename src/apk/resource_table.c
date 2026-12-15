@@ -10,9 +10,18 @@ typedef struct ResItem {
     char *text;
 } ResItem;
 
+typedef struct ResStyle {
+    uint32_t id;
+    uint32_t parent;
+    ResourceStyleEntry *entries;
+    size_t count;
+} ResStyle;
+
 struct ResourceTable {
     ResItem *items;
     size_t count;
+    ResStyle *styles;
+    size_t style_count;
 };
 
 static uint16_t ru16(const uint8_t *p)
@@ -190,6 +199,50 @@ static int add_item(ResourceTable *table, uint32_t id, uint8_t value_type, uint3
     return 0;
 }
 
+static int add_style(ResourceTable *table, uint32_t id, uint32_t parent,
+                     const ResourceStyleEntry *entries, size_t count)
+{
+    ResStyle *grown;
+    ResourceStyleEntry *copy = NULL;
+    size_t i;
+
+    for (i = 0; i < table->style_count; i++) {
+        if (table->styles[i].id == id) {
+            free(table->styles[i].entries);
+            if (count > 0) {
+                copy = malloc(count * sizeof(*copy));
+                if (copy == NULL) {
+                    return -1;
+                }
+                memcpy(copy, entries, count * sizeof(*copy));
+            }
+            table->styles[i].parent = parent;
+            table->styles[i].entries = copy;
+            table->styles[i].count = count;
+            return 0;
+        }
+    }
+    if (count > 0) {
+        copy = malloc(count * sizeof(*copy));
+        if (copy == NULL) {
+            return -1;
+        }
+        memcpy(copy, entries, count * sizeof(*copy));
+    }
+    grown = realloc(table->styles, (table->style_count + 1) * sizeof(*grown));
+    if (grown == NULL) {
+        free(copy);
+        return -1;
+    }
+    table->styles = grown;
+    table->styles[table->style_count].id = id;
+    table->styles[table->style_count].parent = parent;
+    table->styles[table->style_count].entries = copy;
+    table->styles[table->style_count].count = count;
+    table->style_count++;
+    return 0;
+}
+
 static int parse_type(ResourceTable *table, const uint8_t *chunk, size_t size,
                       uint32_t package_id, char **strings, uint32_t string_count)
 {
@@ -220,16 +273,51 @@ static int parse_type(ResourceTable *table, const uint8_t *chunk, size_t size,
             continue;
         }
         entry = (size_t)entries_start + offset;
-        if (entry + 16 > size) {
+        if (entry + 8 > size) {
             return -1;
         }
         flags = ru16(chunk + entry + 2);
+        res_id = (package_id << 24) | ((uint32_t)type_id << 16) | i;
+        /* FLAG_COMPLEX: style/theme bag (ResTable_map[]). */
         if ((flags & 0x0001) != 0) {
+            uint32_t parent;
+            uint32_t map_count;
+            uint32_t m;
+            ResourceStyleEntry *maps;
+
+            if (entry + 16 > size) {
+                return -1;
+            }
+            parent = ru32(chunk + entry + 8);
+            map_count = ru32(chunk + entry + 12);
+            if (entry + 16 + (size_t)map_count * 12 > size) {
+                return -1;
+            }
+            maps = NULL;
+            if (map_count > 0) {
+                maps = malloc((size_t)map_count * sizeof(*maps));
+                if (maps == NULL) {
+                    return -1;
+                }
+                for (m = 0; m < map_count; m++) {
+                    size_t map = entry + 16 + (size_t)m * 12;
+                    maps[m].attr_id = ru32(chunk + map);
+                    maps[m].value_type = chunk[map + 7];
+                    maps[m].data = ru32(chunk + map + 8);
+                }
+            }
+            if (add_style(table, res_id, parent, maps, map_count) != 0) {
+                free(maps);
+                return -1;
+            }
+            free(maps);
             continue;
+        }
+        if (entry + 16 > size) {
+            return -1;
         }
         value_type = chunk[entry + 11];
         data = ru32(chunk + entry + 12);
-        res_id = (package_id << 24) | ((uint32_t)type_id << 16) | i;
         if (value_type == 0x03) {
             if (data >= string_count || strings[data] == NULL) {
                 continue;
@@ -325,6 +413,10 @@ void resource_table_close(ResourceTable *table)
         free(table->items[i].text);
     }
     free(table->items);
+    for (i = 0; i < table->style_count; i++) {
+        free(table->styles[i].entries);
+    }
+    free(table->styles);
     free(table);
 }
 
@@ -355,6 +447,25 @@ int resource_table_value(const ResourceTable *table, uint32_t res_id, uint8_t *v
         if (table->items[i].id == res_id) {
             *value_type = table->items[i].value_type;
             *data = table->items[i].data;
+            return 0;
+        }
+    }
+    return -1;
+}
+
+int resource_table_style(const ResourceTable *table, uint32_t style_id, uint32_t *parent,
+                         const ResourceStyleEntry **entries, size_t *count)
+{
+    size_t i;
+
+    if (table == NULL || parent == NULL || entries == NULL || count == NULL) {
+        return -1;
+    }
+    for (i = 0; i < table->style_count; i++) {
+        if (table->styles[i].id == style_id) {
+            *parent = table->styles[i].parent;
+            *entries = table->styles[i].entries;
+            *count = table->styles[i].count;
             return 0;
         }
     }

@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "apk.h"
 #include "dex.h"
 
 typedef struct Runtime Runtime;
@@ -44,9 +45,15 @@ void runtime_set_resource_value(Runtime *rt,
                                 int (*lookup)(void *cookie, uint32_t res_id, uint8_t *value_type,
                                               uint32_t *data),
                                 void *cookie);
+void runtime_set_resource_style(Runtime *rt,
+                                int (*lookup)(void *cookie, uint32_t style_id, uint32_t *parent,
+                                              const ResourceStyleEntry **entries, size_t *count),
+                                void *cookie);
 void *runtime_alloc(Runtime *rt, size_t size);
 const char *runtime_resource_string(const Runtime *rt, uint32_t res_id);
 int runtime_resource_value(const Runtime *rt, uint32_t res_id, uint8_t *value_type, uint32_t *data);
+int runtime_resource_style(const Runtime *rt, uint32_t style_id, uint32_t *parent,
+                           const ResourceStyleEntry **entries, size_t *count);
 
 ArtMethod *runtime_find_method(Runtime *rt, const char *class_desc,
                                const char *name, const char *proto);

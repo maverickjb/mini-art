@@ -100,6 +100,64 @@ static int attrs_put_resource(Runtime *rt, JavaObject *attrs, const char *name, 
     return invoke_virtual(rt, attrs, "putResource", "(Ljava/lang/String;I)V", args, 3, NULL);
 }
 
+static int attrs_has(Runtime *rt, JavaObject *attrs, const char *name)
+{
+    JavaObject *key;
+    JValue args[2];
+    JValue result;
+
+    key = native_new_string(rt, name);
+    if (key == NULL) {
+        return 0;
+    }
+    memset(args, 0, sizeof(args));
+    memset(&result, 0, sizeof(result));
+    args[0].l = attrs;
+    args[1].l = key;
+    if (invoke_virtual(rt, attrs, "hasAttribute", "(Ljava/lang/String;)Z", args, 2, &result) !=
+        0) {
+        return 0;
+    }
+    return result.i != 0;
+}
+
+/* Framework android.R.attr ids used by app-debug styles → AttributeSet local names. */
+static const char *android_attr_name(uint32_t attr_id)
+{
+    switch (attr_id) {
+    case 0x01010095:
+        return "textSize";
+    case 0x01010097:
+        return "textStyle";
+    case 0x01010098:
+        return "textColor";
+    case 0x010100af:
+        return "gravity";
+    case 0x010100d4:
+        return "background";
+    case 0x010100d5:
+        return "padding";
+    case 0x010100d6:
+        return "paddingLeft";
+    case 0x010100d7:
+        return "paddingTop";
+    case 0x010100d8:
+        return "paddingRight";
+    case 0x010100d9:
+        return "paddingBottom";
+    case 0x0101013f:
+        return "minWidth";
+    case 0x01010140:
+        return "minHeight";
+    case 0x01010153:
+        return "maxLines";
+    case 0x0101038c:
+        return "textAllCaps";
+    default:
+        return NULL;
+    }
+}
+
 /* Res_value dimension → px at density 1 (bridge helper until TypedArray exists). */
 static int32_t complex_to_px(uint32_t data)
 {
@@ -161,110 +219,140 @@ static int is_color_type(uint8_t value_type)
 }
 
 /*
- * Map decoded Res_value attrs into XmlAttributeSet (local names).
+ * Put one Res_value into XmlAttributeSet (local name). Resolves @color/@dimen/@string.
+ * id references stay as resource ids.
+ */
+static int put_attr_value(Runtime *rt, JavaObject *attrs, const char *name, uint8_t type,
+                          uint32_t data, const char *string_value)
+{
+    if (name == NULL) {
+        return 0;
+    }
+    if (type == 0x01) {
+        uint8_t resolved_type = 0;
+        uint32_t resolved_data = 0;
+
+        /*
+         * android:id="@+id/foo" — the reference data is the view id. Resolving
+         * the id resource yields a boolean false (0) and would wipe setId.
+         */
+        if (strcmp(name, "id") == 0 || strcmp(name, "style") == 0) {
+            return attrs_put_resource(rt, attrs, name, (int32_t)data);
+        }
+        /*
+         * @color/@dimen/@string references: resolve once into AttributeSet so
+         * LayoutInflater can apply concrete ints (padding must not be a res id).
+         */
+        if (runtime_resource_value(rt, data, &resolved_type, &resolved_data) == 0) {
+            if (resolved_type == 0x03) {
+                const char *text = runtime_resource_string(rt, data);
+                return attrs_put_string(rt, attrs, name, text != NULL ? text : "");
+            }
+            if (resolved_type == 0x05) {
+                if (strcmp(name, "textSize") == 0) {
+                    return attrs_put_float(rt, attrs, name, complex_to_float(resolved_data));
+                }
+                return attrs_put_int(rt, attrs, name, complex_to_px(resolved_data));
+            }
+            if (is_color_type(resolved_type)) {
+                return attrs_put_int(rt, attrs, name, (int32_t)resolved_data);
+            }
+            if (resolved_type == 0x10 || resolved_type == 0x11 || resolved_type == 0x12) {
+                return attrs_put_int(rt, attrs, name, (int32_t)resolved_data);
+            }
+        }
+        return attrs_put_resource(rt, attrs, name, (int32_t)data);
+    }
+    if (type == 0x03) {
+        const char *text = string_value != NULL ? string_value : "";
+        return attrs_put_string(rt, attrs, name, text);
+    }
+    if (type == 0x04) {
+        union {
+            uint32_t u;
+            float f;
+        } bits;
+        bits.u = data;
+        return attrs_put_float(rt, attrs, name, bits.f);
+    }
+    if (type == 0x05) {
+        if (strcmp(name, "textSize") == 0) {
+            return attrs_put_float(rt, attrs, name, complex_to_float(data));
+        }
+        if (strcmp(name, "layout_width") == 0 || strcmp(name, "layout_height") == 0) {
+            return attrs_put_int(rt, attrs, name, layout_size_value(type, data));
+        }
+        return attrs_put_int(rt, attrs, name, complex_to_px(data));
+    }
+    if (type == 0x10 || type == 0x11 || type == 0x12) {
+        /* 0x12 = TYPE_INT_BOOLEAN (e.g. textAllCaps=true → 0xffffffff). */
+        if (strcmp(name, "layout_width") == 0 || strcmp(name, "layout_height") == 0) {
+            return attrs_put_int(rt, attrs, name, layout_size_value(type, data));
+        }
+        return attrs_put_int(rt, attrs, name, (int32_t)data);
+    }
+    if (is_color_type(type)) {
+        return attrs_put_int(rt, attrs, name, (int32_t)data);
+    }
+    return 0;
+}
+
+/*
+ * Flatten style= bag into AttributeSet. Parent styles first; skip names already set
+ * (XML wins over style; child style wins over parent).
+ */
+static int merge_style(Runtime *rt, JavaObject *attrs, uint32_t style_id, int depth)
+{
+    uint32_t parent = 0;
+    const ResourceStyleEntry *entries = NULL;
+    size_t count = 0;
+    size_t i;
+
+    if (style_id == 0 || depth > 32) {
+        return 0;
+    }
+    if (runtime_resource_style(rt, style_id, &parent, &entries, &count) != 0) {
+        return 0;
+    }
+    if (parent != 0 && merge_style(rt, attrs, parent, depth + 1) != 0) {
+        return -1;
+    }
+    for (i = 0; i < count; i++) {
+        const char *name = android_attr_name(entries[i].attr_id);
+        if (name == NULL) {
+            continue;
+        }
+        if (attrs_has(rt, attrs, name)) {
+            continue;
+        }
+        if (put_attr_value(rt, attrs, name, entries[i].value_type, entries[i].data, NULL) != 0) {
+            return -1;
+        }
+    }
+    return 0;
+}
+
+/*
+ * Map decoded Res_value attrs into XmlAttributeSet (local names), then merge style=.
  * Dimension/float coercion stays here until Resources.Theme/TypedArray exists.
  */
 static int fill_attribute_set(Runtime *rt, JavaObject *attrs, const XmlView *node)
 {
     size_t i;
+    uint32_t style_id = 0;
 
     for (i = 0; i < node->attr_count; i++) {
         const XmlAttr *attr = &node->attrs[i];
-        const char *name = attr->name;
-        uint8_t type = attr->value_type;
-        uint32_t data = attr->data;
-
-        if (name == NULL) {
-            continue;
+        if (attr->name != NULL && strcmp(attr->name, "style") == 0 && attr->value_type == 0x01) {
+            style_id = attr->data;
         }
-        if (type == 0x01) {
-            uint8_t resolved_type = 0;
-            uint32_t resolved_data = 0;
-
-            /*
-             * android:id="@+id/foo" — the reference data is the view id. Resolving
-             * the id resource yields a boolean false (0) and would wipe setId.
-             */
-            if (strcmp(name, "id") == 0) {
-                if (attrs_put_resource(rt, attrs, name, (int32_t)data) != 0) {
-                    return -1;
-                }
-                continue;
-            }
-            /*
-             * @color/@dimen/@string references: resolve once into AttributeSet so
-             * LayoutInflater can apply concrete ints (padding must not be a res id).
-             */
-            if (runtime_resource_value(rt, data, &resolved_type, &resolved_data) == 0) {
-                if (resolved_type == 0x03) {
-                    const char *text = runtime_resource_string(rt, data);
-                    if (attrs_put_string(rt, attrs, name, text != NULL ? text : "") != 0) {
-                        return -1;
-                    }
-                } else if (resolved_type == 0x05) {
-                    if (strcmp(name, "textSize") == 0) {
-                        if (attrs_put_float(rt, attrs, name, complex_to_float(resolved_data)) !=
-                            0) {
-                            return -1;
-                        }
-                    } else if (attrs_put_int(rt, attrs, name, complex_to_px(resolved_data)) != 0) {
-                        return -1;
-                    }
-                } else if (is_color_type(resolved_type)) {
-                    if (attrs_put_int(rt, attrs, name, (int32_t)resolved_data) != 0) {
-                        return -1;
-                    }
-                } else if (resolved_type == 0x10 || resolved_type == 0x11 ||
-                           resolved_type == 0x12) {
-                    if (attrs_put_int(rt, attrs, name, (int32_t)resolved_data) != 0) {
-                        return -1;
-                    }
-                } else if (attrs_put_resource(rt, attrs, name, (int32_t)data) != 0) {
-                    return -1;
-                }
-            } else if (attrs_put_resource(rt, attrs, name, (int32_t)data) != 0) {
-                return -1;
-            }
-        } else if (type == 0x03) {
-            const char *text = attr->string_value != NULL ? attr->string_value : "";
-            if (attrs_put_string(rt, attrs, name, text) != 0) {
-                return -1;
-            }
-        } else if (type == 0x04) {
-            union {
-                uint32_t u;
-                float f;
-            } bits;
-            bits.u = data;
-            if (attrs_put_float(rt, attrs, name, bits.f) != 0) {
-                return -1;
-            }
-        } else if (type == 0x05) {
-            if (strcmp(name, "textSize") == 0) {
-                if (attrs_put_float(rt, attrs, name, complex_to_float(data)) != 0) {
-                    return -1;
-                }
-            } else if (strcmp(name, "layout_width") == 0 || strcmp(name, "layout_height") == 0) {
-                if (attrs_put_int(rt, attrs, name, layout_size_value(type, data)) != 0) {
-                    return -1;
-                }
-            } else if (attrs_put_int(rt, attrs, name, complex_to_px(data)) != 0) {
-                return -1;
-            }
-        } else if (type == 0x10 || type == 0x11 || type == 0x12) {
-            /* 0x12 = TYPE_INT_BOOLEAN (e.g. textAllCaps=true → 0xffffffff). */
-            if (strcmp(name, "layout_width") == 0 || strcmp(name, "layout_height") == 0) {
-                if (attrs_put_int(rt, attrs, name, layout_size_value(type, data)) != 0) {
-                    return -1;
-                }
-            } else if (attrs_put_int(rt, attrs, name, (int32_t)data) != 0) {
-                return -1;
-            }
-        } else if (is_color_type(type)) {
-            if (attrs_put_int(rt, attrs, name, (int32_t)data) != 0) {
-                return -1;
-            }
+        if (put_attr_value(rt, attrs, attr->name, attr->value_type, attr->data,
+                           attr->string_value) != 0) {
+            return -1;
         }
+    }
+    if (style_id != 0 && merge_style(rt, attrs, style_id, 0) != 0) {
+        return -1;
     }
     return 0;
 }

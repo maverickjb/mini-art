@@ -33,6 +33,12 @@ static int lookup_value(void *cookie, uint32_t res_id, uint8_t *value_type, uint
     return resource_table_value(cookie, res_id, value_type, data);
 }
 
+static int lookup_style(void *cookie, uint32_t style_id, uint32_t *parent,
+                        const ResourceStyleEntry **entries, size_t *count)
+{
+    return resource_table_style(cookie, style_id, parent, entries, count);
+}
+
 int activity_thread_launch(Runtime *rt, LoadedApk *loaded)
 {
     const char *launcher;
@@ -71,6 +77,7 @@ int activity_thread_launch(Runtime *rt, LoadedApk *loaded)
         }
         runtime_set_resource_string(rt, lookup_string, table);
         runtime_set_resource_value(rt, lookup_value, table);
+        runtime_set_resource_style(rt, lookup_style, table);
     }
 
     dex_count = apk_dex_count(apk);

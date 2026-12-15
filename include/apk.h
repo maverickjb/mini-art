@@ -52,12 +52,25 @@ void xml_view_free(XmlView *view);
 
 typedef struct ResourceTable ResourceTable;
 
+/* One entry in a style/theme bag (ResTable_map). */
+typedef struct ResourceStyleEntry {
+    uint32_t attr_id; /* e.g. 0x01010098 = android:textColor */
+    uint8_t value_type;
+    uint32_t data;
+} ResourceStyleEntry;
+
 ResourceTable *resource_table_open(const uint8_t *arsc, size_t size);
 void resource_table_close(ResourceTable *table);
 const char *resource_table_string(const ResourceTable *table, uint32_t res_id);
 /* Simple Res_value lookup (color/dimen/string data). Returns 0 on hit. */
 int resource_table_value(const ResourceTable *table, uint32_t res_id, uint8_t *value_type,
                          uint32_t *data);
+/*
+ * Style bag lookup. entries remain owned by the table.
+ * parent is 0 when the style has no parent. Returns 0 on hit.
+ */
+int resource_table_style(const ResourceTable *table, uint32_t style_id, uint32_t *parent,
+                         const ResourceStyleEntry **entries, size_t *count);
 int resource_table_check(const uint8_t *arsc, size_t size);
 
 #endif
