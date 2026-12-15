@@ -554,12 +554,27 @@ void ui_content_set_text(void *widget, const char *text)
 
 void ui_content_set_text_color(void *widget, uint32_t argb)
 {
-    lv_obj_t *obj = label_for_widget(widget);
+    lv_obj_t *obj = widget;
+    lv_color_t color = lv_color_hex(argb & 0x00ffffffu);
+    uint32_t i;
+    uint32_t n;
 
     if (obj == NULL) {
         return;
     }
-    lv_obj_set_style_text_color(obj, lv_color_hex(argb & 0x00ffffffu), 0);
+    /*
+     * Buttons keep text on a child lv_label. LVGL's button theme also sets
+     * text_color on the button itself — paint both so Java Theme wins over
+     * the theme default on the label (dark grey on a primary fill).
+     */
+    lv_obj_set_style_text_color(obj, color, 0);
+    n = lv_obj_get_child_count(obj);
+    for (i = 0; i < n; i++) {
+        lv_obj_t *child = lv_obj_get_child(obj, i);
+        if (child != NULL && lv_obj_check_type(child, &lv_label_class)) {
+            lv_obj_set_style_text_color(child, color, 0);
+        }
+    }
 }
 
 void ui_content_on_click(void (*fn)(void *user))

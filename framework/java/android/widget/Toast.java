@@ -16,7 +16,11 @@ public class Toast {
     /** Default matches Android: bottom edge, horizontally centered. */
     protected int mGravity = Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM;
     protected int mXOffset;
-    protected int mYOffset;
+    /**
+     * Pixels from the gravity edge toward the center (Android {@code toast_y_offset}).
+     * Toast is an overlay only — it must not reflow the activity layout.
+     */
+    protected int mYOffset = 64;
 
     public void setGravity(int gravity, int xOffset, int yOffset) {
         mGravity = gravity;

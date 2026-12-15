@@ -161,8 +161,8 @@ public class LayoutInflater {
                 textView.setText(text);
             }
             /*
-             * Theme / TypedArray: AttributeSet (+ merged style=) wins; Button also
-             * pulls framework buttonStyle defaults for missing textColor/background.
+             * Theme / TypedArray: AttributeSet (+ merged style=) only — no invented
+             * buttonStyle colors. AttrTapButton has textAllCaps/min sizes, not colors.
              */
             int defStyleAttr = (view instanceof Button) ? R.attr.buttonStyle : 0;
             Resources.Theme theme = mContext != null ? mContext.getTheme()
@@ -170,7 +170,7 @@ public class LayoutInflater {
             TypedArray a = theme.obtainStyledAttributes(attrs, R.styleable.TextView, defStyleAttr,
                     0);
             if (a.hasValue(R.styleable.TextView_textColor)) {
-                textView.setTextColor(a.getColor(R.styleable.TextView_textColor, 0xffffffff));
+                textView.setTextColor(a.getColor(R.styleable.TextView_textColor, 0));
             }
             if (a.hasValue(R.styleable.TextView_textSize)) {
                 textView.setTextSize(a.getFloat(R.styleable.TextView_textSize, 28.0f));

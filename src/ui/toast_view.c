@@ -79,22 +79,24 @@ int ui_show_toast(const char *text, int32_t duration, int32_t gravity, int32_t x
     uint32_t ms = duration == 1 ? 3500u : 2000u;
     lv_obj_t *label;
     lv_align_t align = align_for_gravity(gravity);
-    int32_t y = y_offset;
+    int axis_v = gravity & 0x70;
+    /* Android WindowManager: offset is from the gravity edge toward center.
+     * LVGL BOTTOM align uses the opposite sign for the same on-screen move. */
+    int32_t y = (axis_v == 0x50) ? -y_offset : y_offset;
 
     if (text == NULL || ui_open_display() != 0) {
         return -1;
     }
     /* Latest wins — drop any toast still counting down. */
     ui_hide_toast();
-    /* Default Android toast sits slightly above the bottom edge. */
-    if (y == 0 && (gravity & 0x70) == 0x50) {
-        y = -48;
-    }
     label = lv_label_create(lv_screen_active());
     if (label == NULL) {
         return -1;
     }
-    /* Screen uses flex for content; toast must float above it. */
+    /*
+     * Overlay only (same as Android Toast window): do not participate in the
+     * content flex tree, so the activity layout stays unchanged.
+     */
     lv_obj_set_flag(label, LV_OBJ_FLAG_FLOATING, true);
     lv_obj_set_flag(label, LV_OBJ_FLAG_IGNORE_LAYOUT, true);
     {
@@ -106,12 +108,14 @@ int ui_show_toast(const char *text, int32_t duration, int32_t gravity, int32_t x
     lv_obj_set_width(label, LV_SIZE_CONTENT);
     lv_obj_set_style_max_width(label, 320, 0);
     lv_obj_set_style_text_color(label, lv_color_white(), 0);
-    lv_obj_set_style_text_font(label, &lv_font_montserrat_28, 0);
+    /* Compact like framework toast — tall chrome sits on top of Tap Me. */
+    lv_obj_set_style_text_font(label, &lv_font_montserrat_14, 0);
     lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_style_bg_color(label, lv_color_hex(0x333333), 0);
     lv_obj_set_style_bg_opa(label, LV_OPA_COVER, 0);
-    lv_obj_set_style_pad_all(label, 18, 0);
-    lv_obj_set_style_radius(label, 16, 0);
+    lv_obj_set_style_pad_hor(label, 16, 0);
+    lv_obj_set_style_pad_ver(label, 10, 0);
+    lv_obj_set_style_radius(label, 12, 0);
     lv_obj_move_to_index(label, (int32_t)lv_obj_get_child_count(lv_obj_get_parent(label)) - 1);
     lv_obj_align(label, align, x_offset, y);
     toast_label = label;

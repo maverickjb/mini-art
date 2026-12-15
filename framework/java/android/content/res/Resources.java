@@ -5,8 +5,8 @@ import android.util.TypedValue;
 import android.util.XmlAttributeSet;
 
 /**
- * Thin Resources for mini-art. Style/value bags still live in C; Theme carries
- * framework defaults (buttonStyle) until a full theme arsc exists.
+ * Thin Resources for mini-art. Style/value bags still live in C; Theme resolves
+ * AttributeSet (+ merged style=) into TypedArray until a full theme arsc exists.
  */
 public class Resources {
     private static Resources sSystem;
@@ -33,8 +33,8 @@ public class Resources {
     }
 
     /**
-     * Theme for this Resources. Holds optional APK theme id; resolves
-     * {@code buttonStyle} defaults when the APK has no theme.
+     * Theme for this Resources. Holds optional APK theme id; obtainStyledAttributes
+     * fills only values present on the AttributeSet (including merged style=).
      */
     public static final class Theme {
         private final Resources mResources;
@@ -84,14 +84,13 @@ public class Resources {
         }
 
         /**
-         * AttributeSet values win; else defStyleAttr (e.g. buttonStyle) supplies
-         * framework defaults for missing entries.
+         * AttributeSet values win (XML attrs + merged {@code style=} bags).
+         * No invented framework colors — missing attrs stay unset in the array.
+         * {@code defStyleAttr}/{@code defStyleRes} reserved for real theme bags.
          */
         public TypedArray obtainStyledAttributes(AttributeSet set, int[] attrs, int defStyleAttr,
                 int defStyleRes) {
             TypedArray array = new TypedArray(attrs);
-            boolean useButtonDefaults = defStyleAttr == android.R.attr.buttonStyle
-                    || defStyleRes == TypedValue.DEFAULT_BUTTON_STYLE;
             if (attrs == null) {
                 return array;
             }
@@ -102,15 +101,9 @@ public class Resources {
                     XmlAttributeSet xml = (XmlAttributeSet) set;
                     if (xml.hasAttribute(name)) {
                         fillFromAttributeSet(array, i, attr, set);
-                        continue;
                     }
                 } else if (name != null && set != null) {
-                    if (fillFromAttributeSetIfPresent(array, i, attr, name, set)) {
-                        continue;
-                    }
-                }
-                if (useButtonDefaults) {
-                    fillButtonDefault(array, i, attr);
+                    fillFromAttributeSetIfPresent(array, i, attr, name, set);
                 }
             }
             return array;
@@ -172,16 +165,5 @@ public class Resources {
             return true;
         }
 
-        /**
-         * Framework default Widget.Button when the APK theme does not define buttonStyle.
-         * Light Material-ish solid: blue fill, white label (fits app-debug page_bg).
-         */
-        private void fillButtonDefault(TypedArray array, int index, int attr) {
-            if (attr == android.R.attr.textColor) {
-                array.putColor(index, 0xffffffff);
-            } else if (attr == android.R.attr.background) {
-                array.putColor(index, 0xff1e88e5);
-            }
-        }
     }
 }

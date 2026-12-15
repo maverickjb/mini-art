@@ -36,6 +36,17 @@ static int toast_new(Runtime *rt, JavaObject *text, int32_t duration, JValue *re
     if (java_object_set_field(toast, NULL, "mGravity", stored) != 0) {
         return -1;
     }
+    /* Match Toast.java / Android toast_y_offset so show() does not invent position. */
+    memset(&stored, 0, sizeof(stored));
+    stored.i = 0;
+    if (java_object_set_field(toast, NULL, "mXOffset", stored) != 0) {
+        return -1;
+    }
+    memset(&stored, 0, sizeof(stored));
+    stored.i = 64;
+    if (java_object_set_field(toast, NULL, "mYOffset", stored) != 0) {
+        return -1;
+    }
     memset(result, 0, sizeof(*result));
     result->l = toast;
     return 0;

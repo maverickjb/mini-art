@@ -860,6 +860,39 @@ static int native_resources_get_string(Runtime *rt, const JValue *args, uint32_t
     return 0;
 }
 
+/* Resolve @color / color resource id to ARGB (same Res_value path as inflate). */
+static int native_resources_get_color(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    uint8_t value_type = 0;
+    uint32_t data = 0;
+
+    if (argc < 2 || result == NULL || !java_object_check(args[0].l)) {
+        return -1;
+    }
+    if (runtime_resource_value(rt, (uint32_t)args[1].i, &value_type, &data) != 0) {
+        fprintf(stderr, "Resources.getColor %#x missing\n", (unsigned)args[1].i);
+        return -1;
+    }
+    /* Follow references once (e.g. @color/foo → another res id). */
+    if (value_type == 0x01) {
+        uint8_t inner_type = 0;
+        uint32_t inner = 0;
+
+        if (runtime_resource_value(rt, data, &inner_type, &inner) != 0) {
+            fprintf(stderr, "Resources.getColor %#x ref %#x missing\n", (unsigned)args[1].i,
+                    (unsigned)data);
+            return -1;
+        }
+        value_type = inner_type;
+        data = inner;
+    }
+    fprintf(stderr, "Resources.getColor %#x -> type=%#x data=%#x\n", (unsigned)args[1].i,
+            value_type, (unsigned)data);
+    memset(result, 0, sizeof(*result));
+    result->i = (int32_t)data;
+    return 0;
+}
+
 static int native_context_get_string(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     const char *text;
@@ -1058,6 +1091,7 @@ int native_register_activity(Runtime *rt)
          native_view_get_resources},
         {"Landroid/content/res/Resources;", "getString", "(I)Ljava/lang/String;",
          native_resources_get_string},
+        {"Landroid/content/res/Resources;", "getColor", "(I)I", native_resources_get_color},
         {"Landroid/content/Context;", "getString", "(I)Ljava/lang/String;",
          native_context_get_string},
         {"Landroid/content/res/Resources;", "getConfiguration",

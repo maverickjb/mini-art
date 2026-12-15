@@ -19,7 +19,7 @@ static int text_view_style(const JavaObject *view, uint32_t *color, float *size,
         !java_object_has_field(view, NULL, "gravity") && !java_object_has_field(view, NULL, "backgroundColor")) {
         return 0;
     }
-    *color = 0xffffffffu;
+    *color = 0;
     *size = 28.0f;
     *gravity = 0;
     *background = 0;
@@ -39,7 +39,8 @@ static int text_view_style(const JavaObject *view, uint32_t *color, float *size,
     if (java_object_has_field(view, NULL, "backgroundColor")) {
         java_object_get_field(view, NULL, "backgroundColor", &stored);
         *background = (uint32_t)stored.i;
-        *has_background = 1;
+        /* 0 means unset — View.backgroundColor defaults to 0. */
+        *has_background = (*background != 0);
     }
     return 1;
 }
@@ -231,11 +232,13 @@ static void sync_leaf(PlatformView parent, JavaObject *view, const char *class_d
 
     if (strcmp(class_desc, "Landroid/widget/Button;") == 0) {
         widget = platform_view_create_button(parent, text, view);
-        /* Mirror Java textColor / backgroundColor from Theme buttonStyle defaults. */
+        /* Mirror only colors Java actually wrote (AttributeSet / style bag). */
         if (text_view_style(view, &color, &size, &gravity, &background, &has_background)) {
             fprintf(stderr, "Button style size=%g color=%#x bg=%#x\n", size, color,
                     has_background ? background : 0u);
-            platform_view_set_text_color(widget, color);
+            if (color != 0) {
+                platform_view_set_text_color(widget, color);
+            }
             if (has_background) {
                 platform_view_set_bg_color(widget, background);
             }
