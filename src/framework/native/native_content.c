@@ -165,10 +165,55 @@ static int native_set_content_view(Runtime *rt, const JValue *args, uint32_t arg
     }
     free(xml);
     native_views_reset();
-    if (native_inflate_xml_root(rt, root, &view) != 0 || !java_object_check(view)) {
-        fprintf(stderr, "failed to build view tree for %s\n", entry);
-        xml_view_free(root);
-        return -1;
+    {
+        /*
+         * Prefer Activity.layoutInflater (Factory2 lives there). Do not
+         * runtime_invoke the native getLayoutInflater — interpreter_invoke
+         * rejects natives; read the field AppCompat / onCreate already set.
+         */
+        JavaObject *inflater = NULL;
+        JValue stored;
+
+        memset(&stored, 0, sizeof(stored));
+        if (java_object_get_field(args[0].l, NULL, "layoutInflater", &stored) == 0 &&
+            java_object_check(stored.l)) {
+            inflater = stored.l;
+            fprintf(stderr, "setContentView using Activity LayoutInflater %p\n", (void *)inflater);
+        } else {
+            /*
+             * App never called getLayoutInflater (no Factory2). Still bind a
+             * Context-aware inflater onto the Activity for Theme / later Factory2.
+             */
+            ArtNativeFn get_fn = NULL;
+            JValue inv_args[1];
+            JValue inv_result;
+            ArtMethod *resolved;
+
+            resolved = runtime_resolve_virtual(rt, java_object_class(args[0].l), "getLayoutInflater",
+                                               "()Landroid/view/LayoutInflater;");
+            if (resolved != NULL && art_method_is_native(resolved)) {
+                get_fn = art_method_native(resolved);
+            }
+            if (get_fn != NULL) {
+                memset(inv_args, 0, sizeof(inv_args));
+                memset(&inv_result, 0, sizeof(inv_result));
+                inv_args[0].l = args[0].l;
+                if (get_fn(rt, inv_args, 1, &inv_result) == 0 && java_object_check(inv_result.l)) {
+                    inflater = inv_result.l;
+                    fprintf(stderr, "setContentView created Activity LayoutInflater %p\n",
+                            (void *)inflater);
+                }
+            }
+            if (inflater == NULL) {
+                fprintf(stderr, "setContentView: bare inflate (no Activity LayoutInflater)\n");
+            }
+        }
+        if (native_inflate_xml_root_with_inflater(rt, root, inflater, &view) != 0 ||
+            !java_object_check(view)) {
+            fprintf(stderr, "failed to build view tree for %s\n", entry);
+            xml_view_free(root);
+            return -1;
+        }
     }
     xml_view_free(root);
     memset(argv, 0, sizeof(argv));

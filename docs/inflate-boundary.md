@@ -47,11 +47,11 @@ APK layout bytes
 - `AttributeSet` + Java `createViewFromTag` / `rInflate` / `inflateTree`
 - Raw attr list decoder (no XmlView layout/text field bag)
 - Thin `Theme` / `TypedArray`; padding/margins/textSize via `getDimension*` (`@dimen` stays resource until Java)
+- `LayoutInflater.Factory2` + `createViewFromClass` for FQCN / `androidx.*` (APK DEX)
 
 ## Next steps
 
 1. Validate with richer non-AndroidX layouts (new attrs should “just appear” in AttributeSet).  
-2. `LayoutInflater.Factory2` + class-name inflate for `androidx.*`.  
-3. Run AndroidX DEX from the APK (do not stub AppCompat in framework).  
-4. Measure / Layout in Java — do not deepen LVGL flex as Android layout semantics.  
-5. Minimal AppCompat APK as an acceptance bar.
+2. Run AndroidX DEX from the APK (do not stub AppCompat in framework).  
+3. Measure / Layout in Java — do not deepen LVGL flex as Android layout semantics.  
+4. Minimal AppCompat APK as an acceptance bar.

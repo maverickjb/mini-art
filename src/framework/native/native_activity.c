@@ -496,6 +496,7 @@ static int native_get_layout_inflater(Runtime *rt, const JValue *args, uint32_t 
     JavaObject *activity;
     JavaObject *inflater;
     JValue stored;
+    JValue context;
 
     if (argc < 1 || result == NULL || !java_object_check(args[0].l)) {
         return -1;
@@ -506,6 +507,15 @@ static int native_get_layout_inflater(Runtime *rt, const JValue *args, uint32_t 
     if (!java_object_check(stored.l)) {
         inflater = java_object_new(rt, "Landroid/view/LayoutInflater;");
         if (inflater == NULL) {
+            return -1;
+        }
+        /* Bind Activity as Context so Factory2 / Theme see the right Context. */
+        memset(&context, 0, sizeof(context));
+        context.l = activity;
+        if (java_object_set_field(inflater, "Landroid/view/LayoutInflater;", "mContext",
+                                  context) != 0 &&
+            java_object_set_field(inflater, NULL, "mContext", context) != 0) {
+            fprintf(stderr, "getLayoutInflater: mContext set failed\n");
             return -1;
         }
         stored.l = inflater;

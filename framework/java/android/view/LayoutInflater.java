@@ -19,9 +19,15 @@ import android.widget.TextView;
  *   C decodes binary XML into {@link InflateNode} + {@link AttributeSet};
  *   this class owns {@link #createViewFromTag}, {@link #rInflate}, attr apply.
  *   platform_* only mirrors an already-built View tree.
+ *
+ * Factory2 lets AppCompat remap {@code Button} → {@code AppCompatButton}.
+ * Dotted class names (including {@code androidx.*}) load from the APK DEX.
  */
 public class LayoutInflater {
     private Context mContext;
+    private Factory mFactory;
+    private Factory2 mFactory2;
+    private boolean mFactorySet;
 
     /**
      * Decoded layout node (not a View). C builds this from binary XML; Java walks it.
@@ -33,6 +39,16 @@ public class LayoutInflater {
         public InflateNode next;
     }
 
+    /** AOSP {@code LayoutInflater.Factory} — no parent. */
+    public interface Factory {
+        View onCreateView(String name, Context context, AttributeSet attrs);
+    }
+
+    /** AOSP {@code LayoutInflater.Factory2} — parent-aware (AppCompat). */
+    public interface Factory2 extends Factory {
+        View onCreateView(View parent, String name, Context context, AttributeSet attrs);
+    }
+
     public LayoutInflater() {
     }
 
@@ -40,8 +56,59 @@ public class LayoutInflater {
         mContext = context;
     }
 
+    public static LayoutInflater from(Context context) {
+        return new LayoutInflater(context);
+    }
+
     public Context getContext() {
         return mContext;
+    }
+
+    public void setFactory(Factory factory) {
+        if (mFactorySet) {
+            throw new IllegalStateException("A factory has already been set on this LayoutInflater");
+        }
+        if (factory == null) {
+            throw new NullPointerException("Given factory can not be null");
+        }
+        mFactorySet = true;
+        if (factory instanceof Factory2) {
+            mFactory2 = (Factory2) factory;
+        }
+        mFactory = factory;
+    }
+
+    public void setFactory2(Factory2 factory) {
+        if (mFactorySet) {
+            throw new IllegalStateException("A factory has already been set on this LayoutInflater");
+        }
+        if (factory == null) {
+            throw new NullPointerException("Given factory can not be null");
+        }
+        mFactorySet = true;
+        mFactory = factory;
+        mFactory2 = factory;
+    }
+
+    /**
+     * Allow AppCompat / LayoutInflaterCompat to install over an existing factory.
+     * Thin stand-in for AOSP private FactoryMerger.
+     */
+    public void setFactory2Override(Factory2 factory) {
+        if (factory == null) {
+            throw new NullPointerException("Given factory can not be null");
+        }
+        mFactorySet = true;
+        mFactory = factory;
+        mFactory2 = factory;
+    }
+
+    public Factory getFactory() {
+        return mFactory;
+    }
+
+    public Factory2 getFactory2() {
+        return mFactory2;
     }
 
     /**
@@ -51,7 +118,7 @@ public class LayoutInflater {
         if (root == null) {
             return null;
         }
-        View view = createViewFromTag(root.name, root.attrs);
+        View view = createViewFromTag(null, root.name, root.attrs);
         applyAttributes(view, root.attrs);
         rInflate(root, view);
         return view;
@@ -65,7 +132,7 @@ public class LayoutInflater {
             return;
         }
         for (InflateNode child = node.firstChild; child != null; child = child.next) {
-            View view = createViewFromTag(child.name, child.attrs);
+            View view = createViewFromTag(parent, child.name, child.attrs);
             applyAttributes(view, child.attrs);
             rInflate(child, view);
             if (parent instanceof ViewGroup) {
@@ -75,19 +142,85 @@ public class LayoutInflater {
     }
 
     /**
-     * Tag → View instance (AOSP {@code createViewFromTag} shape; Factory2 later).
+     * Tag → View: Factory2 / Factory first, then stock or class-name inflate.
      */
+    public View createViewFromTag(View parent, String name, AttributeSet attrs) {
+        View view = null;
+        Context ctx = mContext;
+        if (mFactory2 != null) {
+            view = mFactory2.onCreateView(parent, name, ctx, attrs);
+        } else if (mFactory != null) {
+            view = mFactory.onCreateView(name, ctx, attrs);
+        }
+        if (view == null) {
+            view = onCreateView(parent, name, attrs);
+        }
+        if (view == null) {
+            view = createView(name, null, attrs);
+        }
+        return view;
+    }
+
+    /** Legacy two-arg entry; prefer parent-aware overload. */
     public View createViewFromTag(String name, AttributeSet attrs) {
-        return createView(name, mContext);
+        return createViewFromTag(null, name, attrs);
+    }
+
+    /**
+     * Overridable hook (AOSP PhoneLayoutInflater filters). Default: null → fall through.
+     */
+    protected View onCreateView(View parent, String name, AttributeSet attrs) {
+        return onCreateView(name, attrs);
+    }
+
+    protected View onCreateView(String name, AttributeSet attrs) {
+        return null;
+    }
+
+    /**
+     * AOSP-shaped createView: optional prefix + class load for dotted names /
+     * {@code androidx.*}. Stock short names use framework constructors.
+     */
+    public View createView(String name, String prefix, AttributeSet attrs) {
+        Context ctx = mContext;
+        if (name == null) {
+            return new ViewGroup(ctx);
+        }
+        String full = name;
+        if (prefix != null && name.indexOf('.') < 0) {
+            full = prefix + name;
+        }
+        if (full.indexOf('.') >= 0) {
+            View loaded = createViewFromClass(full, ctx, attrs);
+            if (loaded != null) {
+                return loaded;
+            }
+        }
+        return createStockView(simpleName(full), ctx);
     }
 
     /**
      * Class name (layout tag) → constructor. Short names and android.widget.* /
-     * android.view.* forms are supported.
+     * android.view.* / androidx.* forms are supported.
      */
     public View createView(String name, Context context) {
         Context ctx = context != null ? context : mContext;
-        String simple = simpleName(name);
+        if (name != null && name.indexOf('.') >= 0) {
+            View loaded = createViewFromClass(name, ctx, null);
+            if (loaded != null) {
+                return loaded;
+            }
+        }
+        return createStockView(simpleName(name), ctx);
+    }
+
+    /**
+     * Load {@code className} from the runtime class linker (APK or framework DEX)
+     * and invoke {@code (Context, AttributeSet)} or {@code (Context)}.
+     */
+    public native View createViewFromClass(String className, Context context, AttributeSet attrs);
+
+    private View createStockView(String simple, Context ctx) {
         if ("Button".equals(simple)) {
             return new Button(ctx);
         }
@@ -148,6 +281,12 @@ public class LayoutInflater {
             padL = padT = padR = padB = pad;
         }
         view.setPadding(padL, padT, padR, padB);
+        if (viewTa.hasValue(R.styleable.View_minWidth)) {
+            view.setMinimumWidth(viewTa.getDimensionPixelSize(R.styleable.View_minWidth, 0));
+        }
+        if (viewTa.hasValue(R.styleable.View_minHeight)) {
+            view.setMinimumHeight(viewTa.getDimensionPixelSize(R.styleable.View_minHeight, 0));
+        }
 
         if (view instanceof LinearLayout) {
             LinearLayout linear = (LinearLayout) view;

@@ -24,6 +24,7 @@ void ui_content_set_gravity(void *box, int gravity, int horizontal);
 /* Pin a wrap-content child inside a match_parent box using Gravity bits. */
 void ui_content_align_child(void *box, void *child, int gravity);
 void ui_content_set_padding(void *obj, int left, int top, int right, int bottom);
+void ui_content_set_min_size(void *obj, int min_width, int min_height);
 /* width/height: MATCH_PARENT (-1), WRAP_CONTENT (-2), or px. weight maps to flex grow. */
 void ui_content_apply_layout(void *widget, int width, int height, int left, int top, int right,
                              int bottom, float weight);

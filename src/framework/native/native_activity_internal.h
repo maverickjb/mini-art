@@ -22,5 +22,8 @@ int native_register_inflate(Runtime *rt);
 int native_register_content(Runtime *rt);
 /* DELETE TARGET: C-owned XmlView → Java tree; Java LayoutInflater should own this. */
 int native_inflate_xml_root(Runtime *rt, const XmlView *root, JavaObject **out);
+/* Same as above but use Activity's LayoutInflater so Factory2 is honored. */
+int native_inflate_xml_root_with_inflater(Runtime *rt, const XmlView *root, JavaObject *inflater,
+                                          JavaObject **out);
 
 #endif

@@ -441,9 +441,101 @@ static JavaObject *ensure_inflater(Runtime *rt)
     return new_initialized(rt, "Landroid/view/LayoutInflater;");
 }
 
-int native_inflate_xml_root(Runtime *rt, const XmlView *root, JavaObject **out)
+/* Dot class name → L…; descriptor (androidx.foo.Bar → Landroidx/foo/Bar;). */
+static int class_name_to_descriptor(const char *name, char *out, size_t out_size)
 {
-    JavaObject *inflater;
+    size_t i;
+    size_t n;
+
+    if (name == NULL || out == NULL || out_size < 4) {
+        return -1;
+    }
+    n = strlen(name);
+    if (n + 3 > out_size) {
+        return -1;
+    }
+    out[0] = 'L';
+    for (i = 0; i < n; i++) {
+        out[1 + i] = name[i] == '.' ? '/' : name[i];
+    }
+    out[1 + n] = ';';
+    out[2 + n] = '\0';
+    return 0;
+}
+
+/*
+ * Class-name inflate for FQCN / androidx.* — load from APK or framework DEX,
+ * then (Context, AttributeSet) or (Context) constructor.
+ */
+static int native_create_view_from_class(Runtime *rt, const JValue *args, uint32_t argc,
+                                         JValue *result)
+{
+    char *class_name = NULL;
+    char descriptor[256];
+    JavaObject *object;
+    JavaObject *context;
+    JavaObject *attrs;
+    ArtMethod *init;
+    JValue invoke_args[3];
+    JValue invoke_result;
+    int with_attrs;
+
+    if (argc < 4 || result == NULL || !java_object_check(args[0].l) ||
+        !java_object_check(args[1].l)) {
+        return -1;
+    }
+    class_name = java_string_utf8(args[1].l);
+    context = args[2].l;
+    attrs = args[3].l;
+    if (class_name == NULL || class_name_to_descriptor(class_name, descriptor, sizeof(descriptor)) !=
+                                  0) {
+        free(class_name);
+        return -1;
+    }
+    fprintf(stderr, "LayoutInflater.createViewFromClass %s -> %s\n", class_name, descriptor);
+    free(class_name);
+    if (runtime_initialize_class(rt, descriptor) != 0) {
+        fprintf(stderr, "createViewFromClass: class init failed %s\n", descriptor);
+        return -1;
+    }
+    object = java_object_new(rt, descriptor);
+    if (object == NULL) {
+        fprintf(stderr, "createViewFromClass: alloc failed %s\n", descriptor);
+        return -1;
+    }
+    with_attrs = java_object_check(attrs);
+    init = NULL;
+    if (with_attrs) {
+        init = runtime_find_method(rt, descriptor, "<init>",
+                                   "(Landroid/content/Context;Landroid/util/AttributeSet;)V");
+    }
+    if (init == NULL) {
+        init = runtime_find_method(rt, descriptor, "<init>", "(Landroid/content/Context;)V");
+        with_attrs = 0;
+    }
+    if (init == NULL) {
+        fprintf(stderr, "createViewFromClass: no Context ctor on %s\n", descriptor);
+        return -1;
+    }
+    memset(invoke_args, 0, sizeof(invoke_args));
+    memset(&invoke_result, 0, sizeof(invoke_result));
+    invoke_args[0].l = object;
+    invoke_args[1].l = context;
+    if (with_attrs) {
+        invoke_args[2].l = attrs;
+    }
+    if (runtime_invoke(rt, init, invoke_args, &invoke_result) != 0) {
+        fprintf(stderr, "createViewFromClass: <init> failed %s\n", descriptor);
+        return -1;
+    }
+    memset(result, 0, sizeof(*result));
+    result->l = object;
+    return 0;
+}
+
+int native_inflate_xml_root_with_inflater(Runtime *rt, const XmlView *root, JavaObject *inflater,
+                                          JavaObject **out)
+{
     JavaObject *node;
     JValue args[2];
     JValue result;
@@ -451,7 +543,9 @@ int native_inflate_xml_root(Runtime *rt, const XmlView *root, JavaObject **out)
     if (rt == NULL || root == NULL || out == NULL) {
         return -1;
     }
-    inflater = ensure_inflater(rt);
+    if (!java_object_check(inflater)) {
+        inflater = ensure_inflater(rt);
+    }
     if (inflater == NULL) {
         return -1;
     }
@@ -473,6 +567,11 @@ int native_inflate_xml_root(Runtime *rt, const XmlView *root, JavaObject **out)
     }
     *out = result.l;
     return 0;
+}
+
+int native_inflate_xml_root(Runtime *rt, const XmlView *root, JavaObject **out)
+{
+    return native_inflate_xml_root_with_inflater(rt, root, NULL, out);
 }
 
 /* Open layout bytes + decode; View tree built in Java inflateTree. */
@@ -512,7 +611,8 @@ static int native_layout_inflate(Runtime *rt, const JValue *args, uint32_t argc,
         return -1;
     }
     free(xml);
-    if (native_inflate_xml_root(rt, root, &view) != 0) {
+    /* args[0] is this LayoutInflater — keep Factory2 / mContext. */
+    if (native_inflate_xml_root_with_inflater(rt, root, args[0].l, &view) != 0) {
         xml_view_free(root);
         return -1;
     }
@@ -530,6 +630,9 @@ int native_register_inflate(Runtime *rt)
     static const struct NativeBinding rows[] = {
         {"Landroid/view/LayoutInflater;", "inflate", "(ILandroid/view/ViewGroup;Z)Landroid/view/View;",
          native_layout_inflate},
+        {"Landroid/view/LayoutInflater;", "createViewFromClass",
+         "(Ljava/lang/String;Landroid/content/Context;Landroid/util/AttributeSet;)Landroid/view/View;",
+         native_create_view_from_class},
     };
 
     return native_bind(rt, rows, sizeof(rows) / sizeof(rows[0]));

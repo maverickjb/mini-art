@@ -359,6 +359,8 @@ $(FRAMEWORK_DEX): $(FRAMEWORK_JAVA) $(HIERARCHY_JAVA) $(ARRAYS_JAVA) $(UNSAFE_JA
 		$(BUILD)/javac-stubs/android/view/Gravity.class \
 		$(BUILD)/javac-stubs/android/view/LayoutInflater.class \
 		$(BUILD)/javac-stubs/android/view/LayoutInflater\$$InflateNode.class \
+		$(BUILD)/javac-stubs/android/view/LayoutInflater\$$Factory.class \
+		$(BUILD)/javac-stubs/android/view/LayoutInflater\$$Factory2.class \
 		$(BUILD)/framework-classes/android/view/
 	mkdir -p $(BUILD)/framework-classes/android/util
 	cp $(BUILD)/javac-stubs/android/util/AttributeSet.class \

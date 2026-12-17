@@ -1,6 +1,7 @@
 package android.app;
 
 import android.content.ContextThemeWrapper;
+import android.view.LayoutInflater;
 import android.view.View;
 
 /**
@@ -11,6 +12,8 @@ public class Activity extends ContextThemeWrapper {
     private Application mApplication;
     /** Content root from {@code setContentView}; used by {@link #findViewById}. */
     View mContentView;
+    /** Cached inflater; Factory2 must stick across {@code setContentView}. */
+    LayoutInflater layoutInflater;
 
     static final class NonConfigurationInstances {
         Object activity;

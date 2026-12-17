@@ -66,6 +66,11 @@ void platform_view_set_padding(PlatformView view, int left, int top, int right, 
     ui_content_set_padding(view, left, top, right, bottom);
 }
 
+void platform_view_set_min_size(PlatformView view, int min_width, int min_height)
+{
+    ui_content_set_min_size(view, min_width, min_height);
+}
+
 void platform_view_set_layout(PlatformView view, int width, int height, int left, int top,
                               int right, int bottom, float weight)
 {

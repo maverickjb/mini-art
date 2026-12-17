@@ -53,6 +53,19 @@ static int view_is_group(Runtime *rt, const JavaObject *view)
            runtime_is_assignable(rt, class_desc, "Landroid/view/ViewGroup;") != 0;
 }
 
+/* Subclasses (AppCompatButton / CompatButton) must mirror as Button, not vanish. */
+static int view_is_button(Runtime *rt, const char *class_desc)
+{
+    return class_desc != NULL &&
+           runtime_is_assignable(rt, class_desc, "Landroid/widget/Button;") != 0;
+}
+
+static int view_is_text_view(Runtime *rt, const char *class_desc)
+{
+    return class_desc != NULL &&
+           runtime_is_assignable(rt, class_desc, "Landroid/widget/TextView;") != 0;
+}
+
 static int linear_is_horizontal(const JavaObject *view)
 {
     JValue link;
@@ -92,6 +105,16 @@ static void apply_view_padding(PlatformView widget, const JavaObject *view)
     field_int(view, "mPaddingRight", &right);
     field_int(view, "mPaddingBottom", &bottom);
     platform_view_set_padding(widget, left, top, right, bottom);
+}
+
+static void apply_view_min_size(PlatformView widget, const JavaObject *view)
+{
+    int32_t min_width = 0;
+    int32_t min_height = 0;
+
+    field_int(view, "mMinWidth", &min_width);
+    field_int(view, "mMinHeight", &min_height);
+    platform_view_set_min_size(widget, min_width, min_height);
 }
 
 static int layout_params_size(const JavaObject *view, int32_t *width, int32_t *height)
@@ -219,7 +242,7 @@ static void frame_align_children(Runtime *rt, PlatformView box, JavaObject *fram
     }
 }
 
-static void sync_leaf(PlatformView parent, JavaObject *view, const char *class_desc)
+static void sync_leaf(Runtime *rt, PlatformView parent, JavaObject *view, const char *class_desc)
 {
     PlatformView widget;
     uint32_t color;
@@ -230,12 +253,10 @@ static void sync_leaf(PlatformView parent, JavaObject *view, const char *class_d
     char *label = native_views_text_utf8(view);
     const char *text = label != NULL ? label : "";
 
-    if (strcmp(class_desc, "Landroid/widget/Button;") == 0) {
+    if (view_is_button(rt, class_desc)) {
         widget = platform_view_create_button(parent, text, view);
         /* Mirror only colors Java actually wrote (AttributeSet / style bag). */
         if (text_view_style(view, &color, &size, &gravity, &background, &has_background)) {
-            fprintf(stderr, "Button style size=%g color=%#x bg=%#x\n", size, color,
-                    has_background ? background : 0u);
             if (color != 0) {
                 platform_view_set_text_color(widget, color);
             }
@@ -244,8 +265,6 @@ static void sync_leaf(PlatformView parent, JavaObject *view, const char *class_d
             }
         }
     } else if (text_view_style(view, &color, &size, &gravity, &background, &has_background)) {
-        fprintf(stderr, "TextView style size=%g color=%#x bg=%#x gravity=%#x\n", size, color,
-                has_background ? background : 0u, gravity);
         widget = platform_view_create_label_styled(parent, text, color, size, gravity);
         if (has_background) {
             platform_view_set_bg_color(widget, background);
@@ -255,6 +274,7 @@ static void sync_leaf(PlatformView parent, JavaObject *view, const char *class_d
     }
     free(label);
     apply_layout_params(widget, view);
+    apply_view_min_size(widget, view);
     platform_view_attach(view, widget);
 }
 
@@ -268,9 +288,9 @@ static void sync_subtree(Runtime *rt, PlatformView parent, JavaObject *view)
         return;
     }
     class_desc = java_object_class(view);
-    if (strcmp(class_desc, "Landroid/widget/Button;") == 0 ||
-        strcmp(class_desc, "Landroid/widget/TextView;") == 0) {
-        sync_leaf(parent, view, class_desc);
+    /* Button before TextView: Button ⊆ TextView; subclasses (CompatButton) too. */
+    if (view_is_button(rt, class_desc) || view_is_text_view(rt, class_desc)) {
+        sync_leaf(rt, parent, view, class_desc);
         return;
     }
     /* Plain View: layout spacer (e.g. weighted invisible sibling of Tap Me). */
@@ -278,6 +298,7 @@ static void sync_subtree(Runtime *rt, PlatformView parent, JavaObject *view)
         PlatformView spacer = platform_view_create_spacer(parent);
 
         apply_layout_params(spacer, view);
+        apply_view_min_size(spacer, view);
         platform_view_attach(view, spacer);
         return;
     }
@@ -295,6 +316,7 @@ static void sync_subtree(Runtime *rt, PlatformView parent, JavaObject *view)
         field_int(view, "mGravity", &gravity);
         platform_view_set_gravity(box, gravity, horizontal);
         apply_view_padding(box, view);
+        apply_view_min_size(box, view);
         if (field_int(view, "backgroundColor", &bg) == 0 &&
             java_object_has_field(view, NULL, "backgroundColor")) {
             platform_view_set_bg_color(box, (uint32_t)bg);

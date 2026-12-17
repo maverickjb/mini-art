@@ -26,6 +26,8 @@ public final class R {
         public static final int layout_marginBottom = 0x010100fa;
         public static final int gravity = 0x010100af;
         public static final int buttonStyle = 0x01010048;
+        public static final int minWidth = 0x0101013f;
+        public static final int minHeight = 0x01010140;
         public static final int textAllCaps = 0x0101038c;
 
         private attr() {
@@ -61,6 +63,8 @@ public final class R {
                 attr.layout_marginTop,
                 attr.layout_marginRight,
                 attr.layout_marginBottom,
+                attr.minWidth,
+                attr.minHeight,
         };
         public static final int View_padding = 0;
         public static final int View_paddingLeft = 1;
@@ -72,6 +76,8 @@ public final class R {
         public static final int View_layout_marginTop = 7;
         public static final int View_layout_marginRight = 8;
         public static final int View_layout_marginBottom = 9;
+        public static final int View_minWidth = 10;
+        public static final int View_minHeight = 11;
 
         private styleable() {
         }

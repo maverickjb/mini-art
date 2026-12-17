@@ -165,6 +165,12 @@ public class Resources {
             if (attr == android.R.attr.layout_marginBottom) {
                 return "layout_marginBottom";
             }
+            if (attr == android.R.attr.minWidth) {
+                return "minWidth";
+            }
+            if (attr == android.R.attr.minHeight) {
+                return "minHeight";
+            }
             return null;
         }
 
@@ -176,6 +182,7 @@ public class Resources {
                     || attr == android.R.attr.layout_marginTop
                     || attr == android.R.attr.layout_marginRight
                     || attr == android.R.attr.layout_marginBottom
+                    || attr == android.R.attr.minWidth || attr == android.R.attr.minHeight
                     || attr == android.R.attr.textSize;
         }
 

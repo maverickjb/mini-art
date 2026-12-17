@@ -377,6 +377,19 @@ void ui_content_set_padding(void *obj, int left, int top, int right, int bottom)
     lv_obj_set_style_pad_bottom(obj, bottom, 0);
 }
 
+void ui_content_set_min_size(void *obj, int min_width, int min_height)
+{
+    if (obj == NULL) {
+        return;
+    }
+    if (min_width > 0) {
+        lv_obj_set_style_min_width(obj, min_width, 0);
+    }
+    if (min_height > 0) {
+        lv_obj_set_style_min_height(obj, min_height, 0);
+    }
+}
+
 void ui_content_apply_layout(void *widget, int width, int height, int left, int top, int right,
                              int bottom, float weight)
 {

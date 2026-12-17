@@ -18,6 +18,8 @@ public class View {
     protected int mPaddingTop;
     protected int mPaddingRight;
     protected int mPaddingBottom;
+    protected int mMinWidth;
+    protected int mMinHeight;
     protected ViewGroup.LayoutParams mLayoutParams;
     protected OnClickListener mOnClickListener;
 
@@ -34,6 +36,14 @@ public class View {
         mPaddingTop = top;
         mPaddingRight = right;
         mPaddingBottom = bottom;
+    }
+
+    public void setMinimumWidth(int minWidth) {
+        mMinWidth = minWidth;
+    }
+
+    public void setMinimumHeight(int minHeight) {
+        mMinHeight = minHeight;
     }
 
     public void setLayoutParams(ViewGroup.LayoutParams params) {
