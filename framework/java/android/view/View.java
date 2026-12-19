@@ -144,6 +144,13 @@ public class View {
         return null;
     }
 
+    public int[] getDrawableState() {
+        return new int[0];
+    }
+
+    protected void drawableStateChanged() {
+    }
+
     public void setLayoutDirection(int layoutDirection) {
     }
 

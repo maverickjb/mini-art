@@ -696,6 +696,10 @@ JavaObject *native_window_ensure_decor(Runtime *rt, JavaObject *window)
     if (java_object_set_field(window, NULL, "decor", stored) != 0) {
         return NULL;
     }
+    stored.l = content;
+    if (java_object_set_field(window, NULL, "contentParent", stored) != 0) {
+        return NULL;
+    }
     return decor;
 }
 
@@ -1107,6 +1111,80 @@ static int native_set_theme(Runtime *rt, const JValue *args, uint32_t argc, JVal
     return 0;
 }
 
+/*
+ * AppCompat widget styles parent to framework bags that are not in the APK.
+ * These public Material ids are the chain AppCompatButton walks for textAllCaps:
+ * AppCompat Light themes parent to Theme.Material.Light.NoActionBar, whose
+ * buttonStyle is Widget.Material.Light.Button. That style parents to
+ * Widget.Material.Button -> ?attr/textAppearanceButton, and
+ * TextAppearance.Material.Widget.Button -> TextAppearance.Material.Button.
+ */
+static const ResourceStyleEntry k_widget_material_button[] = {
+    {0x01010034u, 0x02u, 0x01010207u}, /* textAppearance = ?attr/textAppearanceButton */
+    {0x010100afu, 0x10u, 0x00000011u}, /* gravity = center */
+};
+
+static const ResourceStyleEntry k_text_appearance_material_button[] = {
+    {0x0101038cu, 0x12u, 0xffffffffu}, /* textAllCaps = true */
+};
+
+static const ResourceStyleEntry k_theme_material_light[] = {
+    {0x01010048u, 0x01u, 0x01030299u}, /* buttonStyle = Widget.Material.Light.Button */
+    {0x01010207u, 0x01u, 0x01030215u}, /* textAppearanceButton */
+};
+
+static int framework_resource_style(uint32_t style_id, uint32_t *parent,
+                                    const ResourceStyleEntry **entries, size_t *count)
+{
+    if (style_id == 0x01030241u) { /* Theme.Material.Light.NoActionBar */
+        *parent = 0x01030237u;
+        *entries = NULL;
+        *count = 0;
+        return 0;
+    }
+    if (style_id == 0x01030237u) { /* Theme.Material.Light */
+        *parent = 0;
+        *entries = k_theme_material_light;
+        *count = sizeof(k_theme_material_light) / sizeof(k_theme_material_light[0]);
+        return 0;
+    }
+    if (style_id == 0x01030299u) { /* Widget.Material.Light.Button */
+        *parent = 0x01030258u;
+        *entries = NULL;
+        *count = 0;
+        return 0;
+    }
+    if (style_id == 0x01030258u) { /* Widget.Material.Button */
+        *parent = 0;
+        *entries = k_widget_material_button;
+        *count = sizeof(k_widget_material_button) / sizeof(k_widget_material_button[0]);
+        return 0;
+    }
+    if (style_id == 0x01030215u) { /* TextAppearance.Material.Widget.Button */
+        *parent = 0x010301eeu;
+        *entries = NULL;
+        *count = 0;
+        return 0;
+    }
+    if (style_id == 0x010301eeu) { /* TextAppearance.Material.Button */
+        *parent = 0;
+        *entries = k_text_appearance_material_button;
+        *count = sizeof(k_text_appearance_material_button) /
+                 sizeof(k_text_appearance_material_button[0]);
+        return 0;
+    }
+    return -1;
+}
+
+static int lookup_resource_style(Runtime *rt, uint32_t style_id, uint32_t *parent,
+                                 const ResourceStyleEntry **entries, size_t *count)
+{
+    if (runtime_resource_style(rt, style_id, parent, entries, count) == 0) {
+        return 0;
+    }
+    return framework_resource_style(style_id, parent, entries, count);
+}
+
 static int lookup_style_attr(Runtime *rt, uint32_t style_id, uint32_t attr_id, uint8_t *value_type,
                              uint32_t *data, int depth)
 {
@@ -1118,7 +1196,7 @@ static int lookup_style_attr(Runtime *rt, uint32_t style_id, uint32_t attr_id, u
     if (style_id == 0 || depth > 32) {
         return -1;
     }
-    if (runtime_resource_style(rt, style_id, &parent, &entries, &count) != 0) {
+    if (lookup_resource_style(rt, style_id, &parent, &entries, &count) != 0) {
         return -1;
     }
     for (i = 0; i < count; i++) {

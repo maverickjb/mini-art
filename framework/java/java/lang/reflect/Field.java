@@ -24,4 +24,6 @@ public final class Field {
     public int getOffset() {
         return 0;
     }
+
+    public native Object get(Object obj) throws IllegalAccessException;
 }

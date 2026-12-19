@@ -19,7 +19,8 @@ static int text_view_style(const JavaObject *view, uint32_t *color, float *size,
         !java_object_has_field(view, NULL, "gravity") && !java_object_has_field(view, NULL, "backgroundColor")) {
         return 0;
     }
-    *color = 0;
+    /* Unset textColor stays the platform default (white). 0 is only black after Java writes it. */
+    *color = 0xffffffffu;
     *size = 28.0f;
     *gravity = 0;
     *background = 0;
@@ -357,6 +358,8 @@ static void sync_subtree(Runtime *rt, PlatformView parent, JavaObject *view)
         } else {
             platform_view_set_gravity(box, gravity, horizontal);
             if (gravity != 0 && child_parent != box) {
+                /* Pack is full width on a column, so cross-axis center lives here. */
+                platform_view_set_gravity(child_parent, gravity, horizontal);
                 platform_view_align_child(box, child_parent, gravity);
             }
         }
@@ -388,5 +391,8 @@ void platform_sync_view_display(JavaObject *view)
         if (java_object_get_field(view, NULL, "textColor", &stored) == 0) {
             platform_view_set_text_color(widget, (uint32_t)stored.i);
         }
+    } else if (java_object_has_field(view, NULL, "text") ||
+               java_object_has_field(view, NULL, "textSize")) {
+        platform_view_set_text_color(widget, 0xffffffffu);
     }
 }

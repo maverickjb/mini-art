@@ -317,7 +317,27 @@ static int native_window_set_content_view_object(Runtime *rt, const JValue *args
         return -1;
     }
     decor = native_window_ensure_decor(rt, args[0].l);
-    content = view_find_by_id(rt, decor, 0x01020002);
+    /*
+     * AppCompat moves android.R.id.content onto ContentFrameLayout before
+     * Window.setContentView. Keep installing into the host created with the
+     * decor, even after that id no longer names it.
+     */
+    content = NULL;
+    {
+        JValue host;
+
+        memset(&host, 0, sizeof(host));
+        java_object_get_field(args[0].l, NULL, "contentParent", &host);
+        if (java_object_check(host.l)) {
+            content = host.l;
+        }
+    }
+    if (!java_object_check(content)) {
+        content = view_find_by_id(rt, decor, 0x01020002);
+    }
+    if (!java_object_check(content)) {
+        content = decor;
+    }
     if (java_object_check(content) && content != args[1].l) {
         if (view_group_remove_all_views(rt, content) != 0 ||
             view_group_add_child(rt, content, args[1].l) != 0) {

@@ -335,6 +335,84 @@ static int is_constructor_name(const char *name)
     return name != NULL && (strcmp(name, "<init>") == 0 || strcmp(name, "<clinit>") == 0);
 }
 
+struct IfaceDefaultSearch {
+    Runtime *rt;
+    const char *name;
+    const char *proto;
+    ArtMethod *found;
+    int depth;
+};
+
+static ArtMethod *find_interface_default(Runtime *rt, const char *class_desc, const char *name,
+                                         const char *proto, int depth);
+
+static int visit_interface_default(void *user, const char *iface)
+{
+    struct IfaceDefaultSearch *search = user;
+    ArtMethod *method;
+
+    if (search->found != NULL || iface == NULL || search->depth > 32) {
+        return search->found != NULL;
+    }
+    /* Default methods live on the interface. Abstract declarations have no code. */
+    runtime_ensure_class(search->rt, iface);
+    method = find_code_method(search->rt, iface, search->name, search->proto);
+    if (method != NULL) {
+        search->found = method;
+        return 1;
+    }
+    method = find_interface_default(search->rt, iface, search->name, search->proto,
+                                    search->depth + 1);
+    if (method != NULL) {
+        search->found = method;
+        return 1;
+    }
+    return 0;
+}
+
+/*
+ * invoke-interface can land on a class that only implements the older overload.
+ * The missing signature is then the interface default method.
+ */
+static ArtMethod *find_interface_default(Runtime *rt, const char *class_desc, const char *name,
+                                         const char *proto, int depth)
+{
+    const char *cursor;
+
+    if (rt == NULL || class_desc == NULL || name == NULL || proto == NULL || depth > 32) {
+        return NULL;
+    }
+    for (cursor = class_desc; cursor != NULL; cursor = super_of(rt, cursor)) {
+        struct IfaceDefaultSearch search;
+        size_t i;
+
+        search.rt = rt;
+        search.name = name;
+        search.proto = proto;
+        search.found = NULL;
+        search.depth = depth;
+        for (i = 0; i < rt->dex_count; i++) {
+            int found = dex_file_visit_interfaces(rt->dexes[i], cursor, visit_interface_default,
+                                                  &search);
+
+            if (found < 0) {
+                return NULL;
+            }
+            if (search.found != NULL) {
+                return search.found;
+            }
+            if (found == 0) {
+                break;
+            }
+        }
+        if (depth > 0) {
+            /* Interface super-walk is done by the visitor; do not climb Object. */
+            break;
+        }
+    }
+    return NULL;
+}
+
 /*
  * DEX body wins over a C binding on the same class. Natives stand in only when
  * that class has no code_item (framework host services, or a true ACC_NATIVE).
@@ -362,6 +440,9 @@ static ArtMethod *resolve_on_class(Runtime *rt, const char *class_desc, const ch
             return NULL;
         }
         cursor = super_of(rt, cursor);
+    }
+    if (!constructors) {
+        return find_interface_default(rt, class_desc, name, proto, 0);
     }
     return NULL;
 }

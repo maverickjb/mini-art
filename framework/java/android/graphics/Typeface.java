@@ -20,4 +20,19 @@ public class Typeface {
         this.family = family;
         this.style = style;
     }
+
+    public static Typeface create(String familyName, int style) {
+        return new Typeface(familyName, style);
+    }
+
+    public static Typeface create(Typeface family, int style) {
+        if (family == null) {
+            return new Typeface(null, style);
+        }
+        return new Typeface(family.family, style);
+    }
+
+    public int getStyle() {
+        return style;
+    }
 }

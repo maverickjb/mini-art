@@ -22,8 +22,8 @@ public class TypedValue {
     public static final int COMPLEX_UNIT_DIP = 1;
     public static final int COMPLEX_UNIT_SP = 2;
 
-    /** Synthetic style id for framework default buttonStyle. */
-    public static final int DEFAULT_BUTTON_STYLE = 0x01030001;
+    /** Framework {@code Widget.Material.Button}, used when buttonStyle is unresolved. */
+    public static final int DEFAULT_BUTTON_STYLE = 0x01030258;
 
     public int type;
     public int data;

@@ -65,6 +65,8 @@ public class Window {
     int statusBarColor;
     int navigationBarColor;
     View decor;
+    /* Original host with android.R.id.content. AppCompat may move that id. */
+    View contentParent;
     Callback callback;
 
     public Callback getCallback() {

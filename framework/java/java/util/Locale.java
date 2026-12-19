@@ -75,4 +75,11 @@ public final class Locale implements Cloneable {
     public String toString() {
         return getDisplayName();
     }
+
+    public String toLanguageTag() {
+        if (country.length() == 0) {
+            return language;
+        }
+        return language + "-" + country;
+    }
 }

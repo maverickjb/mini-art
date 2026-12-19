@@ -523,6 +523,205 @@ static int native_class_get_declared_field(Runtime *rt, const JValue *args, uint
     return 0;
 }
 
+static int descriptor_from_binary_name(const char *binary, char *out, size_t cap)
+{
+    size_t i;
+    size_t len;
+
+    if (binary == NULL || out == NULL) {
+        return -1;
+    }
+    len = strlen(binary);
+    if (len + 3 > cap) {
+        return -1;
+    }
+    out[0] = 'L';
+    for (i = 0; i < len; i++) {
+        out[i + 1] = binary[i] == '.' ? '/' : binary[i];
+    }
+    out[len + 1] = ';';
+    out[len + 2] = '\0';
+    return 0;
+}
+
+static int native_class_for_name(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    char *binary;
+    char descriptor[256];
+    ArtClass *klass;
+    JavaObject *class_object;
+
+    if (argc < 1 || result == NULL || !java_object_check(args[0].l)) {
+        return -1;
+    }
+    binary = java_string_utf8(args[0].l);
+    if (binary == NULL || descriptor_from_binary_name(binary, descriptor, sizeof(descriptor)) != 0) {
+        free(binary);
+        return throw_class(rt, "Ljava/lang/ClassNotFoundException;");
+    }
+    klass = runtime_ensure_class(rt, descriptor);
+    free(binary);
+    if (klass == NULL) {
+        return throw_class(rt, "Ljava/lang/ClassNotFoundException;");
+    }
+    if (runtime_initialize_class(rt, descriptor) != 0) {
+        return -1;
+    }
+    class_object = runtime_class_object_for(rt, klass);
+    if (class_object == NULL) {
+        return -1;
+    }
+    memset(result, 0, sizeof(*result));
+    result->l = class_object;
+    return 0;
+}
+
+static ArtField *find_public_field(ArtClass *klass, const char *name)
+{
+    int depth;
+
+    for (depth = 0; klass != NULL && depth < 32; depth++) {
+        ArtField *field = class_linker_find_static(klass, name);
+
+        if (field == NULL) {
+            field = class_linker_find_instance(klass, NULL, name);
+        }
+        if (field != NULL) {
+            return field;
+        }
+        klass = class_linker_super(klass);
+    }
+    return NULL;
+}
+
+static int fill_reflect_field(Runtime *rt, JavaObject *class_object, const char *name,
+                              ArtField *art, JValue *result)
+{
+    JavaObject *field;
+    JavaObject *name_str;
+    JValue stored;
+    int32_t modifiers = art != NULL ? (int32_t)art->access_flags : 0x0001;
+
+    field = java_object_new(rt, "Ljava/lang/reflect/Field;");
+    if (field == NULL) {
+        return -1;
+    }
+    name_str = native_new_string(rt, name);
+    memset(&stored, 0, sizeof(stored));
+    stored.l = name_str;
+    java_object_set_field(field, "Ljava/lang/reflect/Field;", "name", stored);
+    stored.l = class_object;
+    java_object_set_field(field, "Ljava/lang/reflect/Field;", "declaringClass", stored);
+    memset(&stored, 0, sizeof(stored));
+    stored.i = modifiers;
+    java_object_set_field(field, "Ljava/lang/reflect/Field;", "modifiers", stored);
+    memset(result, 0, sizeof(*result));
+    result->l = field;
+    return 0;
+}
+
+static int native_class_get_field(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    char *encoded = NULL;
+    const char *name;
+    ArtClass *klass;
+    ArtField *art;
+
+    if (argc < 2 || result == NULL || !java_object_check(args[0].l)) {
+        return -1;
+    }
+    if (java_object_check(args[1].l)) {
+        encoded = java_string_utf8(args[1].l);
+    }
+    name = encoded != NULL ? encoded : "";
+    klass = java_object_represented_class(args[0].l);
+    art = find_public_field(klass, name);
+    if (art == NULL) {
+        free(encoded);
+        return throw_class(rt, "Ljava/lang/NoSuchFieldException;");
+    }
+    if (fill_reflect_field(rt, args[0].l, name, art, result) != 0) {
+        free(encoded);
+        return -1;
+    }
+    free(encoded);
+    return 0;
+}
+
+static int box_int(Runtime *rt, int32_t value, JValue *result)
+{
+    JavaObject *boxed = java_object_new(rt, "Ljava/lang/Integer;");
+    JValue stored;
+
+    if (boxed == NULL) {
+        return -1;
+    }
+    memset(&stored, 0, sizeof(stored));
+    stored.i = value;
+    if (java_object_set_field(boxed, "Ljava/lang/Integer;", "value", stored) != 0) {
+        return -1;
+    }
+    result->l = boxed;
+    return 0;
+}
+
+static int native_field_get(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    JValue stored;
+    char *name = NULL;
+    ArtClass *klass;
+    ArtField *art;
+    JValue *slot;
+
+    if (argc < 2 || result == NULL || !java_object_check(args[0].l)) {
+        return -1;
+    }
+    memset(&stored, 0, sizeof(stored));
+    if (java_object_get_field(args[0].l, "Ljava/lang/reflect/Field;", "name", &stored) != 0 ||
+        !java_object_check(stored.l)) {
+        return -1;
+    }
+    name = java_string_utf8(stored.l);
+    memset(&stored, 0, sizeof(stored));
+    if (java_object_get_field(args[0].l, "Ljava/lang/reflect/Field;", "declaringClass", &stored) != 0 ||
+        !java_object_check(stored.l)) {
+        free(name);
+        return -1;
+    }
+    klass = java_object_represented_class(stored.l);
+    art = find_public_field(klass, name != NULL ? name : "");
+    free(name);
+    if (art == NULL) {
+        return throw_class(rt, "Ljava/lang/NoSuchFieldException;");
+    }
+    memset(result, 0, sizeof(*result));
+    slot = class_linker_static_value(art);
+    if (slot != NULL) {
+        if (art->kind == ART_FIELD_INT) {
+            return box_int(rt, slot->i, result);
+        }
+        if (art->kind == ART_FIELD_OBJECT) {
+            result->l = slot->l;
+            return 0;
+        }
+        return -1;
+    }
+    if (!java_object_check(args[1].l)) {
+        return throw_class(rt, "Ljava/lang/IllegalAccessException;");
+    }
+    if (java_object_get_art_field(args[1].l, art, &stored) != 0) {
+        return -1;
+    }
+    if (art->kind == ART_FIELD_INT) {
+        return box_int(rt, stored.i, result);
+    }
+    if (art->kind == ART_FIELD_OBJECT) {
+        result->l = stored.l;
+        return 0;
+    }
+    return -1;
+}
+
 static int native_class_get_name(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     const char *desc;
@@ -803,8 +1002,14 @@ int native_register_framework(Runtime *rt)
         {"Ljava/lang/Object;", "internalClone", "()Ljava/lang/Object;", native_object_internal_clone},
         {"Ljava/lang/Object;", "identityHashCodeNative", "(Ljava/lang/Object;)I",
          native_identity_hash_code},
+        {"Ljava/lang/Class;", "forName", "(Ljava/lang/String;)Ljava/lang/Class;",
+         native_class_for_name},
+        {"Ljava/lang/Class;", "getField", "(Ljava/lang/String;)Ljava/lang/reflect/Field;",
+         native_class_get_field},
         {"Ljava/lang/Class;", "getDeclaredField", "(Ljava/lang/String;)Ljava/lang/reflect/Field;",
          native_class_get_declared_field},
+        {"Ljava/lang/reflect/Field;", "get", "(Ljava/lang/Object;)Ljava/lang/Object;",
+         native_field_get},
         {"Ljava/lang/Class;", "getMethod",
          "(Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;", native_class_get_method},
         {"Ljava/lang/Class;", "getDeclaredMethod",

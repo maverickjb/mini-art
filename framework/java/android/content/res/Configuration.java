@@ -1,5 +1,6 @@
 package android.content.res;
 
+import android.os.LocaleList;
 import java.util.Locale;
 
 /** Device configuration AppCompat reads during day/night and resource updates. */
@@ -143,5 +144,20 @@ public class Configuration {
 
     public boolean equals(Object other) {
         return other instanceof Configuration && diff((Configuration) other) == 0;
+    }
+
+    public LocaleList getLocales() {
+        Locale current = locale != null ? locale : Locale.getDefault();
+        return new LocaleList(current);
+    }
+
+    public void setLocales(LocaleList locales) {
+        if (locales != null && !locales.isEmpty()) {
+            locale = locales.get(0);
+        }
+    }
+
+    public void setLocale(Locale loc) {
+        locale = loc;
     }
 }

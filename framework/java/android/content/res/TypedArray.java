@@ -111,6 +111,17 @@ public final class TypedArray {
         return getString(index);
     }
 
+    public ColorStateList getColorStateList(int index) {
+        if (!hasValue(index)) {
+            return null;
+        }
+        return ColorStateList.valueOf(getColor(index, 0));
+    }
+
+    public android.graphics.drawable.Drawable getDrawable(int index) {
+        return null;
+    }
+
     public int getColor(int index, int defValue) {
         if (!hasValue(index)) {
             return defValue;
@@ -160,6 +171,26 @@ public final class TypedArray {
             return mResources.getDimension(mInts[index]);
         }
         return (float) mInts[index];
+    }
+
+    public int getDimensionPixelOffset(int index, int defValue) {
+        return getDimensionPixelSize(index, defValue);
+    }
+
+    public int getInteger(int index, int defValue) {
+        return getInt(index, defValue);
+    }
+
+    public int length() {
+        return mLength;
+    }
+
+    public Resources getResources() {
+        return mResources;
+    }
+
+    public int getIndex(int at) {
+        return at;
     }
 
     public int getDimensionPixelSize(int index, int defValue) {

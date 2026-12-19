@@ -84,11 +84,17 @@ public class Resources {
          * @return true if {@code outValue} was filled
          */
         public boolean resolveAttribute(int resid, TypedValue outValue, boolean resolveRefs) {
+            int hops = 0;
+
             if (outValue == null) {
                 return false;
             }
-            if (mThemeResId != 0 && lookupStyleAttr(mThemeResId, resid, outValue)) {
-                return true;
+            while (mThemeResId != 0 && hops++ < 8 && lookupStyleAttr(mThemeResId, resid, outValue)) {
+                /* TYPE_ATTRIBUTE (?attr/...) points at another theme attribute. */
+                if (!resolveRefs || outValue.type != 0x02) {
+                    return true;
+                }
+                resid = outValue.data;
             }
             if (resid == android.R.attr.buttonStyle) {
                 outValue.type = TypedValue.TYPE_REFERENCE;
@@ -100,10 +106,15 @@ public class Resources {
 
         private native boolean lookupStyleAttr(int styleId, int attrId, TypedValue outValue);
 
-        private void fillFromTheme(TypedArray array, int index, int attr) {
-            TypedValue value = new TypedValue();
-            if (mThemeResId == 0 || !lookupStyleAttr(mThemeResId, attr, value)) {
-                return;
+        private boolean putStyledValue(TypedArray array, int index, TypedValue value) {
+            int hops = 0;
+
+            while (value.type == 0x02 && hops++ < 8) {
+                TypedValue resolved = new TypedValue();
+                if (!resolveAttribute(value.data, resolved, true)) {
+                    return false;
+                }
+                value = resolved;
             }
             if (value.type == TypedValue.TYPE_REFERENCE) {
                 array.putResource(index, value.data);
@@ -118,20 +129,41 @@ public class Resources {
             } else {
                 array.putInt(index, value.data);
             }
+            return true;
+        }
+
+        private boolean fillFromStyle(TypedArray array, int index, int styleId, int attr) {
+            TypedValue value = new TypedValue();
+            if (styleId == 0 || !lookupStyleAttr(styleId, attr, value)) {
+                return false;
+            }
+            return putStyledValue(array, index, value);
+        }
+
+        private void fillFromTheme(TypedArray array, int index, int attr) {
+            fillFromStyle(array, index, mThemeResId, attr);
         }
 
         /**
-         * AttributeSet values win (XML attrs + merged style= bags). Theme style
-         * bags fill remaining attrs so AppCompat can read AppCompatTheme values.
+         * XML wins, then defStyleRes, then the style named by defStyleAttr.
+         * Theme bags fill whatever is still missing so AppCompat can read theme attrs.
          */
         public TypedArray obtainStyledAttributes(AttributeSet set, int[] attrs, int defStyleAttr,
                 int defStyleRes) {
             TypedArray array = new TypedArray(mResources, attrs);
+            int defStyle = 0;
             if (attrs == null) {
                 return array;
             }
             if (mThemeResId == 0 && defStyleRes != 0) {
                 applyStyle(defStyleRes, true);
+            }
+            if (defStyleAttr != 0) {
+                TypedValue resolved = new TypedValue();
+                if (resolveAttribute(defStyleAttr, resolved, true)
+                        && resolved.type == TypedValue.TYPE_REFERENCE) {
+                    defStyle = resolved.data;
+                }
             }
             for (int i = 0; i < attrs.length; i++) {
                 int attr = attrs[i];
@@ -146,24 +178,14 @@ public class Resources {
                 } else if (name != null && set != null) {
                     filled = fillFromAttributeSetIfPresent(array, i, attr, name, set);
                 }
+                if (!filled && defStyleRes != 0) {
+                    filled = fillFromStyle(array, i, defStyleRes, attr);
+                }
+                if (!filled && defStyle != 0) {
+                    filled = fillFromStyle(array, i, defStyle, attr);
+                }
                 if (!filled) {
                     fillFromTheme(array, i, attr);
-                }
-            }
-            if (defStyleRes != 0) {
-                for (int i = 0; i < attrs.length; i++) {
-                    if (!array.hasValue(i)) {
-                        TypedValue value = new TypedValue();
-                        if (lookupStyleAttr(defStyleRes, attrs[i], value)) {
-                            if (value.type == TypedValue.TYPE_REFERENCE) {
-                                array.putResource(i, value.data);
-                            } else if (value.type == 0x12) {
-                                array.putBoolean(i, value.data != 0);
-                            } else {
-                                array.putInt(i, value.data);
-                            }
-                        }
-                    }
                 }
             }
             return array;

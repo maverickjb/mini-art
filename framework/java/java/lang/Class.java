@@ -117,6 +117,10 @@ public final class Class<T> {
         return getDeclaringClass() != null;
     }
 
+    public static native Class<?> forName(String className) throws ClassNotFoundException;
+
+    public native java.lang.reflect.Field getField(String name) throws NoSuchFieldException;
+
     public native Method getMethod(String name, Class<?>... parameterTypes)
             throws NoSuchMethodException;
 
