@@ -66,5 +66,9 @@ void platform_canvas_round_rect(float left, float top, float right, float bottom
 void platform_canvas_line(float x1, float y1, float x2, float y2, float stroke, uint32_t color);
 void platform_canvas_text(const char *text, float x, float y, float size, uint32_t color);
 void platform_canvas_post(void);
+/* Font query for Java TextView measure. Not a layout engine. */
+void platform_text_measure(const char *text, float size, int max_width, int *width, int *height);
+void platform_font_metrics(float size, float *ascent, float *descent, float *top, float *bottom,
+                           float *leading);
 
 #endif

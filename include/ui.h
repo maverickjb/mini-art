@@ -46,6 +46,11 @@ void ui_canvas_round_rect(float left, float top, float right, float bottom, floa
 void ui_canvas_line(float x1, float y1, float x2, float y2, float stroke, uint32_t color);
 void ui_canvas_text(const char *text, float x, float y, float size, uint32_t color);
 void ui_canvas_post(void);
+/* Glyph box for the Montserrat face that {@code size} selects. max_width < 0
+ * leaves the line unbroken. Does not place views. */
+void ui_text_measure(const char *text, float size, int max_width, int *width, int *height);
+void ui_font_metrics(float size, float *ascent, float *descent, float *top, float *bottom,
+                     float *leading);
 void ui_set_title(const char *title);
 void ui_set_touch_handler(void (*fn)(float x, float y, int action));
 /* 1 if SDL/LVGL display was opened (toast or content). */

@@ -766,6 +766,91 @@ static int native_paint_set_alpha(Runtime *rt, const JValue *args, uint32_t argc
     return 0;
 }
 
+static float paint_text_size(JavaObject *paint)
+{
+    JValue field;
+
+    memset(&field, 0, sizeof(field));
+    if (java_object_check(paint)) {
+        java_object_get_field(paint, NULL, "textSize", &field);
+    }
+    return field.f;
+}
+
+static int native_paint_measure_text(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    char *encoded;
+    int width = 0;
+    int height = 0;
+
+    (void)rt;
+    if (argc < 3 || result == NULL || !java_object_check(args[0].l)) {
+        return -1;
+    }
+    encoded = args[1].l != NULL ? java_string_utf8(args[1].l) : NULL;
+    platform_text_measure(encoded != NULL ? encoded : "", paint_text_size(args[0].l), args[2].i,
+                          &width, &height);
+    free(encoded);
+    memset(result, 0, sizeof(*result));
+    result->f = (float)width;
+    (void)height;
+    return 0;
+}
+
+static int native_paint_measure_text_height(Runtime *rt, const JValue *args, uint32_t argc,
+                                            JValue *result)
+{
+    char *encoded;
+    int width = 0;
+    int height = 0;
+
+    (void)rt;
+    if (argc < 3 || result == NULL || !java_object_check(args[0].l)) {
+        return -1;
+    }
+    encoded = args[1].l != NULL ? java_string_utf8(args[1].l) : NULL;
+    platform_text_measure(encoded != NULL ? encoded : "", paint_text_size(args[0].l), args[2].i,
+                          &width, &height);
+    free(encoded);
+    memset(result, 0, sizeof(*result));
+    result->f = (float)height;
+    (void)width;
+    return 0;
+}
+
+static int native_paint_get_font_metrics(Runtime *rt, const JValue *args, uint32_t argc,
+                                         JValue *result)
+{
+    float ascent = 0.0f;
+    float descent = 0.0f;
+    float top = 0.0f;
+    float bottom = 0.0f;
+    float leading = 0.0f;
+    JValue field;
+
+    (void)rt;
+    if (argc < 2 || result == NULL || !java_object_check(args[0].l)) {
+        return -1;
+    }
+    platform_font_metrics(paint_text_size(args[0].l), &ascent, &descent, &top, &bottom, &leading);
+    if (java_object_check(args[1].l)) {
+        memset(&field, 0, sizeof(field));
+        field.f = top;
+        java_object_set_field(args[1].l, NULL, "top", field);
+        field.f = ascent;
+        java_object_set_field(args[1].l, NULL, "ascent", field);
+        field.f = descent;
+        java_object_set_field(args[1].l, NULL, "descent", field);
+        field.f = bottom;
+        java_object_set_field(args[1].l, NULL, "bottom", field);
+        field.f = leading;
+        java_object_set_field(args[1].l, NULL, "leading", field);
+    }
+    memset(result, 0, sizeof(*result));
+    result->f = descent - ascent;
+    return 0;
+}
+
 static int native_paint_set_typeface(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     JValue stored;
@@ -966,6 +1051,12 @@ int native_register_widget(Runtime *rt)
         {"Landroid/graphics/Paint;", "setAlpha", "(I)V", native_paint_set_alpha},
         {"Landroid/graphics/Paint;", "setTypeface",
          "(Landroid/graphics/Typeface;)Landroid/graphics/Typeface;", native_paint_set_typeface},
+        {"Landroid/graphics/Paint;", "measureTextNative", "(Ljava/lang/String;I)F",
+         native_paint_measure_text},
+        {"Landroid/graphics/Paint;", "measureTextHeightNative", "(Ljava/lang/String;I)F",
+         native_paint_measure_text_height},
+        {"Landroid/graphics/Paint;", "getFontMetricsNative",
+         "(Landroid/graphics/Paint$FontMetrics;)F", native_paint_get_font_metrics},
         {"Landroid/graphics/LinearGradient;", "<init>",
          "(FFFFIILandroid/graphics/Shader$TileMode;)V", native_linear_gradient_init},
         {"Landroid/graphics/RectF;", "<init>", "()V", native_rectf_init},

@@ -817,6 +817,49 @@ static const lv_font_t *font_for_size(float size)
     return &lv_font_montserrat_28;
 }
 
+void ui_text_measure(const char *text, float size, int max_width, int *width, int *height)
+{
+    const lv_font_t *font = font_for_size(size);
+    lv_point_t box;
+    char shown[256];
+    int32_t limit = max_width < 0 ? LV_COORD_MAX : max_width;
+
+    ui_display_text(text, shown, sizeof shown);
+    lv_text_get_size(&box, shown, font, 0, 0, limit, LV_TEXT_FLAG_NONE);
+    if (width != NULL) {
+        *width = (int)box.x;
+    }
+    if (height != NULL) {
+        *height = (int)box.y;
+    }
+}
+
+void ui_font_metrics(float size, float *ascent, float *descent, float *top, float *bottom,
+                     float *leading)
+{
+    const lv_font_t *font = font_for_size(size);
+    float line = (float)font->line_height;
+    float base = (float)font->base_line;
+    float asc = -(line - base);
+    float desc = base;
+
+    if (ascent != NULL) {
+        *ascent = asc;
+    }
+    if (descent != NULL) {
+        *descent = desc;
+    }
+    if (top != NULL) {
+        *top = asc;
+    }
+    if (bottom != NULL) {
+        *bottom = desc;
+    }
+    if (leading != NULL) {
+        *leading = 0.0f;
+    }
+}
+
 static void paint_command(const struct CanvasCmd *cmd)
 {
     if (cmd->kind == CANVAS_TEXT) {

@@ -200,3 +200,14 @@ void platform_canvas_post(void)
 {
     ui_canvas_post();
 }
+
+void platform_text_measure(const char *text, float size, int max_width, int *width, int *height)
+{
+    ui_text_measure(text, size, max_width, width, height);
+}
+
+void platform_font_metrics(float size, float *ascent, float *descent, float *top, float *bottom,
+                           float *leading)
+{
+    ui_font_metrics(size, ascent, descent, top, bottom, leading);
+}

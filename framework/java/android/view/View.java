@@ -73,14 +73,17 @@ public class View {
         mPaddingTop = top;
         mPaddingRight = right;
         mPaddingBottom = bottom;
+        requestLayout();
     }
 
     public void setMinimumWidth(int minWidth) {
         mMinWidth = minWidth;
+        requestLayout();
     }
 
     public void setMinimumHeight(int minHeight) {
         mMinHeight = minHeight;
+        requestLayout();
     }
 
     public void setLayoutParams(ViewGroup.LayoutParams params) {

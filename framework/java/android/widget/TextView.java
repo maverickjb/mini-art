@@ -3,7 +3,9 @@ package android.widget;
 import android.R;
 import android.content.Context;
 import android.content.res.TypedArray;
+import android.graphics.Paint;
 import android.view.View;
+import android.view.View.MeasureSpec;
 
 /**
  * The constructor and setters used when an activity builds a TextView in code.
@@ -14,6 +16,7 @@ public class TextView extends View {
     protected int textColor;
     protected int gravity;
     protected boolean allCaps;
+    private final Paint mTextPaint = new Paint();
 
     public TextView(Context context) {
         super(context);
@@ -59,6 +62,7 @@ public class TextView extends View {
 
     public void setText(CharSequence text) {
         this.text = text;
+        requestLayout();
         invalidate();
     }
 
@@ -68,6 +72,7 @@ public class TextView extends View {
 
     public void setTextSize(float size) {
         this.textSize = size;
+        requestLayout();
         invalidate();
     }
 
@@ -82,6 +87,7 @@ public class TextView extends View {
 
     public void setAllCaps(boolean allCaps) {
         this.allCaps = allCaps;
+        requestLayout();
         invalidate();
     }
 
@@ -191,6 +197,14 @@ public class TextView extends View {
         return getPaddingRight();
     }
 
+    public int getCompoundPaddingLeft() {
+        return getPaddingLeft();
+    }
+
+    public int getCompoundPaddingRight() {
+        return getPaddingRight();
+    }
+
     public int getCompoundPaddingTop() {
         return getPaddingTop();
     }
@@ -199,7 +213,92 @@ public class TextView extends View {
         return getPaddingBottom();
     }
 
+    /**
+     * Wrap-content size is the platform glyph box plus padding, then the
+     * suggested minimum. Unset text size uses the same 28 px default the
+     * display uses for labels.
+     */
+    @Override
+    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+        int widthMode = MeasureSpec.getMode(widthMeasureSpec);
+        int heightMode = MeasureSpec.getMode(heightMeasureSpec);
+        int widthSize = MeasureSpec.getSize(widthMeasureSpec);
+        int heightSize = MeasureSpec.getSize(heightMeasureSpec);
+        int padH = getCompoundPaddingLeft() + getCompoundPaddingRight();
+        int padV = getCompoundPaddingTop() + getCompoundPaddingBottom();
+        String shown = measuredText();
+        float size = textSize > 0.0f ? textSize : 28.0f;
+        int maxContent = -1;
+        int textWidth;
+        int textHeight;
+        int width;
+        int height;
+        Paint.FontMetrics metrics;
+
+        mTextPaint.setTextSize(size);
+        if (widthMode != MeasureSpec.UNSPECIFIED) {
+            maxContent = widthSize - padH;
+            if (maxContent < 0) {
+                maxContent = 0;
+            }
+        }
+        textWidth = ceilPx(mTextPaint.measureText(shown, maxContent));
+        textHeight = ceilPx(mTextPaint.measureTextHeight(shown, maxContent));
+        metrics = mTextPaint.getFontMetrics();
+        if (textHeight <= 0) {
+            textHeight = ceilPx(metrics.descent - metrics.ascent);
+        }
+
+        if (widthMode == MeasureSpec.EXACTLY) {
+            width = widthSize;
+        } else {
+            width = textWidth + padH;
+            width = Math.max(width, getSuggestedMinimumWidth());
+            if (widthMode == MeasureSpec.AT_MOST) {
+                width = Math.min(width, widthSize);
+            }
+        }
+
+        if (heightMode == MeasureSpec.EXACTLY) {
+            height = heightSize;
+        } else {
+            height = textHeight + padV;
+            height = Math.max(height, getSuggestedMinimumHeight());
+            if (heightMode == MeasureSpec.AT_MOST) {
+                height = Math.min(height, heightSize);
+            }
+        }
+        setMeasuredDimension(width, height);
+    }
+
+    private String measuredText() {
+        String shown = text != null ? text.toString() : "";
+        if (!allCaps || shown.length() == 0) {
+            return shown;
+        }
+        /* String.toUpperCase is a no-op here: CaseMapper returns the input. */
+        StringBuilder upper = new StringBuilder();
+        for (int i = 0; i < shown.length(); i++) {
+            char c = shown.charAt(i);
+            if (c >= 'a' && c <= 'z') {
+                c = (char) (c - ('a' - 'A'));
+            }
+            upper.append(c);
+        }
+        return upper.toString();
+    }
+
+    private static int ceilPx(float value) {
+        int truncated = (int) value;
+        if (value > truncated) {
+            return truncated + 1;
+        }
+        return truncated;
+    }
+
+    @Override
     public void forceLayout() {
+        super.forceLayout();
     }
 
     public void setFilters(android.text.InputFilter[] filters) {
