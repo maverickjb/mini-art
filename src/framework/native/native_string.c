@@ -1,5 +1,6 @@
 #include "native_internal.h"
 
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -476,6 +477,97 @@ static int native_parse_double(Runtime *rt, const JValue *args, uint32_t argc, J
     return 0;
 }
 
+static int native_parse_float(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    char *encoded = NULL;
+    const char *text;
+    char *end = NULL;
+
+    (void)rt;
+    if (argc < 1 || result == NULL) {
+        return -1;
+    }
+    if (java_object_check(args[0].l)) {
+        encoded = java_string_utf8(args[0].l);
+    }
+    text = encoded != NULL ? encoded : "";
+    result->f = strtof(text, &end);
+    if (end == text) {
+        free(encoded);
+        return -1;
+    }
+    free(encoded);
+    return 0;
+}
+
+static int native_float_to_int_bits(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    uint32_t bits;
+    float value;
+
+    (void)rt;
+    if (argc < 1 || result == NULL) {
+        return -1;
+    }
+    value = args[0].f;
+    if (value != value) {
+        bits = 0x7fc00000u;
+    } else {
+        memcpy(&bits, &value, sizeof(bits));
+    }
+    result->i = (int32_t)bits;
+    return 0;
+}
+
+static int native_int_bits_to_float(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    uint32_t bits;
+    float value;
+
+    (void)rt;
+    if (argc < 1 || result == NULL) {
+        return -1;
+    }
+    bits = (uint32_t)args[0].i;
+    memcpy(&value, &bits, sizeof(value));
+    result->f = value;
+    return 0;
+}
+
+static int native_double_to_long_bits(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    uint64_t bits;
+    double value;
+
+    (void)rt;
+    if (argc < 1 || result == NULL) {
+        return -1;
+    }
+    value = args[0].d;
+    if (value != value) {
+        bits = 0x7ff8000000000000ull;
+    } else {
+        memcpy(&bits, &value, sizeof(bits));
+    }
+    result->j = (int64_t)bits;
+    return 0;
+}
+
+static int native_long_bits_to_double(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    uint64_t bits;
+    double value;
+
+    (void)rt;
+    if (argc < 1 || result == NULL) {
+        return -1;
+    }
+    bits = (uint64_t)args[0].j;
+    memcpy(&value, &bits, sizeof(value));
+    result->d = value;
+    return 0;
+}
+
 static int native_parse_boolean(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     char *encoded = NULL;
@@ -575,6 +667,11 @@ int native_register_string(Runtime *rt)
         {"Ljava/lang/Integer;", "parseInt", "(Ljava/lang/String;)I", native_parse_int},
         {"Ljava/lang/Double;", "toString", "(D)Ljava/lang/String;", native_double_to_string},
         {"Ljava/lang/Double;", "parseDouble", "(Ljava/lang/String;)D", native_parse_double},
+        {"Ljava/lang/Double;", "doubleToLongBits", "(D)J", native_double_to_long_bits},
+        {"Ljava/lang/Double;", "longBitsToDouble", "(J)D", native_long_bits_to_double},
+        {"Ljava/lang/Float;", "parseFloat", "(Ljava/lang/String;)F", native_parse_float},
+        {"Ljava/lang/Float;", "floatToIntBits", "(F)I", native_float_to_int_bits},
+        {"Ljava/lang/Float;", "intBitsToFloat", "(I)F", native_int_bits_to_float},
         {"Ljava/lang/Boolean;", "parseBoolean", "(Ljava/lang/String;)Z", native_parse_boolean},
         {"Ljava/lang/Boolean;", "valueOf", "(Z)Ljava/lang/Boolean;", native_boolean_value_of},
         {"Ljava/lang/Boolean;", "booleanValue", "()Z", native_boolean_boolean_value},

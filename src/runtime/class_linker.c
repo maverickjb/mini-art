@@ -285,6 +285,19 @@ const char *class_linker_inner_name(const ArtClass *klass)
     return klass->inner_name;
 }
 
+uint32_t class_linker_method_count(const ArtClass *klass)
+{
+    return klass != NULL ? klass->methods_count : 0;
+}
+
+ArtMethod *class_linker_method_at(const ArtClass *klass, uint32_t index)
+{
+    if (klass == NULL || index >= klass->methods_count) {
+        return NULL;
+    }
+    return &klass->methods[index];
+}
+
 ArtMethod *class_linker_find_declared(const ArtClass *klass, const char *name, const char *proto)
 {
     uint32_t i;

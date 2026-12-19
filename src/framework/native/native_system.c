@@ -23,6 +23,20 @@ static int native_current_time_millis(Runtime *rt, const JValue *args, uint32_t 
     return 0;
 }
 
+static int native_nano_time(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    struct timespec ts;
+
+    (void)rt;
+    (void)args;
+    (void)argc;
+    if (result == NULL || clock_gettime(CLOCK_MONOTONIC, &ts) != 0) {
+        return -1;
+    }
+    result->j = (int64_t)ts.tv_sec * 1000000000LL + (int64_t)ts.tv_nsec;
+    return 0;
+}
+
 static int native_uptime_millis(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     struct timespec ts;
@@ -327,6 +341,42 @@ static int native_system_arraycopy(Runtime *rt, const JValue *args, uint32_t arg
     return 0;
 }
 
+static int native_array_new_instance(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    ArtClass *component;
+    const char *component_desc;
+    char array_desc[512];
+    JavaObject *array;
+
+    if (argc < 2 || result == NULL || !java_object_check(args[0].l) || args[1].i < 0) {
+        return -1;
+    }
+    component = java_object_represented_class(args[0].l);
+    component_desc = class_linker_descriptor(component);
+    if (component_desc == NULL) {
+        return -1;
+    }
+    if (component_desc[0] == '[') {
+        if (snprintf(array_desc, sizeof(array_desc), "[%s", component_desc) >= (int)sizeof(array_desc)) {
+            return -1;
+        }
+    } else if (component_desc[0] == 'L') {
+        if (snprintf(array_desc, sizeof(array_desc), "[%s", component_desc) >= (int)sizeof(array_desc)) {
+            return -1;
+        }
+    } else {
+        if (snprintf(array_desc, sizeof(array_desc), "[%s", component_desc) >= (int)sizeof(array_desc)) {
+            return -1;
+        }
+    }
+    array = java_object_new_array(rt, array_desc, args[1].i);
+    if (array == NULL) {
+        return -1;
+    }
+    result->l = array;
+    return 0;
+}
+
 static int native_vmstack_get_calling_class_loader(Runtime *rt, const JValue *args, uint32_t argc,
                                                     JValue *result)
 {
@@ -351,8 +401,15 @@ static int native_unsafe_object_field_offset(Runtime *rt, const JValue *args, ui
     memset(result, 0, sizeof(*result));
     result->j = 0;
     {
-        char *name = java_object_check(args[1].l) ? java_string_utf8(args[1].l) : NULL;
+        JValue stored;
+        char *name = NULL;
 
+        memset(&stored, 0, sizeof(stored));
+        if (java_object_check(args[1].l) &&
+            java_object_get_field(args[1].l, "Ljava/lang/reflect/Field;", "name", &stored) == 0 &&
+            java_object_check(stored.l)) {
+            name = java_string_utf8(stored.l);
+        }
         fprintf(stderr, "Unsafe.objectFieldOffset %s\n", name != NULL ? name : "");
         free(name);
     }
@@ -404,8 +461,11 @@ int native_register_system(Runtime *rt)
 {
     static const struct NativeBinding rows[] = {
         {"Ljava/lang/System;", "currentTimeMillis", "()J", native_current_time_millis},
+        {"Ljava/lang/System;", "nanoTime", "()J", native_nano_time},
         {"Ljava/lang/System;", "arraycopy", "(Ljava/lang/Object;ILjava/lang/Object;II)V",
          native_system_arraycopy},
+        {"Ljava/lang/reflect/Array;", "newInstance", "(Ljava/lang/Class;I)Ljava/lang/Object;",
+         native_array_new_instance},
         {"Ljava/lang/System;", "loadLibrary", "(Ljava/lang/String;)V", native_load_library},
         {"Ldalvik/system/VMStack;", "getCallingClassLoader", "()Ljava/lang/ClassLoader;",
          native_vmstack_get_calling_class_loader},

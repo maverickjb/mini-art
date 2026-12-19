@@ -1,3 +1,5 @@
+#include "art_field.h"
+#include "art_method.h"
 #include "class_linker.h"
 #include "native_internal.h"
 
@@ -272,6 +274,22 @@ static int native_class_get_enum_constants(Runtime *rt, const JValue *args, uint
     return 0;
 }
 
+static int native_object_internal_clone(Runtime *rt, const JValue *args, uint32_t argc,
+                                       JValue *result)
+{
+    JavaObject *copy;
+
+    if (argc < 1 || result == NULL || !java_object_check(args[0].l)) {
+        return -1;
+    }
+    copy = java_object_clone(rt, args[0].l);
+    if (copy == NULL) {
+        return -1;
+    }
+    result->l = copy;
+    return 0;
+}
+
 static int native_object_get_class(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     ArtClass *klass;
@@ -292,12 +310,180 @@ static int native_object_get_class(Runtime *rt, const JValue *args, uint32_t arg
     return 0;
 }
 
+static int throw_class(Runtime *rt, const char *descriptor)
+{
+    JavaObject *exception = java_object_new(rt, descriptor);
+
+    if (exception != NULL) {
+        runtime_set_pending_exception(rt, exception);
+    }
+    return -1;
+}
+
+static int proto_params_equal(const char *proto, JavaObject *types)
+{
+    int32_t count = 0;
+    int width = 0;
+    void *data = NULL;
+    const char *cursor;
+    int32_t i;
+
+    if (proto == NULL || proto[0] != '(') {
+        return 0;
+    }
+    if (types != NULL && java_object_array_data(types, &count, &width, &data) != 0) {
+        return 0;
+    }
+    cursor = proto + 1;
+    for (i = 0; i < count; i++) {
+        JavaObject *type = ((JavaObject **)data)[i];
+        const char *desc = class_linker_descriptor(java_object_represented_class(type));
+        size_t len;
+
+        if (desc == NULL) {
+            return 0;
+        }
+        len = strlen(desc);
+        if (strncmp(cursor, desc, len) != 0) {
+            return 0;
+        }
+        cursor += len;
+    }
+    return *cursor == ')';
+}
+
+static ArtMethod *find_public_method(Runtime *rt, ArtClass *klass, const char *name,
+                                     JavaObject *types)
+{
+    int depth;
+
+    for (depth = 0; klass != NULL && depth < 32; depth++) {
+        uint32_t i;
+        uint32_t count = class_linker_method_count(klass);
+
+        for (i = 0; i < count; i++) {
+            ArtMethod *method = class_linker_method_at(klass, i);
+
+            if (method != NULL && method->name != NULL && strcmp(method->name, name) == 0 &&
+                proto_params_equal(method->proto, types)) {
+                return method;
+            }
+        }
+        klass = class_linker_super(klass);
+    }
+    (void)rt;
+    return NULL;
+}
+
+static int native_class_get_method(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    char *encoded = NULL;
+    const char *name;
+    ArtClass *klass;
+    ArtMethod *found;
+    JavaObject *method;
+    JValue stored;
+
+    if (argc < 3 || result == NULL || !java_object_check(args[0].l)) {
+        return -1;
+    }
+    if (java_object_check(args[1].l)) {
+        encoded = java_string_utf8(args[1].l);
+    }
+    name = encoded != NULL ? encoded : "";
+    klass = java_object_represented_class(args[0].l);
+    found = find_public_method(rt, klass, name, args[2].l);
+    if (found == NULL) {
+        fprintf(stderr, "Class.getMethod missing %s\n", name);
+        free(encoded);
+        return throw_class(rt, "Ljava/lang/NoSuchMethodException;");
+    }
+    method = java_object_new(rt, "Ljava/lang/reflect/Method;");
+    if (method == NULL) {
+        free(encoded);
+        return -1;
+    }
+    memset(&stored, 0, sizeof(stored));
+    stored.l = native_new_string(rt, found->name);
+    java_object_set_field(method, "Ljava/lang/reflect/Method;", "name", stored);
+    stored.l = native_new_string(rt, found->proto != NULL ? found->proto : "()V");
+    java_object_set_field(method, "Ljava/lang/reflect/Method;", "proto", stored);
+    stored.l = args[0].l;
+    java_object_set_field(method, "Ljava/lang/reflect/Method;", "declaringClass", stored);
+    memset(result, 0, sizeof(*result));
+    result->l = method;
+    fprintf(stderr, "Class.getMethod %s%s\n", name, found->proto != NULL ? found->proto : "");
+    free(encoded);
+    return 0;
+}
+
+static int native_method_invoke(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    JValue name_v;
+    JValue proto_v;
+    char *name = NULL;
+    char *proto = NULL;
+    ArtMethod *callee;
+    JValue invoke_args[8];
+    uint32_t invoke_argc = 1;
+    int32_t extra = 0;
+    int width = 0;
+    void *data = NULL;
+    int32_t i;
+    JValue returned;
+
+    if (argc < 3 || result == NULL || !java_object_check(args[0].l) ||
+        !java_object_check(args[1].l)) {
+        return -1;
+    }
+    memset(&name_v, 0, sizeof(name_v));
+    memset(&proto_v, 0, sizeof(proto_v));
+    java_object_get_field(args[0].l, "Ljava/lang/reflect/Method;", "name", &name_v);
+    java_object_get_field(args[0].l, "Ljava/lang/reflect/Method;", "proto", &proto_v);
+    name = java_object_check(name_v.l) ? java_string_utf8(name_v.l) : NULL;
+    proto = java_object_check(proto_v.l) ? java_string_utf8(proto_v.l) : NULL;
+    if (name == NULL || proto == NULL) {
+        free(name);
+        free(proto);
+        return -1;
+    }
+    callee = runtime_resolve_virtual(rt, java_object_class(args[1].l), name, proto);
+    if (callee == NULL) {
+        free(name);
+        free(proto);
+        return throw_class(rt, "Ljava/lang/NoSuchMethodException;");
+    }
+    memset(invoke_args, 0, sizeof(invoke_args));
+    invoke_args[0].l = args[1].l;
+    if (java_object_check(args[2].l) &&
+        java_object_array_data(args[2].l, &extra, &width, &data) == 0) {
+        for (i = 0; i < extra && invoke_argc < 8; i++) {
+            invoke_args[invoke_argc++].l = ((JavaObject **)data)[i];
+        }
+    }
+    memset(&returned, 0, sizeof(returned));
+    if (runtime_invoke(rt, callee, invoke_args, &returned) != 0) {
+        free(name);
+        free(proto);
+        return -1;
+    }
+    *result = returned;
+    free(name);
+    free(proto);
+    return 0;
+}
+
 static int native_class_get_declared_field(Runtime *rt, const JValue *args, uint32_t argc,
                                            JValue *result)
 {
     JavaObject *field;
+    JavaObject *name_str;
     char *encoded = NULL;
     const char *name;
+    ArtClass *klass;
+    ArtField *art;
+    JValue stored;
+    int32_t modifiers;
 
     if (argc < 2 || result == NULL || !java_object_check(args[0].l)) {
         return -1;
@@ -311,10 +497,28 @@ static int native_class_get_declared_field(Runtime *rt, const JValue *args, uint
         free(encoded);
         return -1;
     }
-    java_string_set_value(rt, field, name);
+    klass = java_object_represented_class(args[0].l);
+    art = NULL;
+    if (klass != NULL) {
+        art = class_linker_find_instance(klass, NULL, name);
+        if (art == NULL) {
+            art = class_linker_find_static(klass, name);
+        }
+    }
+    /* Missing metadata: treat as a public instance field so Unsafe accepts it. */
+    modifiers = art != NULL ? (int32_t)art->access_flags : 0x0001;
+    name_str = native_new_string(rt, name);
+    memset(&stored, 0, sizeof(stored));
+    stored.l = name_str;
+    java_object_set_field(field, "Ljava/lang/reflect/Field;", "name", stored);
+    stored.l = args[0].l;
+    java_object_set_field(field, "Ljava/lang/reflect/Field;", "declaringClass", stored);
+    memset(&stored, 0, sizeof(stored));
+    stored.i = modifiers;
+    java_object_set_field(field, "Ljava/lang/reflect/Field;", "modifiers", stored);
     memset(result, 0, sizeof(*result));
     result->l = field;
-    fprintf(stderr, "Class.getDeclaredField %s\n", name);
+    fprintf(stderr, "Class.getDeclaredField %s flags=0x%x\n", name, (unsigned)modifiers);
     free(encoded);
     return 0;
 }
@@ -374,6 +578,65 @@ static const ArtClass *represented_class(const JValue *args)
         return NULL;
     }
     return java_object_represented_class(args[0].l);
+}
+
+static int native_class_is_instance(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    const char *target;
+    const char *object_desc;
+
+    if (argc < 2 || result == NULL || rt == NULL || (target = represented_descriptor(args)) == NULL) {
+        return -1;
+    }
+    memset(result, 0, sizeof(*result));
+    if (args[1].l == NULL || !java_object_check(args[1].l)) {
+        return 0;
+    }
+    object_desc = java_object_class(args[1].l);
+    result->i = runtime_is_assignable(rt, object_desc, target);
+    return 0;
+}
+
+static int native_class_is_assignable_from(Runtime *rt, const JValue *args, uint32_t argc,
+                                           JValue *result)
+{
+    const char *target;
+    const char *source;
+
+    if (argc < 2 || result == NULL || rt == NULL || (target = represented_descriptor(args)) == NULL) {
+        return -1;
+    }
+    if (args[1].l == NULL || !java_object_check(args[1].l)) {
+        return -1;
+    }
+    source = class_linker_descriptor(java_object_represented_class(args[1].l));
+    if (source == NULL) {
+        return -1;
+    }
+    memset(result, 0, sizeof(*result));
+    result->i = runtime_is_assignable(rt, source, target);
+    return 0;
+}
+
+static int native_class_get_superclass(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    const char *desc;
+    const char *super;
+
+    if (argc < 1 || result == NULL || rt == NULL || (desc = represented_descriptor(args)) == NULL) {
+        return -1;
+    }
+    memset(result, 0, sizeof(*result));
+    if (desc[0] == '[') {
+        result->l = runtime_class_object(rt, "Ljava/lang/Object;");
+        return result->l == NULL ? -1 : 0;
+    }
+    super = runtime_super_descriptor(rt, desc);
+    if (super == NULL) {
+        return 0;
+    }
+    result->l = runtime_class_object(rt, super);
+    return result->l == NULL ? -1 : 0;
 }
 
 /* Android 9 declares this native. The answer is the InnerClass annotation, not the descriptor. */
@@ -537,13 +800,24 @@ int native_register_framework(Runtime *rt)
 {
     static const struct NativeBinding core[] = {
         {"Ljava/lang/Object;", "getClass", "()Ljava/lang/Class;", native_object_get_class},
+        {"Ljava/lang/Object;", "internalClone", "()Ljava/lang/Object;", native_object_internal_clone},
         {"Ljava/lang/Object;", "identityHashCodeNative", "(Ljava/lang/Object;)I",
          native_identity_hash_code},
         {"Ljava/lang/Class;", "getDeclaredField", "(Ljava/lang/String;)Ljava/lang/reflect/Field;",
          native_class_get_declared_field},
+        {"Ljava/lang/Class;", "getMethod",
+         "(Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;", native_class_get_method},
+        {"Ljava/lang/Class;", "getDeclaredMethod",
+         "(Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;", native_class_get_method},
+        {"Ljava/lang/reflect/Method;", "invoke",
+         "(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;", native_method_invoke},
         {"Ljava/lang/Class;", "getEnumConstants", "()[Ljava/lang/Object;",
          native_class_get_enum_constants},
         {"Ljava/lang/Class;", "getNameNative", "()Ljava/lang/String;", native_class_get_name},
+        {"Ljava/lang/Class;", "isInstance", "(Ljava/lang/Object;)Z", native_class_is_instance},
+        {"Ljava/lang/Class;", "isAssignableFrom", "(Ljava/lang/Class;)Z",
+         native_class_is_assignable_from},
+        {"Ljava/lang/Class;", "getSuperclass", "()Ljava/lang/Class;", native_class_get_superclass},
     {"Ljava/lang/Class;", "isAnonymousClass", "()Z", native_class_is_anonymous},
     {"Ljava/lang/Class;", "getEnclosingClass", "()Ljava/lang/Class;", native_class_get_enclosing},
     {"Ljava/lang/Class;", "getDeclaringClass", "()Ljava/lang/Class;", native_class_get_declaring},

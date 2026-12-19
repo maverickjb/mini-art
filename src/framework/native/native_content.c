@@ -305,12 +305,81 @@ static int native_view_invalidate(Runtime *rt, const JValue *args, uint32_t argc
     return 0;
 }
 
+static int native_window_set_content_view_object(Runtime *rt, const JValue *args, uint32_t argc,
+                                                 JValue *result)
+{
+    JValue callback;
+    JValue activity_args[2];
+    JavaObject *decor;
+    JavaObject *content;
+
+    if (argc < 2 || !java_object_check(args[0].l) || !java_object_check(args[1].l)) {
+        return -1;
+    }
+    decor = native_window_ensure_decor(rt, args[0].l);
+    content = view_find_by_id(rt, decor, 0x01020002);
+    if (java_object_check(content) && content != args[1].l) {
+        if (view_group_remove_all_views(rt, content) != 0 ||
+            view_group_add_child(rt, content, args[1].l) != 0) {
+            fprintf(stderr, "Window.setContentView failed to install content parent\n");
+            return -1;
+        }
+    }
+    memset(&callback, 0, sizeof(callback));
+    java_object_get_field(args[0].l, "Landroid/view/Window;", "callback", &callback);
+    if (!java_object_check(callback.l)) {
+        java_object_get_field(args[0].l, NULL, "callback", &callback);
+    }
+    if (java_object_check(native_activity_current())) {
+        memset(activity_args, 0, sizeof(activity_args));
+        activity_args[0].l = native_activity_current();
+        activity_args[1].l = args[1].l;
+        return native_set_content_view_object(rt, activity_args, 2, result);
+    }
+    if (java_object_check(callback.l)) {
+        memset(activity_args, 0, sizeof(activity_args));
+        activity_args[0].l = callback.l;
+        activity_args[1].l = args[1].l;
+        return native_set_content_view_object(rt, activity_args, 2, result);
+    }
+    return native_set_content_view_object(rt, args, argc, result);
+}
+
+static int native_window_set_content_view(Runtime *rt, const JValue *args, uint32_t argc,
+                                          JValue *result)
+{
+    JValue callback;
+    JValue activity_args[2];
+
+    if (argc < 2 || !java_object_check(args[0].l)) {
+        return -1;
+    }
+    memset(&callback, 0, sizeof(callback));
+    java_object_get_field(args[0].l, "Landroid/view/Window;", "callback", &callback);
+    if (java_object_check(native_activity_current())) {
+        memset(activity_args, 0, sizeof(activity_args));
+        activity_args[0].l = native_activity_current();
+        activity_args[1].i = args[1].i;
+        return native_set_content_view(rt, activity_args, 2, result);
+    }
+    if (java_object_check(callback.l)) {
+        memset(activity_args, 0, sizeof(activity_args));
+        activity_args[0].l = callback.l;
+        activity_args[1].i = args[1].i;
+        return native_set_content_view(rt, activity_args, 2, result);
+    }
+    return native_set_content_view(rt, args, argc, result);
+}
+
 int native_register_content(Runtime *rt)
 {
     static const struct NativeBinding rows[] = {
         {"Landroid/app/Activity;", "setContentView", "(I)V", native_set_content_view},
         {"Landroid/app/Activity;", "setContentView", "(Landroid/view/View;)V",
          native_set_content_view_object},
+        {"Landroid/view/Window;", "setContentView", "(Landroid/view/View;)V",
+         native_window_set_content_view_object},
+        {"Landroid/view/Window;", "setContentView", "(I)V", native_window_set_content_view},
         {"Landroid/view/View;", "invalidate", "()V", native_view_invalidate},
     };
 

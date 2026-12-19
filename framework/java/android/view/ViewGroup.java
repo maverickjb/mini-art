@@ -8,7 +8,7 @@ import android.content.Context;
  * and {@link #getChildAt} — C must not keep a parallel child list.
  * Measure/layout stay out of this dex for now.
  */
-public class ViewGroup extends View {
+public class ViewGroup extends View implements ViewParent {
     private static final int ARRAY_CAPACITY_INCREMENT = 12;
 
     protected View[] mChildren;
@@ -65,6 +65,14 @@ public class ViewGroup extends View {
         }
     }
 
+    public ViewGroup(Context context, android.util.AttributeSet attrs) {
+        super(context, attrs);
+    }
+
+    public ViewGroup(Context context, android.util.AttributeSet attrs, int defStyleAttr) {
+        super(context, attrs, defStyleAttr);
+    }
+
     public ViewGroup(Context context) {
         super(context);
     }
@@ -91,6 +99,66 @@ public class ViewGroup extends View {
         }
         mChildren[mChildrenCount] = child;
         mChildrenCount++;
+        child.assignParent(this);
+    }
+
+    public void removeView(View view) {
+        if (view == null || mChildren == null) {
+            return;
+        }
+        for (int i = 0; i < mChildrenCount; i++) {
+            if (mChildren[i] == view) {
+                for (int j = i; j < mChildrenCount - 1; j++) {
+                    mChildren[j] = mChildren[j + 1];
+                }
+                mChildrenCount--;
+                mChildren[mChildrenCount] = null;
+                view.assignParent(null);
+                return;
+            }
+        }
+    }
+
+    public void removeViewAt(int index) {
+        if (mChildren == null || index < 0 || index >= mChildrenCount) {
+            return;
+        }
+        if (mChildren[index] != null) {
+            mChildren[index].assignParent(null);
+        }
+        for (int i = index; i < mChildrenCount - 1; i++) {
+            mChildren[i] = mChildren[i + 1];
+        }
+        mChildrenCount--;
+        mChildren[mChildrenCount] = null;
+    }
+
+    public void removeAllViews() {
+        if (mChildren == null) {
+            return;
+        }
+        for (int i = 0; i < mChildrenCount; i++) {
+            if (mChildren[i] != null) {
+                mChildren[i].assignParent(null);
+                mChildren[i] = null;
+            }
+        }
+        mChildrenCount = 0;
+    }
+
+    public void setClipToPadding(boolean clipToPadding) {
+    }
+
+    public void setClipChildren(boolean clipChildren) {
+    }
+
+    public void setDescendantFocusability(int focusability) {
+    }
+
+    public void setMeasureWithLargestChildEnabled(boolean enabled) {
+    }
+
+    public void setAddStatesFromChildren(boolean addsStates) {
     }
 
     public int getChildCount() {

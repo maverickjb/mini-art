@@ -102,3 +102,44 @@ JavaObject *view_group_child_at(Runtime *rt, JavaObject *parent, int32_t index)
     }
     return result.l;
 }
+
+int view_group_remove_all_views(Runtime *rt, JavaObject *parent)
+{
+    ArtMethod *method;
+    JValue args[1];
+
+    if (rt == NULL || !is_view_group(rt, parent)) {
+        return -1;
+    }
+    method = runtime_resolve_virtual(rt, java_object_class(parent), "removeAllViews", "()V");
+    if (method == NULL) {
+        return -1;
+    }
+    memset(args, 0, sizeof(args));
+    args[0].l = parent;
+    return runtime_invoke(rt, method, args, NULL);
+}
+
+JavaObject *view_find_by_id(Runtime *rt, JavaObject *view, int32_t id)
+{
+    ArtMethod *method;
+    JValue args[2];
+    JValue result;
+
+    if (rt == NULL || !java_object_check(view)) {
+        return NULL;
+    }
+    method = runtime_resolve_virtual(rt, java_object_class(view), "findViewById",
+                                     "(I)Landroid/view/View;");
+    if (method == NULL) {
+        return NULL;
+    }
+    memset(args, 0, sizeof(args));
+    memset(&result, 0, sizeof(result));
+    args[0].l = view;
+    args[1].i = id;
+    if (runtime_invoke(rt, method, args, &result) != 0) {
+        return NULL;
+    }
+    return result.l;
+}

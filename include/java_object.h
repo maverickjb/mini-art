@@ -29,6 +29,8 @@ int java_object_has_field(const JavaObject *object, const char *owner, const cha
 /* Resolved ArtField slot access (iget/iput). */
 int java_object_set_art_field(JavaObject *object, ArtField *field, JValue value);
 int java_object_get_art_field(const JavaObject *object, ArtField *field, JValue *out);
+/* Shallow copy of an array or instance. NULL when the source is not a Java object. */
+JavaObject *java_object_clone(Runtime *rt, JavaObject *object);
 void java_object_set_represented_class(JavaObject *object, ArtClass *klass);
 ArtClass *java_object_represented_class(const JavaObject *object);
 /* 0: acquired. -1: the monitor could not be created. 1: this thread does not own it. */

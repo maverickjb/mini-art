@@ -3132,9 +3132,6 @@ int interpreter_invoke(Runtime *rt, ArtMethod *method, JValue *args, JValue *res
     uint16_t incoming;
     uint16_t i;
     int rc;
-    const char *class_desc = "?";
-    const char *name = "?";
-    const char *proto = "";
 
     if (rt == NULL || method == NULL || art_method_is_native(method)) {
         return -1;
@@ -3145,8 +3142,6 @@ int interpreter_invoke(Runtime *rt, ArtMethod *method, JValue *args, JValue *res
         invoke_unlock();
         return -1;
     }
-    dex_file_method_at(art_method_dex(method), art_method_id(method), &class_desc, &name, &proto);
-    fprintf(stderr, "enter %s->%s%s\n", class_desc, name, proto);
 
     memset(&frame, 0, sizeof(frame));
     frame.runtime = rt;

@@ -12,6 +12,7 @@ const char *apk_path(const Apk *apk);
 
 const char *apk_launcher_activity(const Apk *apk);
 const char *apk_package_name(const Apk *apk);
+uint32_t apk_activity_theme(const Apk *apk);
 size_t apk_dex_count(const Apk *apk);
 int apk_read_dex(const Apk *apk, size_t index, uint8_t **out_bytes, size_t *out_size);
 
@@ -19,6 +20,8 @@ int apk_read_entry(const Apk *apk, const char *name, uint8_t **out_bytes, size_t
 
 int binary_xml_find_launcher(const uint8_t *xml, size_t size, char *out, size_t out_cap,
                               char *package_out, size_t package_cap);
+/* Launcher activity theme, else application theme. 0 when the manifest has none. */
+int binary_xml_activity_theme(const uint8_t *xml, size_t size, uint32_t *theme_out);
 
 /*
  * Inflate boundary: docs/inflate-boundary.md

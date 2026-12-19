@@ -30,4 +30,18 @@ public class FrameLayout extends ViewGroup {
     public FrameLayout(Context context) {
         super(context);
     }
+
+    public FrameLayout(Context context, android.util.AttributeSet attrs) {
+        super(context, attrs);
+    }
+
+    public FrameLayout(Context context, android.util.AttributeSet attrs, int defStyleAttr) {
+        super(context, attrs, defStyleAttr);
+    }
+
+    public void setForeground(android.graphics.drawable.Drawable foreground) {
+    }
+
+    public void setForegroundGravity(int foregroundGravity) {
+    }
 }

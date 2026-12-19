@@ -1,4 +1,5 @@
 build/
+out/
 build-arm/
 tests/apk/
 .vscode/

@@ -268,14 +268,14 @@ static int native_looper_get_thread(Runtime *rt, const JValue *args, uint32_t ar
         return -1;
     }
     memset(&stored, 0, sizeof(stored));
-    java_object_get_field(args[0].l, NULL, "thread", &stored);
+    java_object_get_field(args[0].l, "Landroid/os/Looper;", "mThread", &stored);
     if (!java_object_check(stored.l)) {
         thread = java_main_thread(rt);
         if (thread == NULL) {
             return -1;
         }
         stored.l = thread;
-        if (java_object_set_field(args[0].l, NULL, "thread", stored) != 0) {
+        if (java_object_set_field(args[0].l, "Landroid/os/Looper;", "mThread", stored) != 0) {
             return -1;
         }
     }

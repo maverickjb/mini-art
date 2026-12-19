@@ -30,6 +30,12 @@ public final class Class<T> {
         return componentType;
     }
 
+    public native boolean isInstance(Object obj);
+
+    public native boolean isAssignableFrom(Class<?> cls);
+
+    public native Class<? super T> getSuperclass();
+
     public String getCanonicalName() {
         if (isArray()) {
             String canonicalName = getComponentType().getCanonicalName();
@@ -110,6 +116,12 @@ public final class Class<T> {
     public boolean isMemberClass() {
         return getDeclaringClass() != null;
     }
+
+    public native Method getMethod(String name, Class<?>... parameterTypes)
+            throws NoSuchMethodException;
+
+    public native Method getDeclaredMethod(String name, Class<?>... parameterTypes)
+            throws NoSuchMethodException;
 
     public native Class<?> getDeclaringClass();
 

@@ -240,7 +240,8 @@ static int put_attr_value(Runtime *rt, JavaObject *attrs, const char *name, uint
          * android:id="@+id/foo" — the reference data is the view id. Resolving
          * the id resource yields a boolean false (0) and would wipe setId.
          */
-        if (strcmp(name, "id") == 0 || strcmp(name, "style") == 0) {
+        if (strcmp(name, "id") == 0 || strcmp(name, "style") == 0 ||
+            strcmp(name, "layout") == 0) {
             return attrs_put_resource(rt, attrs, name, (int32_t)data);
         }
         if (runtime_resource_value(rt, data, &resolved_type, &resolved_data) == 0) {

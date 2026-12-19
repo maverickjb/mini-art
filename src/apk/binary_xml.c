@@ -342,6 +342,135 @@ int binary_xml_find_launcher(const uint8_t *xml, size_t size, char *out, size_t 
     return found ? 0 : -1;
 }
 
+static uint32_t attr_theme_id(const uint8_t *attr)
+{
+    /* Res_value: size, res0, dataType, data. Theme is a style reference. */
+    if (attr[15] == 0x01) {
+        return ru32(attr + 16);
+    }
+    return 0;
+}
+
+int binary_xml_activity_theme(const uint8_t *xml, size_t size, uint32_t *theme_out)
+{
+    char **strings = NULL;
+    uint32_t string_count = 0;
+    size_t cursor;
+    int depth = 0;
+    int activity_depth = -1;
+    int filter_depth = -1;
+    int saw_main = 0;
+    int saw_launcher = 0;
+    uint32_t app_theme = 0;
+    uint32_t activity_theme = 0;
+    uint32_t launcher_theme = 0;
+    int found_launcher = 0;
+
+    if (theme_out != NULL) {
+        *theme_out = 0;
+    }
+    if (xml == NULL || size < 8 || theme_out == NULL || ru16(xml) != 0x0003) {
+        return -1;
+    }
+    cursor = ru16(xml + 2);
+    if (cursor < 8 || cursor > size) {
+        return -1;
+    }
+
+    while (cursor + 8 <= size) {
+        uint16_t type = ru16(xml + cursor);
+        uint32_t chunk_size = ru32(xml + cursor + 4);
+        if (chunk_size < 8 || cursor + chunk_size > size) {
+            break;
+        }
+        if (type == 0x0001 && strings == NULL) {
+            if (read_string_pool(xml + cursor, chunk_size, &strings, &string_count) != 0) {
+                return -1;
+            }
+        } else if (type == 0x0102 && strings != NULL) {
+            uint32_t name_at;
+            uint32_t attr_at;
+            uint16_t attr_count;
+            uint16_t attr_size;
+            const char *element;
+            uint16_t a;
+            depth++;
+            if (element_layout(xml + cursor, chunk_size, &name_at, &attr_at, &attr_count,
+                               &attr_size) == 0) {
+                element = pool_get(strings, string_count, ru32(xml + cursor + name_at));
+                if (strcmp(element, "application") == 0) {
+                    for (a = 0; a < attr_count; a++) {
+                        const uint8_t *attr = xml + cursor + attr_at + (size_t)a * attr_size;
+                        const char *attr_name = pool_get(strings, string_count, ru32(attr + 4));
+                        if (strcmp(attr_name, "theme") == 0) {
+                            app_theme = attr_theme_id(attr);
+                        }
+                    }
+                } else if (strcmp(element, "activity") == 0) {
+                    activity_depth = depth;
+                    saw_main = 0;
+                    saw_launcher = 0;
+                    activity_theme = 0;
+                    for (a = 0; a < attr_count; a++) {
+                        const uint8_t *attr = xml + cursor + attr_at + (size_t)a * attr_size;
+                        const char *attr_name = pool_get(strings, string_count, ru32(attr + 4));
+                        if (strcmp(attr_name, "theme") == 0) {
+                            activity_theme = attr_theme_id(attr);
+                        }
+                    }
+                } else if (strcmp(element, "intent-filter") == 0 && activity_depth > 0) {
+                    filter_depth = depth;
+                } else if (filter_depth > 0 &&
+                           (strcmp(element, "action") == 0 || strcmp(element, "category") == 0)) {
+                    for (a = 0; a < attr_count; a++) {
+                        const uint8_t *attr = xml + cursor + attr_at + (size_t)a * attr_size;
+                        const char *attr_name = pool_get(strings, string_count, ru32(attr + 4));
+                        const char *value;
+                        if (strcmp(attr_name, "name") != 0 || attr[15] != 0x03) {
+                            continue;
+                        }
+                        value = pool_get(strings, string_count, ru32(attr + 16));
+                        if (strcmp(element, "action") == 0 &&
+                            strcmp(value, "android.intent.action.MAIN") == 0) {
+                            saw_main = 1;
+                        }
+                        if (strcmp(element, "category") == 0 &&
+                            strcmp(value, "android.intent.category.LAUNCHER") == 0) {
+                            saw_launcher = 1;
+                        }
+                    }
+                }
+            }
+        } else if (type == 0x0103) {
+            if (depth == activity_depth) {
+                if (saw_main && saw_launcher && !found_launcher) {
+                    launcher_theme = activity_theme != 0 ? activity_theme : app_theme;
+                    found_launcher = 1;
+                }
+                activity_depth = -1;
+                filter_depth = -1;
+            }
+            if (depth == filter_depth) {
+                filter_depth = -1;
+            }
+            if (depth > 0) {
+                depth--;
+            }
+        }
+        cursor += chunk_size;
+    }
+
+    if (strings != NULL) {
+        uint32_t i;
+        for (i = 0; i < string_count; i++) {
+            free(strings[i]);
+        }
+        free(strings);
+    }
+    *theme_out = found_launcher ? launcher_theme : app_theme;
+    return 0;
+}
+
 static void view_append(XmlView *parent, XmlView *child)
 {
     XmlView *tail;

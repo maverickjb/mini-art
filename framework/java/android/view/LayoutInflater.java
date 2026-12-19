@@ -60,6 +60,22 @@ public class LayoutInflater {
         return new LayoutInflater(context);
     }
 
+    public LayoutInflater cloneInContext(Context newContext) {
+        LayoutInflater clone = new LayoutInflater(newContext);
+        if (mFactory2 != null) {
+            clone.setFactory2(mFactory2);
+        } else if (mFactory != null) {
+            clone.setFactory(mFactory);
+        }
+        return clone;
+    }
+
+    public View inflate(int resource, ViewGroup root) {
+        return inflate(resource, root, root != null);
+    }
+
+    public native View inflate(int resource, ViewGroup root, boolean attachToRoot);
+
     public Context getContext() {
         return mContext;
     }
@@ -118,6 +134,14 @@ public class LayoutInflater {
         if (root == null) {
             return null;
         }
+        if ("merge".equals(root.name)) {
+            ViewGroup mergeRoot = new FrameLayout(mContext);
+            mergeRoot.setTag("merge");
+            mergeRoot.setLayoutParams(new ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            rInflate(root, mergeRoot);
+            return mergeRoot;
+        }
         View view = createViewFromTag(null, root.name, root.attrs);
         applyAttributes(view, root.attrs);
         rInflate(root, view);
@@ -132,12 +156,48 @@ public class LayoutInflater {
             return;
         }
         for (InflateNode child = node.firstChild; child != null; child = child.next) {
+            if ("include".equals(child.name)) {
+                inflateInclude(child, parent);
+                continue;
+            }
+            if ("merge".equals(child.name)) {
+                rInflate(child, parent);
+                continue;
+            }
             View view = createViewFromTag(parent, child.name, child.attrs);
             applyAttributes(view, child.attrs);
             rInflate(child, view);
             if (parent instanceof ViewGroup) {
                 ((ViewGroup) parent).addView(view);
             }
+        }
+    }
+
+    private void inflateInclude(InflateNode node, View parent) {
+        int layoutId = 0;
+        View view;
+
+        if (node.attrs != null) {
+            layoutId = node.attrs.getAttributeResourceValue(null, "layout", 0);
+            if (layoutId == 0) {
+                layoutId = node.attrs.getAttributeIntValue(null, "layout", 0);
+            }
+        }
+        if (layoutId == 0) {
+            return;
+        }
+        view = inflate(layoutId, null);
+        applyAttributes(view, node.attrs);
+        /*
+         * A merged include has no root size of its own. Keep the synthetic
+         * parent match-parent so nested match-parent children stay visible.
+         */
+        if (view != null && "merge".equals(view.getTag())) {
+            view.setLayoutParams(new ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+        if (parent instanceof ViewGroup) {
+            ((ViewGroup) parent).addView(view);
         }
     }
 

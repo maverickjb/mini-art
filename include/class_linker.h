@@ -20,6 +20,8 @@ const char *class_linker_enclosing_class(const ArtClass *klass);
 const char *class_linker_declaring_class(const ArtClass *klass);
 const char *class_linker_inner_name(const ArtClass *klass);
 ArtMethod *class_linker_find_declared(const ArtClass *klass, const char *name, const char *proto);
+uint32_t class_linker_method_count(const ArtClass *klass);
+ArtMethod *class_linker_method_at(const ArtClass *klass, uint32_t index);
 ArtField *class_linker_find_static(ArtClass *klass, const char *name);
 ArtField *class_linker_find_static_type(ArtClass *klass, const char *type);
 /* Flattened instance layout size (builds it on first use). */

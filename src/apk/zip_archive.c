@@ -23,6 +23,7 @@ struct Apk {
     size_t entry_count;
     char *launcher;
     char *package_name;
+    uint32_t activity_theme;
 };
 
 static uint16_t ru16(const uint8_t *p)
@@ -144,6 +145,7 @@ static int read_launcher(Apk *apk)
     if (package[0] != '\0') {
         apk->package_name = strdup(package);
     }
+    binary_xml_activity_theme(xml, xml_size, &apk->activity_theme);
     free(xml);
     return apk->launcher == NULL && name[0] != '\0' ? -1 : 0;
 }
@@ -222,6 +224,14 @@ const char *apk_package_name(const Apk *apk)
         return NULL;
     }
     return apk->package_name;
+}
+
+uint32_t apk_activity_theme(const Apk *apk)
+{
+    if (apk == NULL) {
+        return 0;
+    }
+    return apk->activity_theme;
 }
 
 size_t apk_dex_count(const Apk *apk)

@@ -318,30 +318,48 @@ ArtMethod *runtime_find_method(Runtime *rt, const char *class_desc, const char *
     return find_code_method(rt, class_desc, name, proto);
 }
 
-/* A registered native stands in for that class even when the APK also
- * contains a body, so framework stubs win over AndroidX. */
+static ArtMethod *bind_native_method(Runtime *rt, ArtNativeFn fn)
+{
+    ArtMethod *method = new_method(rt);
+
+    if (method == NULL) {
+        return NULL;
+    }
+    method->is_native = 1;
+    method->fn = fn;
+    return method;
+}
+
+static int is_constructor_name(const char *name)
+{
+    return name != NULL && (strcmp(name, "<init>") == 0 || strcmp(name, "<clinit>") == 0);
+}
+
+/*
+ * DEX body wins over a C binding on the same class. Natives stand in only when
+ * that class has no code_item (framework host services, or a true ACC_NATIVE).
+ * Constructors stay on the declaring class — never fall through to Object.<init>.
+ */
 static ArtMethod *resolve_on_class(Runtime *rt, const char *class_desc, const char *name,
                                    const char *proto)
 {
     const char *cursor;
     int depth;
+    int constructors = is_constructor_name(name);
 
-    for (cursor = class_desc, depth = 0; cursor != NULL && depth < 16; depth++) {
-        ArtNativeFn fn = find_native(rt, cursor, name, proto);
-        ArtMethod *method;
+    for (cursor = class_desc, depth = 0; cursor != NULL && depth < 32; depth++) {
+        ArtMethod *method = find_code_method(rt, cursor, name, proto);
+        ArtNativeFn fn;
 
-        if (fn != NULL) {
-            method = new_method(rt);
-            if (method == NULL) {
-                return NULL;
-            }
-            method->is_native = 1;
-            method->fn = fn;
-            return method;
-        }
-        method = find_code_method(rt, cursor, name, proto);
         if (method != NULL) {
             return method;
+        }
+        fn = find_native(rt, cursor, name, proto);
+        if (fn != NULL) {
+            return bind_native_method(rt, fn);
+        }
+        if (constructors) {
+            return NULL;
         }
         cursor = super_of(rt, cursor);
     }
@@ -598,6 +616,10 @@ int runtime_is_assignable(Runtime *rt, const char *object_desc, const char *targ
     if (strcmp(target, "Ljava/lang/Object;") == 0) {
         return 1;
     }
+    /* Every array type implements Cloneable, including primitive arrays. */
+    if (object_desc[0] == '[' && strcmp(target, "Ljava/lang/Cloneable;") == 0) {
+        return 1;
+    }
     return assignable_from(rt, object_desc, target, 0);
 }
 
@@ -626,6 +648,17 @@ JavaObject *runtime_class_object_for(Runtime *rt, ArtClass *klass)
     }
     java_object_set_represented_class(object, klass);
     class_linker_set_class_object(klass, object);
+    {
+        const char *desc = class_linker_descriptor(klass);
+        if (desc != NULL && desc[0] == '[') {
+            JavaObject *component = runtime_class_object(rt, desc + 1);
+            JValue stored;
+
+            memset(&stored, 0, sizeof(stored));
+            stored.l = component;
+            java_object_set_field(object, "Ljava/lang/Class;", "componentType", stored);
+        }
+    }
     return object;
 }
 

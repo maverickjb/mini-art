@@ -124,6 +124,48 @@ JavaObject *java_object_new_array(Runtime *rt, const char *class_desc, int32_t l
     return &array->header;
 }
 
+JavaObject *java_object_clone(Runtime *rt, JavaObject *object)
+{
+    const char *desc;
+    int32_t length;
+    int width;
+    void *src = NULL;
+    void *dst = NULL;
+    JavaObject *copy;
+    uint32_t count;
+
+    if (rt == NULL || !java_object_check(object)) {
+        return NULL;
+    }
+    desc = java_object_class(object);
+    if (desc != NULL && desc[0] == '[') {
+        if (java_object_array_data(object, &length, &width, &src) != 0) {
+            return NULL;
+        }
+        copy = java_object_new_array(rt, desc, length);
+        if (copy == NULL || java_object_array_data(copy, NULL, NULL, &dst) != 0) {
+            return NULL;
+        }
+        if (length > 0 && width > 0) {
+            memcpy(dst, src, (size_t)length * (size_t)width);
+        }
+        return copy;
+    }
+    copy = java_object_new(rt, desc);
+    if (copy == NULL) {
+        return NULL;
+    }
+    count = class_linker_instance_field_count(object->klass);
+    if (count > 0 && object->field_values != NULL && copy->field_values != NULL) {
+        memcpy(copy->field_values, object->field_values, (size_t)count * sizeof(*copy->field_values));
+        if (object->field_set != NULL && copy->field_set != NULL) {
+            memcpy(copy->field_set, object->field_set, (size_t)count * sizeof(*copy->field_set));
+        }
+    }
+    java_object_set_represented_class(copy, java_object_represented_class(object));
+    return copy;
+}
+
 int java_object_array_data(const JavaObject *object, int32_t *length, int *width, void **data)
 {
     const struct JavaArray *array;

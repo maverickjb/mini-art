@@ -12,6 +12,8 @@ import android.util.XmlAttributeSet;
 public class Resources {
     private static Resources sSystem;
     private final Theme mTheme;
+    /** Cached by the native getConfiguration path. */
+    Configuration configuration;
 
     public Resources() {
         mTheme = new Theme(this);
@@ -85,6 +87,9 @@ public class Resources {
             if (outValue == null) {
                 return false;
             }
+            if (mThemeResId != 0 && lookupStyleAttr(mThemeResId, resid, outValue)) {
+                return true;
+            }
             if (resid == android.R.attr.buttonStyle) {
                 outValue.type = TypedValue.TYPE_REFERENCE;
                 outValue.data = TypedValue.DEFAULT_BUTTON_STYLE;
@@ -93,10 +98,31 @@ public class Resources {
             return false;
         }
 
+        private native boolean lookupStyleAttr(int styleId, int attrId, TypedValue outValue);
+
+        private void fillFromTheme(TypedArray array, int index, int attr) {
+            TypedValue value = new TypedValue();
+            if (mThemeResId == 0 || !lookupStyleAttr(mThemeResId, attr, value)) {
+                return;
+            }
+            if (value.type == TypedValue.TYPE_REFERENCE) {
+                array.putResource(index, value.data);
+            } else if (value.type == TypedValue.TYPE_DIMENSION) {
+                array.putDimension(index, value.data);
+            } else if (value.type == TypedValue.TYPE_FLOAT) {
+                array.putFloat(index, Float.intBitsToFloat(value.data));
+            } else if (value.type == 0x12) {
+                array.putBoolean(index, value.data != 0);
+            } else if (value.type >= 0x1c && value.type <= 0x1f) {
+                array.putColor(index, value.data);
+            } else {
+                array.putInt(index, value.data);
+            }
+        }
+
         /**
-         * AttributeSet values win (XML attrs + merged {@code style=} bags).
-         * No invented framework colors — missing attrs stay unset in the array.
-         * {@code defStyleAttr}/{@code defStyleRes} reserved for real theme bags.
+         * AttributeSet values win (XML attrs + merged style= bags). Theme style
+         * bags fill remaining attrs so AppCompat can read AppCompatTheme values.
          */
         public TypedArray obtainStyledAttributes(AttributeSet set, int[] attrs, int defStyleAttr,
                 int defStyleRes) {
@@ -104,16 +130,40 @@ public class Resources {
             if (attrs == null) {
                 return array;
             }
+            if (mThemeResId == 0 && defStyleRes != 0) {
+                applyStyle(defStyleRes, true);
+            }
             for (int i = 0; i < attrs.length; i++) {
                 int attr = attrs[i];
                 String name = attrLocalName(attr);
+                boolean filled = false;
                 if (name != null && set instanceof XmlAttributeSet) {
                     XmlAttributeSet xml = (XmlAttributeSet) set;
                     if (xml.hasAttribute(name)) {
                         fillFromAttributeSet(array, i, attr, xml);
+                        filled = true;
                     }
                 } else if (name != null && set != null) {
-                    fillFromAttributeSetIfPresent(array, i, attr, name, set);
+                    filled = fillFromAttributeSetIfPresent(array, i, attr, name, set);
+                }
+                if (!filled) {
+                    fillFromTheme(array, i, attr);
+                }
+            }
+            if (defStyleRes != 0) {
+                for (int i = 0; i < attrs.length; i++) {
+                    if (!array.hasValue(i)) {
+                        TypedValue value = new TypedValue();
+                        if (lookupStyleAttr(defStyleRes, attrs[i], value)) {
+                            if (value.type == TypedValue.TYPE_REFERENCE) {
+                                array.putResource(i, value.data);
+                            } else if (value.type == 0x12) {
+                                array.putBoolean(i, value.data != 0);
+                            } else {
+                                array.putInt(i, value.data);
+                            }
+                        }
+                    }
                 }
             }
             return array;

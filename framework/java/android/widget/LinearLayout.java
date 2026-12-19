@@ -37,6 +37,14 @@ public class LinearLayout extends ViewGroup {
         super(context);
     }
 
+    public LinearLayout(Context context, android.util.AttributeSet attrs) {
+        super(context, attrs);
+    }
+
+    public LinearLayout(Context context, android.util.AttributeSet attrs, int defStyleAttr) {
+        super(context, attrs, defStyleAttr);
+    }
+
     public void setOrientation(int orientation) {
         mOrientation = orientation;
     }

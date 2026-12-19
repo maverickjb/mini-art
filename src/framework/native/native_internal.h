@@ -27,11 +27,16 @@ int native_register_media(Runtime *rt);
 int native_register_string(Runtime *rt);
 int native_register_math(Runtime *rt);
 const Apk *native_activity_apk(void);
+JavaObject *native_activity_current(void);
 int view_group_attach(Runtime *rt, JavaObject *parent, JavaObject *view, int attach,
                       JavaObject **out);
 int view_group_add_child(Runtime *rt, JavaObject *parent, JavaObject *child);
+int view_group_remove_all_views(Runtime *rt, JavaObject *parent);
+JavaObject *view_find_by_id(Runtime *rt, JavaObject *view, int32_t id);
 /* Live View hierarchy is Java-only (ViewGroup.mChildren). These invoke DEX. */
 int view_group_child_count(Runtime *rt, JavaObject *parent, int32_t *out);
 JavaObject *view_group_child_at(Runtime *rt, JavaObject *parent, int32_t index);
+/* PhoneWindow-shaped decor: FrameLayout root + content child id android.R.id.content. */
+JavaObject *native_window_ensure_decor(Runtime *rt, JavaObject *window);
 
 #endif

@@ -17,6 +17,14 @@ public class TextView extends View {
         super(context);
     }
 
+    public TextView(Context context, android.util.AttributeSet attrs) {
+        super(context, attrs);
+    }
+
+    public TextView(Context context, android.util.AttributeSet attrs, int defStyleAttr) {
+        super(context, attrs, defStyleAttr);
+    }
+
     public void setText(CharSequence text) {
         this.text = text;
         invalidate();

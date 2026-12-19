@@ -7,4 +7,8 @@ public class SurfaceView extends View {
     public SurfaceView(Context context) {
         super(context);
     }
+
+    public SurfaceView(Context context, android.util.AttributeSet attrs) {
+        super(context, attrs);
+    }
 }

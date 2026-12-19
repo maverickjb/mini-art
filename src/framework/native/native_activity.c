@@ -10,6 +10,7 @@
 static const Apk *current_apk;
 static Runtime *current_rt;
 static int content_open;
+static JavaObject *current_activity;
 
 Runtime *native_activity_runtime(void)
 {
@@ -62,6 +63,7 @@ static int native_get_window(Runtime *rt, const JValue *args, uint32_t argc, JVa
         return -1;
     }
     activity = args[0].l;
+    current_activity = activity;
     memset(&stored, 0, sizeof(stored));
     java_object_get_field(activity, NULL, "window", &stored);
     if (!java_object_check(stored.l)) {
@@ -73,6 +75,13 @@ static int native_get_window(Runtime *rt, const JValue *args, uint32_t argc, JVa
         if (java_object_set_field(activity, NULL, "window", stored) != 0) {
             return -1;
         }
+        {
+            JValue callback;
+            memset(&callback, 0, sizeof(callback));
+            callback.l = activity;
+            java_object_set_field(window, NULL, "callback", callback);
+        }
+        stored.l = window;
     }
     fprintf(stderr, "getWindow\n");
     result->l = stored.l;
@@ -650,29 +659,59 @@ static int native_peek_decor_view(Runtime *rt, const JValue *args, uint32_t argc
     return 0;
 }
 
+JavaObject *native_window_ensure_decor(Runtime *rt, JavaObject *window)
+{
+    JavaObject *decor;
+    JavaObject *content;
+    JValue stored;
+    JValue id;
+
+    if (rt == NULL || !java_object_check(window)) {
+        return NULL;
+    }
+    memset(&stored, 0, sizeof(stored));
+    java_object_get_field(window, NULL, "decor", &stored);
+    if (java_object_check(stored.l)) {
+        return stored.l;
+    }
+    /*
+     * PhoneWindow installs a content parent with android.R.id.content before
+     * the app calls setContentView. AppCompat looks that id up, then reassigns
+     * it onto ContentFrameLayout.
+     */
+    decor = java_object_new(rt, "Landroid/widget/FrameLayout;");
+    content = java_object_new(rt, "Landroid/widget/FrameLayout;");
+    if (decor == NULL || content == NULL) {
+        return NULL;
+    }
+    memset(&id, 0, sizeof(id));
+    id.i = 0x01020002;
+    if (java_object_set_field(content, "Landroid/view/View;", "mID", id) != 0) {
+        return NULL;
+    }
+    if (view_group_add_child(rt, decor, content) != 0) {
+        return NULL;
+    }
+    stored.l = decor;
+    if (java_object_set_field(window, NULL, "decor", stored) != 0) {
+        return NULL;
+    }
+    return decor;
+}
+
 static int native_get_decor_view(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     JavaObject *decor;
-    JValue stored;
 
     if (argc < 1 || result == NULL || !java_object_check(args[0].l)) {
         return -1;
     }
-    memset(&stored, 0, sizeof(stored));
-    java_object_get_field(args[0].l, NULL, "decor", &stored);
-    if (!java_object_check(stored.l)) {
-        decor = java_object_new(rt, "Landroid/view/View;");
-        if (decor == NULL) {
-            return -1;
-        }
-        memset(&stored, 0, sizeof(stored));
-        stored.l = decor;
-        if (java_object_set_field(args[0].l, NULL, "decor", stored) != 0) {
-            return -1;
-        }
+    decor = native_window_ensure_decor(rt, args[0].l);
+    if (decor == NULL) {
+        return -1;
     }
     fprintf(stderr, "Window.getDecorView\n");
-    result->l = stored.l;
+    result->l = decor;
     return 0;
 }
 
@@ -1068,15 +1107,58 @@ static int native_set_theme(Runtime *rt, const JValue *args, uint32_t argc, JVal
     return 0;
 }
 
-static int native_resolve_attribute(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+static int lookup_style_attr(Runtime *rt, uint32_t style_id, uint32_t attr_id, uint8_t *value_type,
+                             uint32_t *data, int depth)
 {
-    (void)rt;
-    if (argc < 4 || result == NULL || !java_object_check(args[0].l) ||
-        !java_object_check(args[2].l)) {
+    uint32_t parent = 0;
+    const ResourceStyleEntry *entries = NULL;
+    size_t count = 0;
+    size_t i;
+
+    if (style_id == 0 || depth > 32) {
         return -1;
     }
-    fprintf(stderr, "Theme.resolveAttribute %#x resolveRefs=%d\n", (unsigned)args[1].i, args[3].i);
-    result->i = 0;
+    if (runtime_resource_style(rt, style_id, &parent, &entries, &count) != 0) {
+        return -1;
+    }
+    for (i = 0; i < count; i++) {
+        if (entries[i].attr_id == attr_id) {
+            *value_type = entries[i].value_type;
+            *data = entries[i].data;
+            return 0;
+        }
+    }
+    if (parent != 0) {
+        return lookup_style_attr(rt, parent, attr_id, value_type, data, depth + 1);
+    }
+    return -1;
+}
+
+static int native_theme_lookup_style_attr(Runtime *rt, const JValue *args, uint32_t argc,
+                                          JValue *result)
+{
+    uint8_t value_type = 0;
+    uint32_t data = 0;
+    JValue stored;
+
+    if (argc < 4 || result == NULL || !java_object_check(args[3].l)) {
+        return -1;
+    }
+    if (lookup_style_attr(rt, (uint32_t)args[1].i, (uint32_t)args[2].i, &value_type, &data, 0) !=
+        0) {
+        result->i = 0;
+        return 0;
+    }
+    memset(&stored, 0, sizeof(stored));
+    stored.i = value_type;
+    if (java_object_set_field(args[3].l, "Landroid/util/TypedValue;", "type", stored) != 0) {
+        return -1;
+    }
+    stored.i = (int32_t)data;
+    if (java_object_set_field(args[3].l, "Landroid/util/TypedValue;", "data", stored) != 0) {
+        return -1;
+    }
+    result->i = 1;
     return 0;
 }
 
@@ -1091,6 +1173,12 @@ void native_activity_prepare(const Apk *apk, Runtime *rt)
     current_rt = rt;
     native_views_reset();
     content_open = 0;
+    current_activity = NULL;
+}
+
+JavaObject *native_activity_current(void)
+{
+    return current_activity;
 }
 
 int native_activity_content_open(void)
@@ -1102,6 +1190,7 @@ void native_activity_clear(void)
 {
     current_apk = NULL;
     current_rt = NULL;
+    current_activity = NULL;
 }
 
 static int native_set_title(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
@@ -1209,7 +1298,8 @@ int native_register_activity(Runtime *rt)
          native_context_get_string},
         {"Landroid/content/res/Resources;", "getConfiguration",
          "()Landroid/content/res/Configuration;", native_resources_get_configuration},
-        /* getTheme / setTheme / Theme.resolveAttribute: Java Resources.Theme owns these. */
+        {"Landroid/content/res/Resources$Theme;", "lookupStyleAttr",
+         "(IILandroid/util/TypedValue;)Z", native_theme_lookup_style_attr},
         {"Landroid/content/Context;", "getSharedPreferences",
          "(Ljava/lang/String;I)Landroid/content/SharedPreferences;", native_get_shared_preferences},
         {"Landroid/content/SharedPreferences;", "getInt", "(Ljava/lang/String;I)I",

@@ -132,10 +132,14 @@ $(HOST_TOOLS)/jdk-overlay/bin/javac: $(HOST_TOOLS)/openjdk-21-jdk-headless.deb
 FRAMEWORK_JAVA := $(shell find framework/java third_party/aosp-libcore -name '*.java' \
 	! -name 'Arrays.java' ! -name 'Unsafe.java' ! -name 'Object.java' ! -name 'String.java' \
 	! -name 'System.java' ! -name 'Activity.java' ! -name 'Application.java' \
+	! -name 'Fragment.java' ! -name 'FragmentManager.java' ! -name 'FragmentTransaction.java' \
 	! -name 'Context.java' ! -name 'ContextWrapper.java' ! -name 'ContextThemeWrapper.java' \
+	! -name 'ComponentName.java' ! -name 'PackageManager.java' ! -name 'ActivityInfo.java' \
+	! -name 'ApplicationInfo.java' \
 	! -name 'Resources.java' ! -name 'TypedArray.java' ! -name 'R.java' ! -name 'TypedValue.java' \
 	! -name 'Class.java' ! -name 'View.java' ! -name 'ViewGroup.java' ! -name 'SurfaceView.java' \
-	! -name 'Gravity.java' ! -name 'LayoutInflater.java' \
+	! -name 'Gravity.java' ! -name 'LayoutInflater.java' ! -name 'Window.java' \
+	! -name 'Intent.java' \
 	! -name 'AttributeSet.java' ! -name 'XmlAttributeSet.java' \
 	! -name 'TextView.java' ! -name 'Button.java' ! -name 'Toast.java' ! -name 'Bundle.java' \
 	! -name 'LinearLayout.java' ! -name 'FrameLayout.java' ! -name 'RelativeLayout.java' | sort)
@@ -150,19 +154,29 @@ STRING_JAVA := third_party/aosp-libcore/ojluni/src/main/java/java/lang/String.ja
 SYSTEM_JAVA := third_party/aosp-libcore/ojluni/src/main/java/java/lang/System.java
 ACTIVITY_JAVA := framework/java/android/app/Activity.java
 APPLICATION_JAVA := framework/java/android/app/Application.java
+FRAGMENT_JAVA := framework/java/android/app/Fragment.java
+FRAGMENT_MANAGER_JAVA := framework/java/android/app/FragmentManager.java
+FRAGMENT_TRANSACTION_JAVA := framework/java/android/app/FragmentTransaction.java
 CONTEXT_JAVA := framework/java/android/content/Context.java
 CONTEXT_WRAPPER_JAVA := framework/java/android/content/ContextWrapper.java
 CONTEXT_THEME_WRAPPER_JAVA := framework/java/android/content/ContextThemeWrapper.java
+COMPONENT_NAME_JAVA := framework/java/android/content/ComponentName.java
+PACKAGE_MANAGER_JAVA := framework/java/android/content/pm/PackageManager.java
+ACTIVITY_INFO_JAVA := framework/java/android/content/pm/ActivityInfo.java
+APPLICATION_INFO_JAVA := framework/java/android/content/pm/ApplicationInfo.java
 RESOURCES_JAVA := framework/java/android/content/res/Resources.java
 TYPED_ARRAY_JAVA := framework/java/android/content/res/TypedArray.java
 R_JAVA := framework/java/android/R.java
 TYPED_VALUE_JAVA := framework/java/android/util/TypedValue.java
+CONFIGURATION_JAVA := framework/java/android/content/res/Configuration.java
 CLASS_JAVA := framework/java/java/lang/Class.java
 VIEW_JAVA := framework/java/android/view/View.java
 VIEW_GROUP_JAVA := framework/java/android/view/ViewGroup.java
 SURFACE_VIEW_JAVA := framework/java/android/view/SurfaceView.java
 GRAVITY_JAVA := framework/java/android/view/Gravity.java
 LAYOUT_INFLATER_JAVA := framework/java/android/view/LayoutInflater.java
+WINDOW_JAVA := framework/java/android/view/Window.java
+INTENT_JAVA := framework/java/android/content/Intent.java
 ATTRIBUTE_SET_JAVA := framework/java/android/util/AttributeSet.java
 XML_ATTRIBUTE_SET_JAVA := framework/java/android/util/XmlAttributeSet.java
 TEXTVIEW_JAVA := framework/java/android/widget/TextView.java
@@ -172,8 +186,9 @@ FRAME_LAYOUT_JAVA := framework/java/android/widget/FrameLayout.java
 RELATIVE_LAYOUT_JAVA := framework/java/android/widget/RelativeLayout.java
 TOAST_JAVA := framework/java/android/widget/Toast.java
 BUNDLE_JAVA := framework/java/android/os/Bundle.java
+PARCELABLE_JAVA := framework/java/android/os/Parcelable.java
 
-$(FRAMEWORK_DEX): $(FRAMEWORK_JAVA) $(HIERARCHY_JAVA) $(ARRAYS_JAVA) $(UNSAFE_JAVA) $(OBJECT_JAVA) $(STRING_JAVA) $(SYSTEM_JAVA) $(ACTIVITY_JAVA) $(APPLICATION_JAVA) $(CONTEXT_JAVA) $(CONTEXT_WRAPPER_JAVA) $(CONTEXT_THEME_WRAPPER_JAVA) $(RESOURCES_JAVA) $(TYPED_ARRAY_JAVA) $(R_JAVA) $(TYPED_VALUE_JAVA) $(CLASS_JAVA) $(VIEW_JAVA) $(VIEW_GROUP_JAVA) $(SURFACE_VIEW_JAVA) $(GRAVITY_JAVA) $(LAYOUT_INFLATER_JAVA) $(ATTRIBUTE_SET_JAVA) $(XML_ATTRIBUTE_SET_JAVA) $(TEXTVIEW_JAVA) $(BUTTON_JAVA) $(LINEAR_LAYOUT_JAVA) $(FRAME_LAYOUT_JAVA) $(RELATIVE_LAYOUT_JAVA) $(TOAST_JAVA) $(BUNDLE_JAVA) $(HOST_TOOLS)/jdk-overlay/bin/javac $(HOST_TOOLS)/r8.jar
+$(FRAMEWORK_DEX): $(FRAMEWORK_JAVA) $(HIERARCHY_JAVA) $(ARRAYS_JAVA) $(UNSAFE_JAVA) $(OBJECT_JAVA) $(STRING_JAVA) $(SYSTEM_JAVA) $(ACTIVITY_JAVA) $(APPLICATION_JAVA) $(FRAGMENT_JAVA) $(FRAGMENT_MANAGER_JAVA) $(FRAGMENT_TRANSACTION_JAVA) $(CONTEXT_JAVA) $(CONTEXT_WRAPPER_JAVA) $(CONTEXT_THEME_WRAPPER_JAVA) $(COMPONENT_NAME_JAVA) $(PACKAGE_MANAGER_JAVA) $(ACTIVITY_INFO_JAVA) $(APPLICATION_INFO_JAVA) $(RESOURCES_JAVA) $(TYPED_ARRAY_JAVA) $(R_JAVA) $(TYPED_VALUE_JAVA) $(CONFIGURATION_JAVA) $(CLASS_JAVA) $(VIEW_JAVA) $(VIEW_GROUP_JAVA) $(SURFACE_VIEW_JAVA) $(GRAVITY_JAVA) $(LAYOUT_INFLATER_JAVA) $(WINDOW_JAVA) $(INTENT_JAVA) $(ATTRIBUTE_SET_JAVA) $(XML_ATTRIBUTE_SET_JAVA) $(TEXTVIEW_JAVA) $(BUTTON_JAVA) $(LINEAR_LAYOUT_JAVA) $(FRAME_LAYOUT_JAVA) $(RELATIVE_LAYOUT_JAVA) $(TOAST_JAVA) $(BUNDLE_JAVA) $(PARCELABLE_JAVA) $(HOST_TOOLS)/jdk-overlay/bin/javac $(HOST_TOOLS)/r8.jar
 	rm -rf $(BUILD)/framework-classes $(BUILD)/aosp-javac $(BUILD)/javac-stubs $(BUILD)/lang-classes
 	mkdir -p $(BUILD)/framework-classes $(BUILD)/aosp-javac/java/lang $(BUILD)/aosp-javac/sun/misc \
 		$(BUILD)/javac-stubs/src/dalvik/system $(BUILD)/javac-stubs/src/sun/reflect \
@@ -290,6 +305,10 @@ $(FRAMEWORK_DEX): $(FRAMEWORK_JAVA) $(HIERARCHY_JAVA) $(ARRAYS_JAVA) $(UNSAFE_JA
 	    -e '/sun.misc.VM.initializeOSEnvironment();/d' \
 	    -e '/sun.misc.VM.booted();/d' \
 	    $(SYSTEM_JAVA) > $(BUILD)/aosp-javac/java/lang/System.java
+	# ART stores the Class pointer in shadow$_klass_; mini-art keeps it on the
+	# host object, so getClass stays a native.
+	sed -e 's/public final Class<?> getClass() {/public final native Class<?> getClass(); private Class<?> unusedGetClass() {/' \
+	    $(OBJECT_JAVA) > $(BUILD)/aosp-javac/java/lang/Object.java
 	$(HOST_TOOLS)/jdk-overlay/bin/javac -Xlint:-options -source 8 -target 8 \
 		-cp $(BUILD)/framework-classes:$(BUILD)/javac-stubs -d $(BUILD)/lang-classes \
 		$(BUILD)/javac-stubs/src/java/lang/AbstractStringBuilder.java \
@@ -297,7 +316,7 @@ $(FRAMEWORK_DEX): $(FRAMEWORK_JAVA) $(HIERARCHY_JAVA) $(ARRAYS_JAVA) $(UNSAFE_JA
 		$(BUILD)/javac-stubs/src/java/lang/StringIndexOutOfBoundsException.java \
 		$(BUILD)/javac-stubs/src/java/lang/CaseMapper.java \
 		$(BUILD)/javac-stubs/src/java/lang/AndroidHardcodedSystemProperties.java \
-		$(OBJECT_JAVA) $(BUILD)/aosp-javac/java/lang/String.java \
+		$(BUILD)/aosp-javac/java/lang/Object.java $(BUILD)/aosp-javac/java/lang/String.java \
 		$(BUILD)/aosp-javac/java/lang/System.java
 	mkdir -p $(BUILD)/framework-classes/java/lang $(BUILD)/framework-classes/android/app \
 		$(BUILD)/framework-classes/android/content $(BUILD)/framework-classes/android/content/res \
@@ -309,15 +328,24 @@ $(FRAMEWORK_DEX): $(FRAMEWORK_JAVA) $(HIERARCHY_JAVA) $(ARRAYS_JAVA) $(UNSAFE_JA
 	$(HOST_TOOLS)/jdk-overlay/bin/javac -Xlint:-options -source 8 -target 8 \
 		-d $(BUILD)/framework-classes $(HIERARCHY_JAVA)
 	$(HOST_TOOLS)/jdk-overlay/bin/javac -Xlint:-options -source 8 -target 8 \
-		-d $(BUILD)/javac-stubs \
+		-cp $(BUILD)/framework-classes -d $(BUILD)/javac-stubs \
 		$(R_JAVA) \
 		$(TYPED_VALUE_JAVA) \
+		$(CONFIGURATION_JAVA) \
 		$(TYPED_ARRAY_JAVA) \
 		$(RESOURCES_JAVA) \
 		$(CONTEXT_JAVA) \
 		$(CONTEXT_WRAPPER_JAVA) \
 		$(CONTEXT_THEME_WRAPPER_JAVA) \
+		$(INTENT_JAVA) \
+		$(COMPONENT_NAME_JAVA) \
+		$(PACKAGE_MANAGER_JAVA) \
+		$(ACTIVITY_INFO_JAVA) \
+		$(APPLICATION_INFO_JAVA) \
 		$(APPLICATION_JAVA) \
+		$(FRAGMENT_JAVA) \
+		$(FRAGMENT_MANAGER_JAVA) \
+		$(FRAGMENT_TRANSACTION_JAVA) \
 		$(ACTIVITY_JAVA) \
 		$(VIEW_JAVA) \
 		$(VIEW_GROUP_JAVA) \
@@ -326,32 +354,47 @@ $(FRAMEWORK_DEX): $(FRAMEWORK_JAVA) $(HIERARCHY_JAVA) $(ARRAYS_JAVA) $(UNSAFE_JA
 		$(ATTRIBUTE_SET_JAVA) \
 		$(XML_ATTRIBUTE_SET_JAVA) \
 		$(LAYOUT_INFLATER_JAVA) \
+		$(WINDOW_JAVA) \
 		$(TEXTVIEW_JAVA) \
 		$(BUTTON_JAVA) \
 		$(LINEAR_LAYOUT_JAVA) \
 		$(FRAME_LAYOUT_JAVA) \
 		$(RELATIVE_LAYOUT_JAVA) \
 		$(TOAST_JAVA) \
+		$(PARCELABLE_JAVA) \
 		$(BUNDLE_JAVA)
 	cp $(BUILD)/javac-stubs/android/app/Activity.class \
 		$(BUILD)/javac-stubs/android/app/Activity\$$NonConfigurationInstances.class \
 		$(BUILD)/javac-stubs/android/app/Application.class \
+		$(BUILD)/javac-stubs/android/app/Fragment.class \
+		$(BUILD)/javac-stubs/android/app/FragmentManager.class \
+		$(BUILD)/javac-stubs/android/app/FragmentTransaction.class \
 		$(BUILD)/framework-classes/android/app/
 	mkdir -p $(BUILD)/framework-classes/android/content/res $(BUILD)/framework-classes/android
 	cp $(BUILD)/javac-stubs/android/R.class \
 		$(BUILD)/javac-stubs/android/R\$$attr.class \
 		$(BUILD)/javac-stubs/android/R\$$styleable.class \
 		$(BUILD)/framework-classes/android/
+	mkdir -p $(BUILD)/framework-classes/android/content/pm
 	cp $(BUILD)/javac-stubs/android/content/Context.class \
 		$(BUILD)/javac-stubs/android/content/ContextWrapper.class \
 		$(BUILD)/javac-stubs/android/content/ContextThemeWrapper.class \
+		$(BUILD)/javac-stubs/android/content/ComponentName.class \
+		$(BUILD)/javac-stubs/android/content/Intent.class \
 		$(BUILD)/framework-classes/android/content/
+	cp $(BUILD)/javac-stubs/android/content/pm/PackageManager.class \
+		$(BUILD)/javac-stubs/android/content/pm/PackageManager\$$NameNotFoundException.class \
+		$(BUILD)/javac-stubs/android/content/pm/ActivityInfo.class \
+		$(BUILD)/javac-stubs/android/content/pm/ApplicationInfo.class \
+		$(BUILD)/framework-classes/android/content/pm/
 	cp $(BUILD)/javac-stubs/android/content/res/Resources.class \
 		$(BUILD)/javac-stubs/android/content/res/Resources\$$Theme.class \
 		$(BUILD)/javac-stubs/android/content/res/TypedArray.class \
+		$(BUILD)/javac-stubs/android/content/res/Configuration.class \
 		$(BUILD)/framework-classes/android/content/res/
 	cp $(BUILD)/javac-stubs/android/view/View.class \
 		$(BUILD)/javac-stubs/android/view/View\$$OnClickListener.class \
+		$(BUILD)/javac-stubs/android/view/Window.class \
 		$(BUILD)/javac-stubs/android/view/ViewGroup.class \
 		$(BUILD)/javac-stubs/android/view/ViewGroup\$$LayoutParams.class \
 		$(BUILD)/javac-stubs/android/view/ViewGroup\$$MarginLayoutParams.class \
@@ -376,7 +419,8 @@ $(FRAMEWORK_DEX): $(FRAMEWORK_JAVA) $(HIERARCHY_JAVA) $(ARRAYS_JAVA) $(UNSAFE_JA
 		$(BUILD)/javac-stubs/android/widget/RelativeLayout.class \
 		$(BUILD)/javac-stubs/android/widget/Toast.class \
 		$(BUILD)/framework-classes/android/widget/
-	cp $(BUILD)/javac-stubs/android/os/Bundle.class $(BUILD)/framework-classes/android/os/
+	cp $(BUILD)/javac-stubs/android/os/Bundle.class $(BUILD)/javac-stubs/android/os/Parcelable.class \
+		$(BUILD)/framework-classes/android/os/
 	$(HOST_TOOLS)/jdk-overlay/bin/javac -Xlint:-options -source 8 -target 8 \
 		-d $(BUILD)/framework-classes $(CLASS_JAVA)
 	set -- $$(find $(BUILD)/framework-classes -name '*.class'); \

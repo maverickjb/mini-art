@@ -90,6 +90,27 @@ public final class TypedArray {
         return index >= 0 && index < mLength && mPresent[index];
     }
 
+    public int getResourceId(int index, int defValue) {
+        if (!hasValue(index)) {
+            return defValue;
+        }
+        return mInts[index];
+    }
+
+    public String getString(int index) {
+        if (!hasValue(index)) {
+            return null;
+        }
+        if (mTypes[index] == TYPE_RESOURCE && mResources != null) {
+            return mResources.getString(mInts[index]);
+        }
+        return null;
+    }
+
+    public CharSequence getText(int index) {
+        return getString(index);
+    }
+
     public int getColor(int index, int defValue) {
         if (!hasValue(index)) {
             return defValue;
@@ -159,6 +180,43 @@ public final class TypedArray {
             return (int) v;
         }
         return mInts[index];
+    }
+
+    public boolean getValue(int index, TypedValue outValue) {
+        if (!hasValue(index) || outValue == null) {
+            return false;
+        }
+        outValue.resourceId = 0;
+        outValue.string = null;
+        if (mTypes[index] == TYPE_RESOURCE) {
+            outValue.type = TypedValue.TYPE_REFERENCE;
+            outValue.data = mInts[index];
+            outValue.resourceId = mInts[index];
+            return true;
+        }
+        if (mTypes[index] == TYPE_BOOLEAN) {
+            outValue.type = TypedValue.TYPE_INT_BOOLEAN;
+            outValue.data = mInts[index] != 0 ? -1 : 0;
+            return true;
+        }
+        if (mTypes[index] == TYPE_DIMENSION) {
+            outValue.type = TypedValue.TYPE_DIMENSION;
+            outValue.data = mInts[index];
+            return true;
+        }
+        if (mTypes[index] == TYPE_FLOAT) {
+            outValue.type = TypedValue.TYPE_FLOAT;
+            outValue.data = Float.floatToIntBits(mFloats[index]);
+            return true;
+        }
+        if (mTypes[index] == TYPE_COLOR) {
+            outValue.type = TypedValue.TYPE_INT_COLOR_ARGB8;
+            outValue.data = mInts[index];
+            return true;
+        }
+        outValue.type = TypedValue.TYPE_INT_DEC;
+        outValue.data = mInts[index];
+        return true;
     }
 
     public int getIndexCount() {

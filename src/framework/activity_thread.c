@@ -1,5 +1,6 @@
 #include "framework.h"
 #include "java_object.h"
+#include "native/native_activity_internal.h"
 #include "platform_view.h"
 
 #include <stdio.h>
@@ -141,16 +142,53 @@ int activity_thread_launch(Runtime *rt, LoadedApk *loaded)
         fprintf(stderr, "failed to run %s.<init>\n", launcher);
         goto out;
     }
+    {
+        uint32_t theme = apk_activity_theme(apk);
+        ArtMethod *set_theme;
+
+        fprintf(stderr, "activity theme %#x\n", theme);
+        if (theme != 0) {
+            set_theme = runtime_resolve_virtual(rt, descriptor, "setTheme", "(I)V");
+            if (set_theme != NULL) {
+                memset(args, 0, sizeof(args));
+                args[0].l = activity;
+                args[1].i = (int32_t)theme;
+                if (runtime_invoke(rt, set_theme, args, NULL) != 0) {
+                    fprintf(stderr, "failed to apply activity theme\n");
+                    goto out;
+                }
+            }
+        }
+    }
     if (runtime_activity_set_application(rt, activity) != 0) {
         fprintf(stderr, "failed to set Application on %s\n", launcher);
         goto out;
     }
     fprintf(stderr, "call %s->onCreate(Landroid/os/Bundle;)V\n", descriptor);
+    memset(args, 0, sizeof(args));
+    args[0].l = activity;
     if (runtime_invoke(rt, on_create, args, NULL) != 0) {
         fprintf(stderr, "failed to run %s.onCreate\n", launcher);
         goto out;
     }
     rc = 0;
+    /*
+     * AppCompat setContentView adds the activity view after Window.setContentView
+     * has already mirrored the sub-decor. Rebind the live Java tree.
+     */
+    {
+        JValue content;
+
+        memset(&content, 0, sizeof(content));
+        if (java_object_get_field(activity, NULL, "mContentView", &content) == 0 &&
+            java_object_check(content.l)) {
+            PlatformView screen = platform_content_root();
+            if (screen != NULL) {
+                native_views_reset();
+                platform_sync_tree(rt, screen, content.l);
+            }
+        }
+    }
     /* Content view or toast-only apps (e.g. Hello) both need the UI loop. */
     if (native_activity_content_open() || platform_display_is_open()) {
         platform_run();

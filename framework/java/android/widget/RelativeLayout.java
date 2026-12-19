@@ -8,4 +8,12 @@ public class RelativeLayout extends ViewGroup {
     public RelativeLayout(Context context) {
         super(context);
     }
+
+    public RelativeLayout(Context context, android.util.AttributeSet attrs) {
+        super(context, attrs);
+    }
+
+    public RelativeLayout(Context context, android.util.AttributeSet attrs, int defStyleAttr) {
+        super(context, attrs, defStyleAttr);
+    }
 }
