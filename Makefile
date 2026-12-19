@@ -394,6 +394,7 @@ $(FRAMEWORK_DEX): $(FRAMEWORK_JAVA) $(HIERARCHY_JAVA) $(ARRAYS_JAVA) $(UNSAFE_JA
 		$(BUILD)/framework-classes/android/content/res/
 	cp $(BUILD)/javac-stubs/android/view/View.class \
 		$(BUILD)/javac-stubs/android/view/View\$$OnClickListener.class \
+		$(BUILD)/javac-stubs/android/view/View\$$MeasureSpec.class \
 		$(BUILD)/javac-stubs/android/view/Window.class \
 		$(BUILD)/javac-stubs/android/view/ViewGroup.class \
 		$(BUILD)/javac-stubs/android/view/ViewGroup\$$LayoutParams.class \

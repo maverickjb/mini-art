@@ -4,13 +4,23 @@ import android.content.Context;
 import android.content.res.Resources;
 
 /**
- * The {@code View(Context)} and {@code setBackgroundColor} path used by a
- * programmatically created widget. The rest of View stays out of this dex.
+ * View measurement and layout follow Android 9. The platform still mirrors
+ * the tree with LVGL Flex; this class stores the Java geometry contract.
  */
 public class View {
     public static final int VISIBLE = 0x00000000;
     public static final int INVISIBLE = 0x00000004;
     public static final int GONE = 0x00000008;
+
+    public static final int MEASURED_SIZE_MASK = 0x00ffffff;
+    public static final int MEASURED_STATE_MASK = 0xff000000;
+    public static final int MEASURED_STATE_TOO_SMALL = 0x01000000;
+
+    private static final int PFLAG_MEASURED_DIMENSION_SET = 0x00000800;
+    private static final int PFLAG_FORCE_LAYOUT = 0x00001000;
+    private static final int PFLAG_LAYOUT_REQUIRED = 0x00002000;
+    private static final int PFLAG3_IS_LAID_OUT = 0x4;
+    private static final int PFLAG3_MEASURE_NEEDED_BEFORE_LAYOUT = 0x8;
 
     public interface OnClickListener {
         void onClick(View v);
@@ -30,6 +40,17 @@ public class View {
     protected int mMinHeight;
     protected ViewGroup.LayoutParams mLayoutParams;
     protected OnClickListener mOnClickListener;
+
+    private int mPrivateFlags = PFLAG_FORCE_LAYOUT;
+    private int mPrivateFlags3;
+    private int mLeft;
+    private int mTop;
+    private int mRight;
+    private int mBottom;
+    private int mMeasuredWidth;
+    private int mMeasuredHeight;
+    private int mOldWidthMeasureSpec = Integer.MIN_VALUE;
+    private int mOldHeightMeasureSpec = Integer.MIN_VALUE;
 
     public View(Context context) {
         this.context = context;
@@ -279,27 +300,208 @@ public class View {
     }
 
     public boolean isLaidOut() {
-        return true;
+        return (mPrivateFlags3 & PFLAG3_IS_LAID_OUT) == PFLAG3_IS_LAID_OUT;
     }
 
     public boolean isInLayout() {
         return false;
     }
 
-    public int getWidth() {
-        return 0;
+    public final int getLeft() {
+        return mLeft;
     }
 
-    public int getHeight() {
-        return 0;
+    public final int getTop() {
+        return mTop;
     }
 
-    public int getMeasuredWidth() {
-        return 0;
+    public final int getRight() {
+        return mRight;
     }
 
-    public int getMeasuredHeight() {
-        return 0;
+    public final int getBottom() {
+        return mBottom;
+    }
+
+    public final int getWidth() {
+        return mRight - mLeft;
+    }
+
+    public final int getHeight() {
+        return mBottom - mTop;
+    }
+
+    public final int getMeasuredWidth() {
+        return mMeasuredWidth & MEASURED_SIZE_MASK;
+    }
+
+    public final int getMeasuredHeight() {
+        return mMeasuredHeight & MEASURED_SIZE_MASK;
+    }
+
+    public final int getMeasuredWidthAndState() {
+        return mMeasuredWidth;
+    }
+
+    public final int getMeasuredHeightAndState() {
+        return mMeasuredHeight;
+    }
+
+    /**
+     * Measure this view. The parent supplies the constraints; subclasses
+     * implement the measurement in {@link #onMeasure(int, int)}.
+     */
+    public final void measure(int widthMeasureSpec, int heightMeasureSpec) {
+        boolean forceLayout = (mPrivateFlags & PFLAG_FORCE_LAYOUT) == PFLAG_FORCE_LAYOUT;
+        boolean specChanged = widthMeasureSpec != mOldWidthMeasureSpec
+                || heightMeasureSpec != mOldHeightMeasureSpec;
+        if (forceLayout || specChanged) {
+            mPrivateFlags &= ~PFLAG_MEASURED_DIMENSION_SET;
+            onMeasure(widthMeasureSpec, heightMeasureSpec);
+            mPrivateFlags3 &= ~PFLAG3_MEASURE_NEEDED_BEFORE_LAYOUT;
+            if ((mPrivateFlags & PFLAG_MEASURED_DIMENSION_SET) != PFLAG_MEASURED_DIMENSION_SET) {
+                throw new IllegalStateException(getClass().getName()
+                        + "#onMeasure() did not set the measured dimension by calling"
+                        + " setMeasuredDimension()");
+            }
+            mPrivateFlags |= PFLAG_LAYOUT_REQUIRED;
+        }
+        mOldWidthMeasureSpec = widthMeasureSpec;
+        mOldHeightMeasureSpec = heightMeasureSpec;
+    }
+
+    /**
+     * Default measurement uses the suggested minimum, unless the MeasureSpec
+     * supplies a size. Subclasses override this and must call
+     * {@link #setMeasuredDimension(int, int)}.
+     */
+    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+        setMeasuredDimension(getDefaultSize(getSuggestedMinimumWidth(), widthMeasureSpec),
+                getDefaultSize(getSuggestedMinimumHeight(), heightMeasureSpec));
+    }
+
+    protected final void setMeasuredDimension(int measuredWidth, int measuredHeight) {
+        mMeasuredWidth = measuredWidth;
+        mMeasuredHeight = measuredHeight;
+        mPrivateFlags |= PFLAG_MEASURED_DIMENSION_SET;
+    }
+
+    public static int resolveSize(int size, int measureSpec) {
+        return resolveSizeAndState(size, measureSpec, 0) & MEASURED_SIZE_MASK;
+    }
+
+    public static int resolveSizeAndState(int size, int measureSpec, int childMeasuredState) {
+        int specMode = MeasureSpec.getMode(measureSpec);
+        int specSize = MeasureSpec.getSize(measureSpec);
+        int result;
+        switch (specMode) {
+        case MeasureSpec.AT_MOST:
+            if (specSize < size) {
+                result = specSize | MEASURED_STATE_TOO_SMALL;
+            } else {
+                result = size;
+            }
+            break;
+        case MeasureSpec.EXACTLY:
+            result = specSize;
+            break;
+        case MeasureSpec.UNSPECIFIED:
+        default:
+            result = size;
+            break;
+        }
+        return result | (childMeasuredState & MEASURED_STATE_MASK);
+    }
+
+    public static int getDefaultSize(int size, int measureSpec) {
+        int result = size;
+        int specMode = MeasureSpec.getMode(measureSpec);
+        int specSize = MeasureSpec.getSize(measureSpec);
+        switch (specMode) {
+        case MeasureSpec.UNSPECIFIED:
+            result = size;
+            break;
+        case MeasureSpec.AT_MOST:
+        case MeasureSpec.EXACTLY:
+            result = specSize;
+            break;
+        default:
+            break;
+        }
+        return result;
+    }
+
+    protected int getSuggestedMinimumHeight() {
+        return mMinHeight;
+    }
+
+    protected int getSuggestedMinimumWidth() {
+        return mMinWidth;
+    }
+
+    public void forceLayout() {
+        mPrivateFlags |= PFLAG_FORCE_LAYOUT;
+    }
+
+    /**
+     * Assign this view's frame, then let {@link #onLayout} place children.
+     * Coordinates are relative to the parent.
+     */
+    public void layout(int l, int t, int r, int b) {
+        if ((mPrivateFlags3 & PFLAG3_MEASURE_NEEDED_BEFORE_LAYOUT) != 0) {
+            onMeasure(mOldWidthMeasureSpec, mOldHeightMeasureSpec);
+            mPrivateFlags3 &= ~PFLAG3_MEASURE_NEEDED_BEFORE_LAYOUT;
+        }
+
+        boolean changed = setFrame(l, t, r, b);
+        if (changed || (mPrivateFlags & PFLAG_LAYOUT_REQUIRED) == PFLAG_LAYOUT_REQUIRED) {
+            onLayout(changed, l, t, r, b);
+            mPrivateFlags &= ~PFLAG_LAYOUT_REQUIRED;
+        }
+        mPrivateFlags &= ~PFLAG_FORCE_LAYOUT;
+        mPrivateFlags3 |= PFLAG3_IS_LAID_OUT;
+    }
+
+    protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+    }
+
+    protected boolean setFrame(int left, int top, int right, int bottom) {
+        if (mLeft == left && mTop == top && mRight == right && mBottom == bottom) {
+            return false;
+        }
+        mLeft = left;
+        mTop = top;
+        mRight = right;
+        mBottom = bottom;
+        return true;
+    }
+
+    /**
+     * A MeasureSpec packs a size and a constraint mode into one int.
+     * The parent passes these values to {@link View#measure(int, int)}.
+     */
+    public static class MeasureSpec {
+        private static final int MODE_SHIFT = 30;
+        private static final int MODE_MASK = 0x3 << MODE_SHIFT;
+
+        public static final int UNSPECIFIED = 0 << MODE_SHIFT;
+        public static final int EXACTLY = 1 << MODE_SHIFT;
+        public static final int AT_MOST = 2 << MODE_SHIFT;
+
+        public static int makeMeasureSpec(int size, int mode) {
+            return (size & ~MODE_MASK) | (mode & MODE_MASK);
+        }
+
+        public static int getMode(int measureSpec) {
+            return measureSpec & MODE_MASK;
+        }
+
+        public static int getSize(int measureSpec) {
+            return measureSpec & ~MODE_MASK;
+        }
+
+        private MeasureSpec() {
+        }
     }
 
     public void setSystemUiVisibility(int visibility) {
