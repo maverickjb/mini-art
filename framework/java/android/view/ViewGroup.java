@@ -1,12 +1,17 @@
 package android.view;
 
+import android.R;
 import android.content.Context;
+import android.content.res.TypedArray;
+import android.util.AttributeSet;
+import android.util.XmlAttributeSet;
 
 /**
  * Sole owner of the live View parent/child tree in mini-art ({@code mChildren}).
  * Inflate and the platform bridge must use {@link #addView}, {@link #getChildCount},
  * and {@link #getChildAt} — C must not keep a parallel child list.
- * Measure/layout stay out of this dex for now.
+ * Child measurement helpers live here. Group {@code onMeasure}/{@code onLayout}
+ * stay with each layout class.
  */
 public class ViewGroup extends View implements ViewParent {
     private static final int ARRAY_CAPACITY_INCREMENT = 12;
@@ -55,6 +60,7 @@ public class ViewGroup extends View implements ViewParent {
             this.topMargin = source.topMargin;
             this.rightMargin = source.rightMargin;
             this.bottomMargin = source.bottomMargin;
+            this.gravity = source.gravity;
         }
 
         public void setMargins(int left, int top, int right, int bottom) {
@@ -85,9 +91,16 @@ public class ViewGroup extends View implements ViewParent {
         if (child == null) {
             return;
         }
-        if (params != null) {
-            child.setLayoutParams(params);
+        if (params == null) {
+            params = child.getLayoutParams();
+            if (params == null) {
+                params = generateDefaultLayoutParams();
+            }
         }
+        if (!checkLayoutParams(params)) {
+            params = generateLayoutParams(params);
+        }
+        child.setLayoutParams(params);
         if (mChildren == null) {
             mChildren = new View[ARRAY_CAPACITY_INCREMENT];
         } else if (mChildrenCount >= mChildren.length) {
@@ -100,6 +113,7 @@ public class ViewGroup extends View implements ViewParent {
         mChildren[mChildrenCount] = child;
         mChildrenCount++;
         child.assignParent(this);
+        requestLayout();
     }
 
     public void removeView(View view) {
@@ -170,6 +184,156 @@ public class ViewGroup extends View implements ViewParent {
             return null;
         }
         return mChildren[index];
+    }
+
+    /**
+     * Measure every child that is not {@link #GONE}.
+     */
+    protected void measureChildren(int widthMeasureSpec, int heightMeasureSpec) {
+        for (int i = 0; i < mChildrenCount; i++) {
+            View child = mChildren[i];
+            if (child != null && child.getVisibility() != GONE) {
+                measureChild(child, widthMeasureSpec, heightMeasureSpec);
+            }
+        }
+    }
+
+    protected void measureChild(View child, int parentWidthMeasureSpec, int parentHeightMeasureSpec) {
+        LayoutParams lp = child.getLayoutParams();
+        int childWidthMeasureSpec = getChildMeasureSpec(parentWidthMeasureSpec,
+                mPaddingLeft + mPaddingRight, lp.width);
+        int childHeightMeasureSpec = getChildMeasureSpec(parentHeightMeasureSpec,
+                mPaddingTop + mPaddingBottom, lp.height);
+        child.measure(childWidthMeasureSpec, childHeightMeasureSpec);
+    }
+
+    protected void measureChildWithMargins(View child, int parentWidthMeasureSpec, int widthUsed,
+            int parentHeightMeasureSpec, int heightUsed) {
+        MarginLayoutParams lp = (MarginLayoutParams) child.getLayoutParams();
+        int childWidthMeasureSpec = getChildMeasureSpec(parentWidthMeasureSpec,
+                mPaddingLeft + mPaddingRight + lp.leftMargin + lp.rightMargin + widthUsed, lp.width);
+        int childHeightMeasureSpec = getChildMeasureSpec(parentHeightMeasureSpec,
+                mPaddingTop + mPaddingBottom + lp.topMargin + lp.bottomMargin + heightUsed, lp.height);
+        child.measure(childWidthMeasureSpec, childHeightMeasureSpec);
+    }
+
+    /**
+     * Combine this group's MeasureSpec with one child dimension.
+     */
+    public static int getChildMeasureSpec(int spec, int padding, int childDimension) {
+        int specMode = MeasureSpec.getMode(spec);
+        int specSize = MeasureSpec.getSize(spec);
+        int size = Math.max(0, specSize - padding);
+        int resultSize = 0;
+        int resultMode = 0;
+
+        switch (specMode) {
+        case MeasureSpec.EXACTLY:
+            if (childDimension >= 0) {
+                resultSize = childDimension;
+                resultMode = MeasureSpec.EXACTLY;
+            } else if (childDimension == LayoutParams.MATCH_PARENT) {
+                resultSize = size;
+                resultMode = MeasureSpec.EXACTLY;
+            } else if (childDimension == LayoutParams.WRAP_CONTENT) {
+                resultSize = size;
+                resultMode = MeasureSpec.AT_MOST;
+            }
+            break;
+        case MeasureSpec.AT_MOST:
+            if (childDimension >= 0) {
+                resultSize = childDimension;
+                resultMode = MeasureSpec.EXACTLY;
+            } else if (childDimension == LayoutParams.MATCH_PARENT) {
+                resultSize = size;
+                resultMode = MeasureSpec.AT_MOST;
+            } else if (childDimension == LayoutParams.WRAP_CONTENT) {
+                resultSize = size;
+                resultMode = MeasureSpec.AT_MOST;
+            }
+            break;
+        case MeasureSpec.UNSPECIFIED:
+            if (childDimension >= 0) {
+                resultSize = childDimension;
+                resultMode = MeasureSpec.EXACTLY;
+            } else if (childDimension == LayoutParams.MATCH_PARENT) {
+                resultSize = size;
+                resultMode = MeasureSpec.UNSPECIFIED;
+            } else if (childDimension == LayoutParams.WRAP_CONTENT) {
+                resultSize = size;
+                resultMode = MeasureSpec.UNSPECIFIED;
+            }
+            break;
+        default:
+            break;
+        }
+        return MeasureSpec.makeMeasureSpec(resultSize, resultMode);
+    }
+
+    /**
+     * Layout params for a child inflated into this group. Subclasses return
+     * their own {@link LayoutParams} type.
+     */
+    public LayoutParams generateLayoutParams(AttributeSet attrs) {
+        MarginLayoutParams lp = new MarginLayoutParams(readLayoutDimension(attrs, "layout_width"),
+                readLayoutDimension(attrs, "layout_height"));
+        readMarginLayoutParams(lp, attrs);
+        return lp;
+    }
+
+    protected LayoutParams generateDefaultLayoutParams() {
+        return new MarginLayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+    }
+
+    protected LayoutParams generateLayoutParams(LayoutParams p) {
+        if (p instanceof MarginLayoutParams) {
+            return new MarginLayoutParams((MarginLayoutParams) p);
+        }
+        return new MarginLayoutParams(p);
+    }
+
+    protected boolean checkLayoutParams(LayoutParams p) {
+        return p != null;
+    }
+
+    protected static int readLayoutDimension(AttributeSet attrs, String name) {
+        if (attrs == null) {
+            return LayoutParams.WRAP_CONTENT;
+        }
+        return attrs.getAttributeIntValue(null, name, LayoutParams.WRAP_CONTENT);
+    }
+
+    public void readMarginLayoutParams(MarginLayoutParams lp, AttributeSet attrs) {
+        if (lp == null || attrs == null || context == null) {
+            return;
+        }
+        TypedArray viewTa = context.obtainStyledAttributes(attrs, R.styleable.View, 0, 0);
+        int marginL = 0;
+        int marginT = 0;
+        int marginR = 0;
+        int marginB = 0;
+        if (viewTa.hasValue(R.styleable.View_layout_margin)) {
+            int margin = viewTa.getDimensionPixelSize(R.styleable.View_layout_margin, 0);
+            marginL = marginT = marginR = marginB = margin;
+        }
+        if (viewTa.hasValue(R.styleable.View_layout_marginLeft)) {
+            marginL = viewTa.getDimensionPixelSize(R.styleable.View_layout_marginLeft, marginL);
+        }
+        if (viewTa.hasValue(R.styleable.View_layout_marginTop)) {
+            marginT = viewTa.getDimensionPixelSize(R.styleable.View_layout_marginTop, marginT);
+        }
+        if (viewTa.hasValue(R.styleable.View_layout_marginRight)) {
+            marginR = viewTa.getDimensionPixelSize(R.styleable.View_layout_marginRight, marginR);
+        }
+        if (viewTa.hasValue(R.styleable.View_layout_marginBottom)) {
+            marginB = viewTa.getDimensionPixelSize(R.styleable.View_layout_marginBottom, marginB);
+        }
+        viewTa.recycle();
+        lp.setMargins(marginL, marginT, marginR, marginB);
+        if (attrs instanceof XmlAttributeSet
+                && ((XmlAttributeSet) attrs).hasAttribute("layout_gravity")) {
+            lp.gravity = attrs.getAttributeIntValue(null, "layout_gravity", -1);
+        }
     }
 
     @Override

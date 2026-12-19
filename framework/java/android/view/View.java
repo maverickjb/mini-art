@@ -85,6 +85,7 @@ public class View {
 
     public void setLayoutParams(ViewGroup.LayoutParams params) {
         mLayoutParams = params;
+        requestLayout();
     }
 
     public ViewGroup.LayoutParams getLayoutParams() {
@@ -116,6 +117,14 @@ public class View {
     }
 
     public void requestLayout() {
+        mPrivateFlags |= PFLAG_FORCE_LAYOUT;
+        if (mParent != null && !mParent.isLayoutRequested()) {
+            mParent.requestLayout();
+        }
+    }
+
+    public boolean isLayoutRequested() {
+        return (mPrivateFlags & PFLAG_FORCE_LAYOUT) == PFLAG_FORCE_LAYOUT;
     }
 
     public void setWillNotDraw(boolean willNotDraw) {

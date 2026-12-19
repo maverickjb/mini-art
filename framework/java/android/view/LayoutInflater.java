@@ -143,7 +143,7 @@ public class LayoutInflater {
             return mergeRoot;
         }
         View view = createViewFromTag(null, root.name, root.attrs);
-        applyAttributes(view, root.attrs);
+        applyAttributes(view, root.attrs, null);
         rInflate(root, view);
         return view;
     }
@@ -165,7 +165,7 @@ public class LayoutInflater {
                 continue;
             }
             View view = createViewFromTag(parent, child.name, child.attrs);
-            applyAttributes(view, child.attrs);
+            applyAttributes(view, child.attrs, parent);
             rInflate(child, view);
             if (parent instanceof ViewGroup) {
                 ((ViewGroup) parent).addView(view);
@@ -187,7 +187,7 @@ public class LayoutInflater {
             return;
         }
         view = inflate(layoutId, null);
-        applyAttributes(view, node.attrs);
+        applyAttributes(view, node.attrs, parent);
         /*
          * A merged include has no root size of its own. Keep the synthetic
          * parent match-parent so nested match-parent children stay visible.
@@ -312,6 +312,10 @@ public class LayoutInflater {
      * Apply decoded attrs through View / LayoutParams setters (not a frozen field bag).
      */
     public void applyAttributes(View view, AttributeSet attrs) {
+        applyAttributes(view, attrs, null);
+    }
+
+    public void applyAttributes(View view, AttributeSet attrs, View parent) {
         if (view == null || attrs == null) {
             return;
         }
@@ -393,44 +397,28 @@ public class LayoutInflater {
             view.setBackgroundColor(attrs.getAttributeIntValue(null, "background", 0));
         }
 
+        viewTa.recycle();
+
+        ViewGroup.LayoutParams params;
+        if (parent instanceof ViewGroup) {
+            params = ((ViewGroup) parent).generateLayoutParams(attrs);
+        } else {
+            params = rootLayoutParams(view, attrs);
+        }
+        view.setLayoutParams(params);
+    }
+
+    /** Root has no parent group, so it keeps margin params for the platform mirror. */
+    private static ViewGroup.LayoutParams rootLayoutParams(View view, AttributeSet attrs) {
         int width = attrs.getAttributeIntValue(null, "layout_width",
                 ViewGroup.LayoutParams.WRAP_CONTENT);
         int height = attrs.getAttributeIntValue(null, "layout_height",
                 ViewGroup.LayoutParams.WRAP_CONTENT);
-        int marginL = 0;
-        int marginT = 0;
-        int marginR = 0;
-        int marginB = 0;
-        if (viewTa.hasValue(R.styleable.View_layout_margin)) {
-            int m = viewTa.getDimensionPixelSize(R.styleable.View_layout_margin, 0);
-            marginL = marginT = marginR = marginB = m;
+        ViewGroup.MarginLayoutParams params = new ViewGroup.MarginLayoutParams(width, height);
+        if (view instanceof ViewGroup) {
+            ((ViewGroup) view).readMarginLayoutParams(params, attrs);
         }
-        if (viewTa.hasValue(R.styleable.View_layout_marginLeft)) {
-            marginL = viewTa.getDimensionPixelSize(R.styleable.View_layout_marginLeft, marginL);
-        }
-        if (viewTa.hasValue(R.styleable.View_layout_marginTop)) {
-            marginT = viewTa.getDimensionPixelSize(R.styleable.View_layout_marginTop, marginT);
-        }
-        if (viewTa.hasValue(R.styleable.View_layout_marginRight)) {
-            marginR = viewTa.getDimensionPixelSize(R.styleable.View_layout_marginRight, marginR);
-        }
-        if (viewTa.hasValue(R.styleable.View_layout_marginBottom)) {
-            marginB = viewTa.getDimensionPixelSize(R.styleable.View_layout_marginBottom, marginB);
-        }
-        viewTa.recycle();
-
-        ViewGroup.MarginLayoutParams params;
-        if (xmlAttrs != null && xmlAttrs.hasAttribute("layout_weight")) {
-            float weight = attrs.getAttributeFloatValue(null, "layout_weight", 0.0f);
-            params = new LinearLayout.LayoutParams(width, height, weight);
-        } else {
-            params = new ViewGroup.MarginLayoutParams(width, height);
-        }
-        params.setMargins(marginL, marginT, marginR, marginB);
-        if (xmlAttrs != null && xmlAttrs.hasAttribute("layout_gravity")) {
-            params.gravity = attrs.getAttributeIntValue(null, "layout_gravity", -1);
-        }
-        view.setLayoutParams(params);
+        return params;
     }
 
     private static String simpleName(String name) {

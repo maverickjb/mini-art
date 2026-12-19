@@ -1,6 +1,8 @@
 package android.widget;
 
 import android.content.Context;
+import android.util.AttributeSet;
+import android.util.XmlAttributeSet;
 import android.view.ViewGroup;
 
 /** Orientation-aware ViewGroup used by inflated linear layouts. */
@@ -13,7 +15,6 @@ public class LinearLayout extends ViewGroup {
 
     public static class LayoutParams extends ViewGroup.MarginLayoutParams {
         public float weight;
-        public int gravity = -1;
 
         public LayoutParams(int width, int height) {
             super(width, height);
@@ -30,6 +31,9 @@ public class LinearLayout extends ViewGroup {
 
         public LayoutParams(ViewGroup.MarginLayoutParams source) {
             super(source);
+            if (source instanceof LayoutParams) {
+                this.weight = ((LayoutParams) source).weight;
+            }
         }
     }
 
@@ -59,5 +63,41 @@ public class LinearLayout extends ViewGroup {
 
     public int getGravity() {
         return mGravity;
+    }
+
+    @Override
+    public LayoutParams generateLayoutParams(AttributeSet attrs) {
+        LayoutParams lp = new LayoutParams(readLayoutDimension(attrs, "layout_width"),
+                readLayoutDimension(attrs, "layout_height"));
+        readMarginLayoutParams(lp, attrs);
+        if (attrs instanceof XmlAttributeSet
+                && ((XmlAttributeSet) attrs).hasAttribute("layout_weight")) {
+            lp.weight = attrs.getAttributeFloatValue(null, "layout_weight", 0.0f);
+        }
+        return lp;
+    }
+
+    @Override
+    protected ViewGroup.LayoutParams generateDefaultLayoutParams() {
+        if (mOrientation == HORIZONTAL) {
+            return new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+        }
+        return new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+    }
+
+    @Override
+    protected ViewGroup.LayoutParams generateLayoutParams(ViewGroup.LayoutParams p) {
+        if (p instanceof LayoutParams) {
+            return new LayoutParams((LayoutParams) p);
+        }
+        if (p instanceof MarginLayoutParams) {
+            return new LayoutParams((MarginLayoutParams) p);
+        }
+        return new LayoutParams(p);
+    }
+
+    @Override
+    protected boolean checkLayoutParams(ViewGroup.LayoutParams p) {
+        return p instanceof LayoutParams;
     }
 }
