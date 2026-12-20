@@ -139,6 +139,7 @@ FRAMEWORK_JAVA := $(shell find framework/java third_party/aosp-libcore -name '*.
 	! -name 'Resources.java' ! -name 'TypedArray.java' ! -name 'R.java' ! -name 'TypedValue.java' \
 	! -name 'Class.java' ! -name 'View.java' ! -name 'ViewGroup.java' ! -name 'SurfaceView.java' \
 	! -name 'Gravity.java' ! -name 'LayoutInflater.java' ! -name 'Window.java' \
+	! -name 'ViewRootImpl.java' \
 	! -name 'Intent.java' \
 	! -name 'AttributeSet.java' ! -name 'XmlAttributeSet.java' \
 	! -name 'TextView.java' ! -name 'Button.java' ! -name 'Toast.java' ! -name 'Bundle.java' \
@@ -176,6 +177,7 @@ SURFACE_VIEW_JAVA := framework/java/android/view/SurfaceView.java
 GRAVITY_JAVA := framework/java/android/view/Gravity.java
 LAYOUT_INFLATER_JAVA := framework/java/android/view/LayoutInflater.java
 WINDOW_JAVA := framework/java/android/view/Window.java
+VIEW_ROOT_JAVA := framework/java/android/view/ViewRootImpl.java
 INTENT_JAVA := framework/java/android/content/Intent.java
 ATTRIBUTE_SET_JAVA := framework/java/android/util/AttributeSet.java
 XML_ATTRIBUTE_SET_JAVA := framework/java/android/util/XmlAttributeSet.java
@@ -188,7 +190,7 @@ TOAST_JAVA := framework/java/android/widget/Toast.java
 BUNDLE_JAVA := framework/java/android/os/Bundle.java
 PARCELABLE_JAVA := framework/java/android/os/Parcelable.java
 
-$(FRAMEWORK_DEX): $(FRAMEWORK_JAVA) $(HIERARCHY_JAVA) $(ARRAYS_JAVA) $(UNSAFE_JAVA) $(OBJECT_JAVA) $(STRING_JAVA) $(SYSTEM_JAVA) $(ACTIVITY_JAVA) $(APPLICATION_JAVA) $(FRAGMENT_JAVA) $(FRAGMENT_MANAGER_JAVA) $(FRAGMENT_TRANSACTION_JAVA) $(CONTEXT_JAVA) $(CONTEXT_WRAPPER_JAVA) $(CONTEXT_THEME_WRAPPER_JAVA) $(COMPONENT_NAME_JAVA) $(PACKAGE_MANAGER_JAVA) $(ACTIVITY_INFO_JAVA) $(APPLICATION_INFO_JAVA) $(RESOURCES_JAVA) $(TYPED_ARRAY_JAVA) $(R_JAVA) $(TYPED_VALUE_JAVA) $(CONFIGURATION_JAVA) $(CLASS_JAVA) $(VIEW_JAVA) $(VIEW_GROUP_JAVA) $(SURFACE_VIEW_JAVA) $(GRAVITY_JAVA) $(LAYOUT_INFLATER_JAVA) $(WINDOW_JAVA) $(INTENT_JAVA) $(ATTRIBUTE_SET_JAVA) $(XML_ATTRIBUTE_SET_JAVA) $(TEXTVIEW_JAVA) $(BUTTON_JAVA) $(LINEAR_LAYOUT_JAVA) $(FRAME_LAYOUT_JAVA) $(RELATIVE_LAYOUT_JAVA) $(TOAST_JAVA) $(BUNDLE_JAVA) $(PARCELABLE_JAVA) $(HOST_TOOLS)/jdk-overlay/bin/javac $(HOST_TOOLS)/r8.jar
+$(FRAMEWORK_DEX): $(FRAMEWORK_JAVA) $(HIERARCHY_JAVA) $(ARRAYS_JAVA) $(UNSAFE_JAVA) $(OBJECT_JAVA) $(STRING_JAVA) $(SYSTEM_JAVA) $(ACTIVITY_JAVA) $(APPLICATION_JAVA) $(FRAGMENT_JAVA) $(FRAGMENT_MANAGER_JAVA) $(FRAGMENT_TRANSACTION_JAVA) $(CONTEXT_JAVA) $(CONTEXT_WRAPPER_JAVA) $(CONTEXT_THEME_WRAPPER_JAVA) $(COMPONENT_NAME_JAVA) $(PACKAGE_MANAGER_JAVA) $(ACTIVITY_INFO_JAVA) $(APPLICATION_INFO_JAVA) $(RESOURCES_JAVA) $(TYPED_ARRAY_JAVA) $(R_JAVA) $(TYPED_VALUE_JAVA) $(CONFIGURATION_JAVA) $(CLASS_JAVA) $(VIEW_JAVA) $(VIEW_GROUP_JAVA) $(SURFACE_VIEW_JAVA) $(GRAVITY_JAVA) $(LAYOUT_INFLATER_JAVA) $(WINDOW_JAVA) $(VIEW_ROOT_JAVA) $(INTENT_JAVA) $(ATTRIBUTE_SET_JAVA) $(XML_ATTRIBUTE_SET_JAVA) $(TEXTVIEW_JAVA) $(BUTTON_JAVA) $(LINEAR_LAYOUT_JAVA) $(FRAME_LAYOUT_JAVA) $(RELATIVE_LAYOUT_JAVA) $(TOAST_JAVA) $(BUNDLE_JAVA) $(PARCELABLE_JAVA) $(HOST_TOOLS)/jdk-overlay/bin/javac $(HOST_TOOLS)/r8.jar
 	rm -rf $(BUILD)/framework-classes $(BUILD)/aosp-javac $(BUILD)/javac-stubs $(BUILD)/lang-classes
 	mkdir -p $(BUILD)/framework-classes $(BUILD)/aosp-javac/java/lang $(BUILD)/aosp-javac/sun/misc \
 		$(BUILD)/javac-stubs/src/dalvik/system $(BUILD)/javac-stubs/src/sun/reflect \
@@ -355,6 +357,7 @@ $(FRAMEWORK_DEX): $(FRAMEWORK_JAVA) $(HIERARCHY_JAVA) $(ARRAYS_JAVA) $(UNSAFE_JA
 		$(XML_ATTRIBUTE_SET_JAVA) \
 		$(LAYOUT_INFLATER_JAVA) \
 		$(WINDOW_JAVA) \
+		$(VIEW_ROOT_JAVA) \
 		$(TEXTVIEW_JAVA) \
 		$(BUTTON_JAVA) \
 		$(LINEAR_LAYOUT_JAVA) \
@@ -405,6 +408,7 @@ $(FRAMEWORK_DEX): $(FRAMEWORK_JAVA) $(HIERARCHY_JAVA) $(ARRAYS_JAVA) $(UNSAFE_JA
 		$(BUILD)/javac-stubs/android/view/LayoutInflater\$$InflateNode.class \
 		$(BUILD)/javac-stubs/android/view/LayoutInflater\$$Factory.class \
 		$(BUILD)/javac-stubs/android/view/LayoutInflater\$$Factory2.class \
+		$(BUILD)/javac-stubs/android/view/ViewRootImpl.class \
 		$(BUILD)/framework-classes/android/view/
 	mkdir -p $(BUILD)/framework-classes/android/util
 	cp $(BUILD)/javac-stubs/android/util/AttributeSet.class \

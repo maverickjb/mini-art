@@ -261,6 +261,85 @@ static int surface_created(Runtime *rt, JavaObject *view)
     return runtime_invoke(rt, method, args, &result);
 }
 
+/* Window used by the current display path. Density is 1, so these are layout px. */
+enum { CONTENT_WIDTH = 480, CONTENT_HEIGHT = 800 };
+
+static int field_int(const JavaObject *object, const char *name, int32_t *out)
+{
+    JValue stored;
+
+    memset(&stored, 0, sizeof(stored));
+    if (java_object_get_field(object, NULL, name, &stored) != 0) {
+        return -1;
+    }
+    *out = stored.i;
+    return 0;
+}
+
+static void log_java_frames(Runtime *rt, JavaObject *view)
+{
+    int32_t left = 0;
+    int32_t top = 0;
+    int32_t right = 0;
+    int32_t bottom = 0;
+    int32_t measured_width = 0;
+    int32_t measured_height = 0;
+    int32_t count = 0;
+    int32_t i;
+    const char *class_desc;
+
+    if (rt == NULL || !java_object_check(view)) {
+        return;
+    }
+    class_desc = java_object_class(view);
+    field_int(view, "mLeft", &left);
+    field_int(view, "mTop", &top);
+    field_int(view, "mRight", &right);
+    field_int(view, "mBottom", &bottom);
+    field_int(view, "mMeasuredWidth", &measured_width);
+    field_int(view, "mMeasuredHeight", &measured_height);
+    fprintf(stderr, "java frame %s %d,%d-%d,%d measured %dx%d\n",
+            class_desc != NULL ? class_desc : "?", left, top, right, bottom,
+            measured_width & 0x00ffffff, measured_height & 0x00ffffff);
+    if (class_desc == NULL ||
+        runtime_is_assignable(rt, class_desc, "Landroid/view/ViewGroup;") == 0) {
+        return;
+    }
+    if (view_group_child_count(rt, view, &count) != 0) {
+        return;
+    }
+    for (i = 0; i < count; i++) {
+        log_java_frames(rt, view_group_child_at(rt, view, i));
+    }
+}
+
+void native_layout_content(Runtime *rt, JavaObject *root)
+{
+    ArtMethod *method;
+    JValue args[3];
+
+    if (rt == NULL || !java_object_check(root)) {
+        return;
+    }
+    method = runtime_find_method(rt, "Landroid/view/ViewRootImpl;", "performTraversals",
+                                 "(Landroid/view/View;II)V");
+    if (method == NULL) {
+        fprintf(stderr, "java traversal missing ViewRootImpl.performTraversals\n");
+        return;
+    }
+    memset(args, 0, sizeof(args));
+    args[0].l = root;
+    args[1].i = CONTENT_WIDTH;
+    args[2].i = CONTENT_HEIGHT;
+    fprintf(stderr, "java traversal %dx%d %s\n", CONTENT_WIDTH, CONTENT_HEIGHT,
+            java_object_class(root));
+    if (runtime_invoke(rt, method, args, NULL) != 0) {
+        fprintf(stderr, "java traversal failed\n");
+        return;
+    }
+    log_java_frames(rt, root);
+}
+
 static int native_set_content_view_object(Runtime *rt, const JValue *args, uint32_t argc,
                                           JValue *result)
 {
@@ -277,6 +356,7 @@ static int native_set_content_view_object(Runtime *rt, const JValue *args, uint3
         return -1;
     }
     platform_sync_tree(rt, screen, args[1].l);
+    native_layout_content(rt, args[1].l);
     native_activity_mark_content_open();
     memset(&stored, 0, sizeof(stored));
     stored.l = args[1].l;

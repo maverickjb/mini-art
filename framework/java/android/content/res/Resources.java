@@ -1,6 +1,7 @@
 package android.content.res;
 
 import android.util.AttributeSet;
+import android.util.DisplayMetrics;
 import android.util.TypedValue;
 import android.util.XmlAttributeSet;
 
@@ -12,6 +13,7 @@ import android.util.XmlAttributeSet;
 public class Resources {
     private static Resources sSystem;
     private final Theme mTheme;
+    private final DisplayMetrics mMetrics = new DisplayMetrics();
     /** Cached by the native getConfiguration path. */
     Configuration configuration;
 
@@ -28,6 +30,10 @@ public class Resources {
 
     public Theme getTheme() {
         return mTheme;
+    }
+
+    public DisplayMetrics getDisplayMetrics() {
+        return mMetrics;
     }
 
     /** Fresh Theme instance (e.g. ContextThemeWrapper); starts from framework defaults. */

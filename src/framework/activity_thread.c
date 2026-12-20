@@ -186,6 +186,7 @@ int activity_thread_launch(Runtime *rt, LoadedApk *loaded)
             if (screen != NULL) {
                 native_views_reset();
                 platform_sync_tree(rt, screen, content.l);
+                native_layout_content(rt, content.l);
             }
         }
     }

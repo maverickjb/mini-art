@@ -17,6 +17,11 @@ char *native_views_text_utf8(const JavaObject *object);
 void platform_sync_tree(Runtime *rt, void *parent, JavaObject *root);
 /* Push one mapped view's display fields (text/color) after Java mutate + invalidate. */
 void platform_sync_view_display(JavaObject *view);
+/*
+ * Ask Java to measure and layout the mirrored content root, then log the
+ * resulting frames. C does not compute those frames.
+ */
+void native_layout_content(Runtime *rt, JavaObject *root);
 
 int native_register_inflate(Runtime *rt);
 int native_register_content(Runtime *rt);
