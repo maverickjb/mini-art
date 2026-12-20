@@ -15,6 +15,7 @@ public class View {
     public static final int MEASURED_SIZE_MASK = 0x00ffffff;
     public static final int MEASURED_STATE_MASK = 0xff000000;
     public static final int MEASURED_STATE_TOO_SMALL = 0x01000000;
+    public static final int MEASURED_HEIGHT_STATE_SHIFT = 16;
 
     private static final int PFLAG_MEASURED_DIMENSION_SET = 0x00000800;
     private static final int PFLAG_FORCE_LAYOUT = 0x00001000;
@@ -175,6 +176,14 @@ public class View {
 
     public android.graphics.drawable.Drawable getBackground() {
         return null;
+    }
+
+    public android.graphics.drawable.Drawable getForeground() {
+        return null;
+    }
+
+    public boolean isForegroundInsidePadding() {
+        return true;
     }
 
     public int[] getDrawableState() {
