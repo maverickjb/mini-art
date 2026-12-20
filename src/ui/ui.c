@@ -458,6 +458,16 @@ void ui_content_set_background(void *obj, uint32_t argb)
     lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
 }
 
+void ui_content_set_radius(void *obj, float radius)
+{
+    lv_obj_t *box = obj;
+
+    if (box == NULL || radius < 0.0f) {
+        return;
+    }
+    lv_obj_set_style_radius(box, (int32_t)radius, 0);
+}
+
 void *ui_content_label_styled(void *parent, const char *text, uint32_t argb, float size, int gravity)
 {
     lv_obj_t *label;

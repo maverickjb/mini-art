@@ -62,6 +62,33 @@ public class Resources {
         return FrameworkResources.defaultColor(id);
     }
 
+    /**
+     * Color from a resolved TypedValue. Color-state-list XML uses the default
+     * state; a drawable id is never treated as a color.
+     */
+    public int resolveColor(TypedValue value) {
+        int fallback;
+
+        if (value == null) {
+            return 0;
+        }
+        if (value.type >= TypedValue.TYPE_INT_COLOR_ARGB8
+                && value.type <= TypedValue.TYPE_INT_COLOR_RGB4) {
+            return value.data;
+        }
+        fallback = FrameworkResources.defaultColor(value.resourceId);
+        if (fallback != 0) {
+            return fallback;
+        }
+        if (value.type == TypedValue.TYPE_REFERENCE && value.data != 0) {
+            TypedValue resolved = new TypedValue();
+            if (resolveValue(value.data, resolved, true)) {
+                return resolveColor(resolved);
+            }
+        }
+        return 0;
+    }
+
     /** Resolve {@code @dimen} to px float (density 1 until DisplayMetrics exists). */
     public float getDimension(int id) {
         TypedValue value = new TypedValue();
@@ -91,6 +118,9 @@ public class Resources {
 
     public android.graphics.drawable.Drawable getDrawable(int id, Theme theme) {
         TypedValue value = new TypedValue();
+        android.view.LayoutInflater.InflateNode node;
+        android.graphics.drawable.Drawable inflated;
+
         if (!resolveValue(id, value, true)) {
             return new android.graphics.drawable.ColorDrawable(0);
         }
@@ -98,10 +128,36 @@ public class Resources {
                 && value.type <= TypedValue.TYPE_INT_COLOR_RGB4) {
             return new android.graphics.drawable.ColorDrawable(value.data);
         }
-        /* XML drawables are not inflated yet. Keep the platform vector class name
+        if (FrameworkResources.isFrameworkDrawable(id)) {
+            inflated = android.graphics.drawable.DrawableInflater.inflateFramework(id, this,
+                    theme != null ? theme : mTheme);
+            if (inflated != null) {
+                android.util.Log.i("Drawable", "id=" + id
+                        + " tag=framework"
+                        + " color=" + inflated.getResolvedColor()
+                        + " radius=" + (int) inflated.getResolvedCornerRadius());
+                return inflated;
+            }
+        }
+        node = decodeXml(id);
+        if (node != null && node.name != null && !"vector".equals(node.name)) {
+            inflated = android.graphics.drawable.DrawableInflater.inflate(node, this,
+                    theme != null ? theme : mTheme);
+            if (inflated != null) {
+                android.util.Log.i("Drawable", "id=" + id
+                        + " tag=" + node.name
+                        + " color=" + inflated.getResolvedColor()
+                        + " radius=" + (int) inflated.getResolvedCornerRadius());
+                return inflated;
+            }
+        }
+        /* Vector XML and unknown drawables keep the platform vector class name
          * so AppCompat's startup VectorDrawableCompat check can succeed. */
         return new android.graphics.drawable.VectorDrawable();
     }
+
+    /** Decode a compiled drawable XML resource into an inflate tree. */
+    native android.view.LayoutInflater.InflateNode decodeXml(int id);
 
     /**
      * Look up one APK resource value. Framework ids are resolved in Java.
@@ -249,8 +305,8 @@ public class Resources {
                     return true;
                 }
             }
-            if (mAppliedCount == 0) {
-                return lookupStyleTree(FrameworkResources.THEME_MATERIAL_LIGHT, attrId, outValue);
+            if (lookupStyleTree(FrameworkResources.THEME_MATERIAL_LIGHT, attrId, outValue)) {
+                return true;
             }
             return false;
         }
@@ -291,6 +347,7 @@ public class Resources {
             logResolved("windowBackground", android.R.attr.windowBackground);
             logResolved("textColorPrimary", android.R.attr.textColorPrimary);
             logResolved("colorButtonNormal", android.R.attr.colorButtonNormal);
+            logResolved("buttonCornerRadius", android.R.attr.buttonCornerRadius);
             logResolved("buttonStyle", android.R.attr.buttonStyle);
         }
 
@@ -372,7 +429,7 @@ public class Resources {
          */
         public TypedArray obtainStyledAttributes(AttributeSet set, int[] attrs, int defStyleAttr,
                 int defStyleRes) {
-            TypedArray array = new TypedArray(mResources, attrs);
+            TypedArray array = new TypedArray(mResources, attrs, this);
             int xmlStyle = 0;
             int defStyle = defStyleRes;
             if (attrs == null) {

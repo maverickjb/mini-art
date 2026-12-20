@@ -71,6 +71,57 @@ static int view_is_text_view(Runtime *rt, const char *class_desc)
            runtime_is_assignable(rt, class_desc, "Landroid/widget/TextView;") != 0;
 }
 
+static int invoke_virtual(Runtime *rt, JavaObject *object, const char *name, const char *proto,
+                          JValue *result)
+{
+    ArtMethod *method;
+    JValue args[1];
+
+    if (rt == NULL || !java_object_check(object)) {
+        return -1;
+    }
+    method = runtime_resolve_virtual(rt, java_object_class(object), name, proto);
+    if (method == NULL) {
+        method = runtime_find_method(rt, java_object_class(object), name, proto);
+    }
+    if (method == NULL) {
+        return -1;
+    }
+    memset(args, 0, sizeof(args));
+    args[0].l = object;
+    return runtime_invoke(rt, method, args, result);
+}
+
+/* AppCompat tints the installed drawable after View construction. */
+static void refresh_view_background(Runtime *rt, JavaObject *view)
+{
+    JValue background;
+    JValue color;
+    JValue radius;
+    JValue stored;
+
+    memset(&background, 0, sizeof(background));
+    if (invoke_virtual(rt, view, "getBackground", "()Landroid/graphics/drawable/Drawable;",
+                       &background) != 0 ||
+        !java_object_check(background.l)) {
+        return;
+    }
+    invoke_virtual(rt, view, "applyBackgroundDrawable", "()V", NULL);
+    memset(&color, 0, sizeof(color));
+    memset(&radius, 0, sizeof(radius));
+    if (invoke_virtual(rt, background.l, "getResolvedColor", "()I", &color) == 0 && color.i != 0) {
+        memset(&stored, 0, sizeof(stored));
+        stored.i = color.i;
+        java_object_set_field(view, NULL, "backgroundColor", stored);
+    }
+    if (invoke_virtual(rt, background.l, "getResolvedCornerRadius", "()F", &radius) == 0 &&
+        radius.f > 0.0f) {
+        memset(&stored, 0, sizeof(stored));
+        stored.f = radius.f;
+        java_object_set_field(view, NULL, "cornerRadius", stored);
+    }
+}
+
 static int field_int(const JavaObject *object, const char *name, int32_t *out)
 {
     JValue link;
@@ -101,7 +152,7 @@ static void sync_leaf(Runtime *rt, PlatformView parent, JavaObject *view, const 
 {
     PlatformView widget;
     uint32_t color;
-    uint32_t background;
+    uint32_t background = 0;
     float size;
     int gravity;
     int has_background;
@@ -110,6 +161,7 @@ static void sync_leaf(Runtime *rt, PlatformView parent, JavaObject *view, const 
 
     if (view_is_button(rt, class_desc)) {
         widget = platform_view_create_button(parent, text, view);
+        refresh_view_background(rt, view);
         /* Mirror only colors Java actually wrote (AttributeSet / style bag). */
         if (text_view_style(view, &color, &size, &gravity, &background, &has_background)) {
             if (color != 0) {
@@ -120,6 +172,16 @@ static void sync_leaf(Runtime *rt, PlatformView parent, JavaObject *view, const 
             }
             if (has_background) {
                 platform_view_set_bg_color(widget, background);
+            }
+        }
+        {
+            JValue radius;
+            memset(&radius, 0, sizeof(radius));
+            if (java_object_get_field(view, NULL, "cornerRadius", &radius) == 0 && radius.f > 0.0f) {
+                platform_view_set_radius(widget, radius.f);
+                fprintf(stderr, "button background %#x radius=%g\n", background, (double)radius.f);
+            } else if (has_background) {
+                fprintf(stderr, "button background %#x\n", background);
             }
         }
         apply_view_padding(widget, view);
@@ -264,6 +326,18 @@ void platform_sync_view_display(JavaObject *view)
         memset(&stored, 0, sizeof(stored));
         if (java_object_get_field(view, NULL, "textSize", &stored) == 0 && stored.f > 0.0f) {
             platform_view_set_text_size(widget, stored.f);
+        }
+    }
+    if (java_object_has_field(view, NULL, "backgroundColor")) {
+        memset(&stored, 0, sizeof(stored));
+        if (java_object_get_field(view, NULL, "backgroundColor", &stored) == 0 && stored.i != 0) {
+            platform_view_set_bg_color(widget, (uint32_t)stored.i);
+        }
+    }
+    if (java_object_has_field(view, NULL, "cornerRadius")) {
+        memset(&stored, 0, sizeof(stored));
+        if (java_object_get_field(view, NULL, "cornerRadius", &stored) == 0 && stored.f > 0.0f) {
+            platform_view_set_radius(widget, stored.f);
         }
     }
 }

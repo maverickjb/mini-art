@@ -18,4 +18,9 @@ public class ColorDrawable extends Drawable {
     public void setColor(int color) {
         mColor = color;
     }
+
+    @Override
+    public int getResolvedColor() {
+        return mTintColor != 0 ? mTintColor : mColor;
+    }
 }

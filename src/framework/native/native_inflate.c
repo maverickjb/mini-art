@@ -670,6 +670,45 @@ static int native_layout_inflate(Runtime *rt, const JValue *args, uint32_t argc,
     return 0;
 }
 
+/* Decode compiled drawable XML into an InflateNode tree. Java owns inflation. */
+static int native_resources_decode_xml(Runtime *rt, const JValue *args, uint32_t argc,
+                                       JValue *result)
+{
+    uint32_t id;
+    const char *path;
+    uint8_t *xml = NULL;
+    size_t xml_size = 0;
+    XmlView *root = NULL;
+    JavaObject *node;
+
+    if (argc < 2 || result == NULL || native_activity_apk() == NULL) {
+        return -1;
+    }
+    memset(result, 0, sizeof(*result));
+    id = (uint32_t)args[1].i;
+    path = runtime_resource_string(rt, id);
+    if (path == NULL || strncmp(path, "res/", 4) != 0) {
+        fprintf(stderr, "Resources.decodeXml %#x missing path\n", id);
+        return 0;
+    }
+    if (apk_read_entry(native_activity_apk(), path, &xml, &xml_size) != 0 ||
+        binary_xml_views(xml, xml_size, &root) != 0) {
+        fprintf(stderr, "Resources.decodeXml failed %s\n", path);
+        free(xml);
+        return 0;
+    }
+    free(xml);
+    node = inflate_node_from_xml(rt, root);
+    xml_view_free(root);
+    if (node == NULL) {
+        fprintf(stderr, "Resources.decodeXml tree failed %s\n", path);
+        return 0;
+    }
+    fprintf(stderr, "Resources.decodeXml %#x %s\n", id, path);
+    result->l = node;
+    return 0;
+}
+
 int native_register_inflate(Runtime *rt)
 {
     static const struct NativeBinding rows[] = {
@@ -678,6 +717,8 @@ int native_register_inflate(Runtime *rt)
         {"Landroid/view/LayoutInflater;", "createViewFromClass",
          "(Ljava/lang/String;Landroid/content/Context;Landroid/util/AttributeSet;)Landroid/view/View;",
          native_create_view_from_class},
+        {"Landroid/content/res/Resources;", "decodeXml",
+         "(I)Landroid/view/LayoutInflater$InflateNode;", native_resources_decode_xml},
     };
 
     return native_bind(rt, rows, sizeof(rows) / sizeof(rows[0]));

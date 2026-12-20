@@ -66,6 +66,11 @@ void platform_view_set_bg_color(PlatformView view, uint32_t argb)
     ui_content_set_background(view, argb);
 }
 
+void platform_view_set_radius(PlatformView view, float radius)
+{
+    ui_content_set_radius(view, radius);
+}
+
 void platform_view_set_padding(PlatformView view, int left, int top, int right, int bottom)
 {
     ui_content_set_padding(view, left, top, right, bottom);

@@ -365,7 +365,7 @@ public class LayoutInflater {
                 linear.setWeightSum(attrs.getAttributeFloatValue(null, "weightSum", -1.0f));
             }
             if (xmlAttrs != null && xmlAttrs.hasAttribute("background")) {
-                view.setBackgroundColor(attrs.getAttributeIntValue(null, "background", 0));
+                applyBackgroundAttribute(view, attrs, theme, 0);
             }
         } else if (view instanceof TextView) {
             TextView textView = (TextView) view;
@@ -392,12 +392,19 @@ public class LayoutInflater {
             if (a.hasValue(R.styleable.TextView_textAllCaps)) {
                 textView.setAllCaps(a.getBoolean(R.styleable.TextView_textAllCaps, false));
             }
-            if (a.hasValue(R.styleable.TextView_background)) {
-                view.setBackgroundColor(a.getColor(R.styleable.TextView_background, 0));
+            if (view.getBackground() != null) {
+                /* Constructor already installed the drawable; AppCompat may have tinted it. */
+                view.applyBackgroundDrawable();
+            } else if (a.hasValue(R.styleable.TextView_background)) {
+                android.graphics.drawable.Drawable background =
+                        a.getDrawable(R.styleable.TextView_background);
+                if (background != null) {
+                    view.setBackgroundDrawable(background);
+                }
             }
             a.recycle();
         } else if (xmlAttrs != null && xmlAttrs.hasAttribute("background")) {
-            view.setBackgroundColor(attrs.getAttributeIntValue(null, "background", 0));
+            applyBackgroundAttribute(view, attrs, theme, 0);
         }
 
         viewTa.recycle();
@@ -409,6 +416,17 @@ public class LayoutInflater {
             params = rootLayoutParams(view, attrs);
         }
         view.setLayoutParams(params);
+    }
+
+    private void applyBackgroundAttribute(View view, AttributeSet attrs, Resources.Theme theme,
+            int defStyleAttr) {
+        TypedArray styled = theme.obtainStyledAttributes(attrs, new int[] { R.attr.background },
+                defStyleAttr, 0);
+        android.graphics.drawable.Drawable background = styled.getDrawable(0);
+        if (background != null) {
+            view.setBackgroundDrawable(background);
+        }
+        styled.recycle();
     }
 
     /** Root has no parent group, so it keeps margin params for the platform mirror. */

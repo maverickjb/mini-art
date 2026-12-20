@@ -30,6 +30,7 @@ void platform_view_set_text(PlatformView view, const char *text);
 void platform_view_set_text_color(PlatformView view, uint32_t argb);
 void platform_view_set_text_size(PlatformView view, float size);
 void platform_view_set_bg_color(PlatformView view, uint32_t argb);
+void platform_view_set_radius(PlatformView view, float radius);
 void platform_view_set_padding(PlatformView view, int left, int top, int right, int bottom);
 void platform_view_set_min_size(PlatformView view, int min_width, int min_height);
 /* width/height: MATCH_PARENT (-1), WRAP_CONTENT (-2), or px. Flex path only. */

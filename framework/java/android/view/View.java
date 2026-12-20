@@ -31,7 +31,9 @@ public class View {
     protected ViewParent mParent;
     protected int mVisibility;
     protected int backgroundColor;
+    protected float cornerRadius = -1.0f;
     protected android.graphics.drawable.Drawable mBackground;
+    protected android.content.res.ColorStateList mBackgroundTintList;
     protected int mID;
     protected Object mTag;
     protected int mPaddingLeft;
@@ -64,6 +66,30 @@ public class View {
 
     public View(Context context, android.util.AttributeSet attrs, int defStyleAttr) {
         this(context, attrs);
+        applyBackgroundFromAttributes(attrs, defStyleAttr);
+    }
+
+    /**
+     * AOSP View reads {@code android:background} from the AttributeSet / default
+     * style and installs that drawable. AppCompat then tints the installed
+     * background; a drawable id must not be treated as a color.
+     */
+    private void applyBackgroundFromAttributes(android.util.AttributeSet attrs, int defStyleAttr) {
+        android.content.res.TypedArray styled;
+        android.graphics.drawable.Drawable background;
+
+        if (context == null) {
+            return;
+        }
+        styled = context.obtainStyledAttributes(attrs, new int[] { android.R.attr.background },
+                defStyleAttr, 0);
+        if (styled.hasValue(0)) {
+            background = styled.getDrawable(0);
+            if (background != null) {
+                setBackgroundDrawable(background);
+            }
+        }
+        styled.recycle();
     }
 
     public void setBackgroundColor(int color) {
@@ -172,9 +198,48 @@ public class View {
 
     public void setBackgroundDrawable(android.graphics.drawable.Drawable background) {
         mBackground = background;
-        if (background instanceof android.graphics.drawable.ColorDrawable) {
-            setBackgroundColor(((android.graphics.drawable.ColorDrawable) background).getColor());
+        if (mBackgroundTintList != null && background != null) {
+            background.setTintList(mBackgroundTintList);
         }
+        applyBackgroundDrawable();
+    }
+
+    public void setBackgroundTintList(android.content.res.ColorStateList tint) {
+        mBackgroundTintList = tint;
+        if (mBackground != null) {
+            mBackground.setTintList(tint);
+            applyBackgroundDrawable();
+        }
+    }
+
+    public void setBackgroundTintMode(android.graphics.PorterDuff.Mode tintMode) {
+        if (mBackground != null) {
+            mBackground.setTintMode(tintMode);
+        }
+    }
+
+    public android.content.res.ColorStateList getBackgroundTintList() {
+        return mBackgroundTintList;
+    }
+
+    /** Copy the resolved drawable fill and corner radius onto this view. */
+    public void applyBackgroundDrawable() {
+        int color;
+        float radius;
+
+        if (mBackground == null) {
+            return;
+        }
+        color = mBackground.getResolvedColor();
+        radius = mBackground.getResolvedCornerRadius();
+        if (color != 0) {
+            backgroundColor = color;
+        }
+        if (radius > 0.0f) {
+            cornerRadius = radius;
+        }
+        android.util.Log.i("Drawable", "background color=" + backgroundColor
+                + " radius=" + (int) cornerRadius);
     }
 
     public void setBackgroundResource(int resid) {

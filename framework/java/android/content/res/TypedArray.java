@@ -8,6 +8,7 @@ import android.util.TypedValue;
  */
 public final class TypedArray {
     private final Resources mResources;
+    private final Resources.Theme mTheme;
     private final int[] mAttrs;
     private final int[] mTypes;
     private final int[] mInts;
@@ -26,7 +27,12 @@ public final class TypedArray {
     static final int TYPE_STRING = 7;
 
     TypedArray(Resources resources, int[] attrs) {
+        this(resources, attrs, null);
+    }
+
+    TypedArray(Resources resources, int[] attrs, Resources.Theme theme) {
         mResources = resources;
+        mTheme = theme;
         mAttrs = attrs;
         mLength = attrs != null ? attrs.length : 0;
         mTypes = new int[mLength];
@@ -189,7 +195,7 @@ public final class TypedArray {
         }
         int id = getResourceId(index, 0);
         if (id != 0) {
-            return mResources.getDrawable(id);
+            return mResources.getDrawable(id, mTheme);
         }
         if (mTypes[index] == TYPE_COLOR) {
             return new android.graphics.drawable.ColorDrawable(mInts[index]);

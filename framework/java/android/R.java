@@ -36,6 +36,7 @@ public final class R {
         public static final int textAppearanceButton = 0x01010207;
         public static final int textAllCaps = 0x0101038c;
         public static final int colorButtonNormal = 0x0101042b;
+        public static final int buttonCornerRadius = 0x01010575;
 
         private attr() {
         }

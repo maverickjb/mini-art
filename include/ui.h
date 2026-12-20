@@ -30,6 +30,7 @@ void ui_content_apply_layout(void *widget, int width, int height, int left, int 
                              int bottom, float weight);
 void *ui_content_label(void *parent, const char *text);
 void ui_content_set_background(void *obj, uint32_t argb);
+void ui_content_set_radius(void *obj, float radius);
 /* argb is the Android color. gravity uses the View Gravity axis bits. */
 void *ui_content_label_styled(void *parent, const char *text, uint32_t argb, float size, int gravity);
 void *ui_content_button(void *parent, const char *text, void *user);

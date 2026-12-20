@@ -16,6 +16,7 @@ final class FrameworkResources {
     static final int TEXT_APPEARANCE_MATERIAL_WIDGET_BUTTON = 0x01030215;
     static final int TEXT_APPEARANCE_MATERIAL_BUTTON = 0x010301ee;
 
+    static final int COLOR_WHITE = 0x0106000b;
     static final int COLOR_BACKGROUND_MATERIAL_LIGHT = 0x01060043;
     static final int COLOR_BTN_DEFAULT_MATERIAL_LIGHT = 0x01060054;
     static final int COLOR_MATERIAL_GREY_50 = 0x010600e7;
@@ -45,9 +46,11 @@ final class FrameworkResources {
     private static final int ATTR_TEXT_ALL_CAPS = 0x0101038c;
     private static final int ATTR_FONT_FAMILY = 0x010103ac;
     private static final int ATTR_COLOR_BUTTON_NORMAL = 0x0101042b;
+    private static final int ATTR_BUTTON_CORNER_RADIUS = 0x01010575;
 
-    /** 14sp, 48dp, and 88dp at the complex dimension encoding used by TypedValue. */
+    /** 14sp, 2dp, 48dp, and 88dp at the complex dimension encoding used by TypedValue. */
     private static final int DIMEN_14SP = (14 << 8) | TypedValue.COMPLEX_UNIT_SP;
+    private static final int DIMEN_2DP = (2 << 8) | TypedValue.COMPLEX_UNIT_DIP;
     private static final int DIMEN_48DP = (48 << 8) | TypedValue.COMPLEX_UNIT_DIP;
     private static final int DIMEN_88DP = (88 << 8) | TypedValue.COMPLEX_UNIT_DIP;
 
@@ -104,6 +107,10 @@ final class FrameworkResources {
             if (attrId == ATTR_COLOR_BUTTON_NORMAL) {
                 return fill(outValue, TypedValue.TYPE_REFERENCE, COLOR_BTN_DEFAULT_MATERIAL_LIGHT, 0);
             }
+            if (attrId == ATTR_BUTTON_CORNER_RADIUS) {
+                /* AOSP Theme.Material.Light: @dimen/control_corner_material (2dp). */
+                return fill(outValue, TypedValue.TYPE_DIMENSION, DIMEN_2DP, 0);
+            }
             return false;
         }
         if (styleId == WIDGET_MATERIAL_BUTTON) {
@@ -152,6 +159,9 @@ final class FrameworkResources {
         if (outValue == null) {
             return false;
         }
+        if (id == COLOR_WHITE) {
+            return fill(outValue, TypedValue.TYPE_INT_COLOR_ARGB8, 0xffffffff, id);
+        }
         if (id == COLOR_BACKGROUND_MATERIAL_LIGHT) {
             return fill(outValue, TypedValue.TYPE_REFERENCE, COLOR_MATERIAL_GREY_50, id);
         }
@@ -171,6 +181,10 @@ final class FrameworkResources {
         return false;
     }
 
+    static boolean isFrameworkDrawable(int id) {
+        return id == DRAWABLE_BTN_DEFAULT_MATERIAL;
+    }
+
     /** Default-state color for a framework color-state list, or 0 if unknown. */
     static int defaultColor(int id) {
         if (id == COLOR_TEXT_COLOR_PRIMARY || id == COLOR_PRIMARY_TEXT_DEFAULT_MATERIAL_LIGHT) {
@@ -181,6 +195,9 @@ final class FrameworkResources {
         }
         if (id == COLOR_MATERIAL_GREY_50 || id == COLOR_BACKGROUND_MATERIAL_LIGHT) {
             return 0xfffafafa;
+        }
+        if (id == COLOR_WHITE) {
+            return 0xffffffff;
         }
         return 0;
     }
