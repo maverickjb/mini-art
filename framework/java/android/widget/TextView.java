@@ -28,45 +28,59 @@ public class TextView extends View {
 
     public TextView(Context context, android.util.AttributeSet attrs, int defStyleAttr) {
         super(context, attrs, defStyleAttr);
-        applyTextAllCaps(context, attrs, defStyleAttr);
+        applyTextAppearanceFromAttributes(context, attrs, defStyleAttr);
     }
 
     /**
-     * Framework TextView reads textAllCaps from the text appearance named by the
-     * default style, then from the widget attributes. AppCompatButton relies on
-     * that for the Material button appearance.
+     * AOSP TextView reads {@code textAppearance} first, then lets widget
+     * attributes override size, color, and all-caps.
      */
-    private void applyTextAllCaps(Context context, android.util.AttributeSet attrs, int defStyleAttr) {
+    private void applyTextAppearanceFromAttributes(Context context, android.util.AttributeSet attrs,
+            int defStyleAttr) {
         if (context == null) {
             return;
         }
         TypedArray appearance = context.obtainStyledAttributes(attrs,
-                new int[] { 0x01010034 }, defStyleAttr, 0);
+                new int[] { R.attr.textAppearance }, defStyleAttr, 0);
         int appearanceId = appearance.getResourceId(0, 0);
         appearance.recycle();
         if (appearanceId != 0) {
-            TypedArray textAppearance = context.obtainStyledAttributes(appearanceId,
-                    new int[] { R.attr.textSize, R.attr.textColor, R.attr.textAllCaps,
-                            R.attr.fontFamily });
-            android.util.Log.i("Styled", "appearance=" + appearanceId
-                    + " textSize=" + (textAppearance.hasValue(0)
-                            ? textAppearance.getDimensionPixelSize(0, 0) : -1)
-                    + " textColor=" + (textAppearance.hasValue(1)
-                            ? textAppearance.getColor(1, 0) : 0)
-                    + " textAllCaps=" + (textAppearance.hasValue(2)
-                            && textAppearance.getBoolean(2, false) ? 1 : 0)
-                    + " fontFamily=" + textAppearance.getString(3));
-            if (textAppearance.hasValue(2)) {
-                setAllCaps(textAppearance.getBoolean(2, false));
-            }
-            textAppearance.recycle();
+            setTextAppearance(context, appearanceId);
         }
         TypedArray direct = context.obtainStyledAttributes(attrs,
-                new int[] { R.attr.textAllCaps }, defStyleAttr, 0);
-        if (direct.hasValue(0)) {
-            setAllCaps(direct.getBoolean(0, false));
-        }
+                new int[] { R.attr.textSize, R.attr.textColor, R.attr.textAllCaps, R.attr.gravity,
+                        R.attr.fontFamily },
+                defStyleAttr, 0);
+        applyTextAppearanceValues(direct);
         direct.recycle();
+        android.util.Log.i("Styled", "applied textSize=" + (int) textSize
+                + " textColor=" + textColor
+                + " textAllCaps=" + (allCaps ? 1 : 0)
+                + " appearance=" + appearanceId);
+    }
+
+    private void applyTextAppearanceValues(TypedArray appearance) {
+        if (appearance == null) {
+            return;
+        }
+        if (appearance.hasValue(0)) {
+            setTextSize(appearance.getDimension(0, textSize));
+        }
+        if (appearance.hasValue(1)) {
+            setTextColor(appearance.getColor(1, textColor));
+        }
+        if (appearance.hasValue(2)) {
+            setAllCaps(appearance.getBoolean(2, false));
+        }
+        if (appearance.hasValue(3)) {
+            setGravity(appearance.getInt(3, gravity));
+        }
+        if (appearance.hasValue(4)) {
+            String family = appearance.getString(4);
+            if (family != null) {
+                setTypeface(android.graphics.Typeface.create(family, android.graphics.Typeface.NORMAL));
+            }
+        }
     }
 
     public void setText(CharSequence text) {
@@ -314,5 +328,21 @@ public class TextView extends View {
     }
 
     public void setTextAppearance(android.content.Context context, int resId) {
+        if (context == null || resId == 0) {
+            return;
+        }
+        TypedArray appearance = context.obtainStyledAttributes(resId,
+                new int[] { R.attr.textSize, R.attr.textColor, R.attr.textAllCaps, R.attr.gravity,
+                        R.attr.fontFamily });
+        android.util.Log.i("Styled", "appearance=" + resId
+                + " textSize=" + (appearance.hasValue(0)
+                        ? appearance.getDimensionPixelSize(0, 0) : -1)
+                + " textColor=" + (appearance.hasValue(1)
+                        ? appearance.getColor(1, 0) : 0)
+                + " textAllCaps=" + (appearance.hasValue(2)
+                        && appearance.getBoolean(2, false) ? 1 : 0)
+                + " fontFamily=" + appearance.getString(4));
+        applyTextAppearanceValues(appearance);
+        appearance.recycle();
     }
 }

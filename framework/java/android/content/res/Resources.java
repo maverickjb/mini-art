@@ -451,11 +451,17 @@ public class Resources {
         }
 
         private String attrLocalName(int attr) {
+            if (attr == android.R.attr.textAppearance) {
+                return "textAppearance";
+            }
             if (attr == android.R.attr.textColor) {
                 return "textColor";
             }
             if (attr == android.R.attr.textSize) {
                 return "textSize";
+            }
+            if (attr == android.R.attr.fontFamily) {
+                return "fontFamily";
             }
             if (attr == android.R.attr.gravity) {
                 return "gravity";

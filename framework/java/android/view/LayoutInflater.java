@@ -256,7 +256,7 @@ public class LayoutInflater {
                 return loaded;
             }
         }
-        return createStockView(simpleName(full), ctx);
+        return createStockView(simpleName(full), ctx, attrs);
     }
 
     /**
@@ -271,7 +271,7 @@ public class LayoutInflater {
                 return loaded;
             }
         }
-        return createStockView(simpleName(name), ctx);
+        return createStockView(simpleName(name), ctx, null);
     }
 
     /**
@@ -280,12 +280,12 @@ public class LayoutInflater {
      */
     public native View createViewFromClass(String className, Context context, AttributeSet attrs);
 
-    private View createStockView(String simple, Context ctx) {
+    private View createStockView(String simple, Context ctx, AttributeSet attrs) {
         if ("Button".equals(simple)) {
-            return new Button(ctx);
+            return attrs != null ? new Button(ctx, attrs) : new Button(ctx);
         }
         if ("TextView".equals(simple) || "EditText".equals(simple)) {
-            return new TextView(ctx);
+            return attrs != null ? new TextView(ctx, attrs) : new TextView(ctx);
         }
         if ("LinearLayout".equals(simple)) {
             return new LinearLayout(ctx);

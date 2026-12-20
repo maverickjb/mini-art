@@ -260,4 +260,10 @@ void platform_sync_view_display(JavaObject *view)
                java_object_has_field(view, NULL, "textSize")) {
         platform_view_set_text_color(widget, 0xffffffffu);
     }
+    if (java_object_has_field(view, NULL, "textSize")) {
+        memset(&stored, 0, sizeof(stored));
+        if (java_object_get_field(view, NULL, "textSize", &stored) == 0 && stored.f > 0.0f) {
+            platform_view_set_text_size(widget, stored.f);
+        }
+    }
 }
