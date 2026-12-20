@@ -37,6 +37,10 @@ void *ui_content_button(void *parent, const char *text, void *user);
 void *ui_content_spacer(void *parent);
 void ui_content_set_text(void *widget, const char *text);
 void ui_content_set_text_color(void *widget, uint32_t argb);
+void ui_content_set_text_size(void *widget, float size);
+/* Copy a Java frame onto an LVGL object. Layout is NONE; Flex does not place it. */
+void ui_content_apply_frame(void *widget, int left, int top, int width, int height, int hidden);
+void ui_content_update_layout(void);
 void ui_content_on_click(void (*fn)(void *user));
 void ui_canvas_begin(void);
 void ui_canvas_rect(float left, float top, float right, float bottom, uint32_t color,

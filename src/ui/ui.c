@@ -565,6 +565,55 @@ void ui_content_set_text(void *widget, const char *text)
     lv_label_set_text(obj, shown);
 }
 
+void ui_content_set_text_size(void *widget, float size)
+{
+    lv_obj_t *obj = label_for_widget(widget);
+    const lv_font_t *font = font_for_size(size > 0.0f ? size : 28.0f);
+
+    if (obj == NULL || !lv_obj_check_type(obj, &lv_label_class)) {
+        return;
+    }
+    lv_obj_set_style_text_font(obj, font, 0);
+}
+
+void ui_content_apply_frame(void *widget, int left, int top, int width, int height, int hidden)
+{
+    lv_obj_t *obj = widget;
+
+    if (obj == NULL) {
+        return;
+    }
+    /* Parent placement comes from the Java frame. Flex stays compiled, unused here. */
+    lv_obj_set_layout(obj, LV_LAYOUT_NONE);
+    lv_obj_set_flex_grow(obj, 0);
+    lv_obj_set_style_margin_all(obj, 0, 0);
+    lv_obj_set_style_min_width(obj, 0, 0);
+    lv_obj_set_style_min_height(obj, 0, 0);
+    lv_obj_set_align(obj, LV_ALIGN_TOP_LEFT);
+    if (width < 0) {
+        width = 0;
+    }
+    if (height < 0) {
+        height = 0;
+    }
+    lv_obj_set_size(obj, width, height);
+    lv_obj_set_pos(obj, left, top);
+    if (hidden) {
+        lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_remove_flag(obj, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
+void ui_content_update_layout(void)
+{
+    lv_obj_t *screen = lv_screen_active();
+
+    if (screen != NULL) {
+        lv_obj_update_layout(screen);
+    }
+}
+
 void ui_content_set_text_color(void *widget, uint32_t argb)
 {
     lv_obj_t *obj = widget;

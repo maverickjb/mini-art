@@ -8,7 +8,11 @@
 /*
  * Bind / sync: mirror an already-built Java View tree to PlatformView / LVGL.
  * Ownership: docs/inflate-boundary.md — does not inflate; does not grow inflate logic.
+ * Display placement comes from Java frames (layout NONE). Flex helpers stay in
+ * the UI backend and are unused by this path.
  */
+
+enum { VIEW_INVISIBLE = 4, VIEW_GONE = 8 };
 
 static int text_view_style(const JavaObject *view, uint32_t *color, float *size, int *gravity,
                            uint32_t *background, int *has_background)
@@ -67,21 +71,6 @@ static int view_is_text_view(Runtime *rt, const char *class_desc)
            runtime_is_assignable(rt, class_desc, "Landroid/widget/TextView;") != 0;
 }
 
-static int linear_is_horizontal(const JavaObject *view)
-{
-    JValue link;
-    const char *class_desc = java_object_class(view);
-
-    if (class_desc == NULL || strcmp(class_desc, "Landroid/widget/LinearLayout;") != 0) {
-        return 0;
-    }
-    memset(&link, 0, sizeof(link));
-    if (java_object_get_field(view, NULL, "mOrientation", &link) != 0) {
-        return 0;
-    }
-    return link.i == 0;
-}
-
 static int field_int(const JavaObject *object, const char *name, int32_t *out)
 {
     JValue link;
@@ -108,141 +97,6 @@ static void apply_view_padding(PlatformView widget, const JavaObject *view)
     platform_view_set_padding(widget, left, top, right, bottom);
 }
 
-static void apply_view_min_size(PlatformView widget, const JavaObject *view)
-{
-    int32_t min_width = 0;
-    int32_t min_height = 0;
-
-    field_int(view, "mMinWidth", &min_width);
-    field_int(view, "mMinHeight", &min_height);
-    platform_view_set_min_size(widget, min_width, min_height);
-}
-
-static int layout_params_size(const JavaObject *view, int32_t *width, int32_t *height)
-{
-    JValue stored;
-    JavaObject *params;
-
-    *width = -2;
-    *height = -2;
-    memset(&stored, 0, sizeof(stored));
-    if (java_object_get_field(view, NULL, "mLayoutParams", &stored) != 0 ||
-        !java_object_check(stored.l)) {
-        return -1;
-    }
-    params = stored.l;
-    field_int(params, "width", width);
-    field_int(params, "height", height);
-    return 0;
-}
-
-static void apply_layout_params(PlatformView widget, const JavaObject *view)
-{
-    JValue stored;
-    JavaObject *params;
-    int32_t width = -2;
-    int32_t height = -2;
-    int32_t left = 0;
-    int32_t top = 0;
-    int32_t right = 0;
-    int32_t bottom = 0;
-    float weight = 0.0f;
-
-    memset(&stored, 0, sizeof(stored));
-    if (java_object_get_field(view, NULL, "mLayoutParams", &stored) != 0 ||
-        !java_object_check(stored.l)) {
-        return;
-    }
-    params = stored.l;
-    field_int(params, "width", &width);
-    field_int(params, "height", &height);
-    field_int(params, "leftMargin", &left);
-    field_int(params, "topMargin", &top);
-    field_int(params, "rightMargin", &right);
-    field_int(params, "bottomMargin", &bottom);
-    memset(&stored, 0, sizeof(stored));
-    if (java_object_has_field(params, NULL, "weight") &&
-        java_object_get_field(params, NULL, "weight", &stored) == 0) {
-        weight = stored.f;
-    }
-    platform_view_set_layout(widget, width, height, left, top, right, bottom, weight);
-}
-
-/* Child android:layout_gravity from MarginLayoutParams.gravity; -1 if unset. */
-static int layout_params_gravity(const JavaObject *view, int32_t *gravity)
-{
-    JValue stored;
-    JavaObject *params;
-
-    *gravity = -1;
-    memset(&stored, 0, sizeof(stored));
-    if (java_object_get_field(view, NULL, "mLayoutParams", &stored) != 0 ||
-        !java_object_check(stored.l)) {
-        return -1;
-    }
-    params = stored.l;
-    if (!java_object_has_field(params, NULL, "gravity")) {
-        return -1;
-    }
-    return field_int(params, "gravity", gravity);
-}
-
-/*
- * FrameLayout: place children with layout_gravity.
- * Use flex pack when all children share one gravity (survives 0dp+weight sizing).
- * Mixed gravities fall back to absolute align after a layout pass.
- */
-static void frame_align_children(Runtime *rt, PlatformView box, JavaObject *frame)
-{
-    int32_t count;
-    int32_t i;
-    int32_t shared = -2;
-
-    if (view_group_child_count(rt, frame, &count) != 0 || count <= 0) {
-        return;
-    }
-    for (i = 0; i < count; i++) {
-        JavaObject *child = view_group_child_at(rt, frame, i);
-        int32_t gravity = -1;
-
-        if (!java_object_check(child)) {
-            continue;
-        }
-        layout_params_gravity(child, &gravity);
-        if (gravity < 0) {
-            gravity = 0x30; /* top|start */
-        }
-        if (shared == -2) {
-            shared = gravity;
-        } else if (shared != gravity) {
-            shared = -1;
-        }
-    }
-    if (shared >= 0) {
-        /* Column flex: vertical = main, horizontal = cross. */
-        platform_view_set_gravity(box, shared, 0);
-        return;
-    }
-    for (i = 0; i < count; i++) {
-        JavaObject *child = view_group_child_at(rt, frame, i);
-        PlatformView child_view;
-        int32_t gravity = -1;
-
-        if (!java_object_check(child)) {
-            continue;
-        }
-        child_view = platform_view_for(child);
-        if (child_view == NULL) {
-            continue;
-        }
-        layout_params_gravity(child, &gravity);
-        if (gravity < 0) {
-            gravity = 0x30;
-        }
-        platform_view_align_child(box, child_view, gravity);
-    }
-}
-
 static void sync_leaf(Runtime *rt, PlatformView parent, JavaObject *view, const char *class_desc)
 {
     PlatformView widget;
@@ -261,21 +115,25 @@ static void sync_leaf(Runtime *rt, PlatformView parent, JavaObject *view, const 
             if (color != 0) {
                 platform_view_set_text_color(widget, color);
             }
+            if (size > 0.0f) {
+                platform_view_set_text_size(widget, size);
+            }
             if (has_background) {
                 platform_view_set_bg_color(widget, background);
             }
         }
+        apply_view_padding(widget, view);
     } else if (text_view_style(view, &color, &size, &gravity, &background, &has_background)) {
         widget = platform_view_create_label_styled(parent, text, color, size, gravity);
         if (has_background) {
             platform_view_set_bg_color(widget, background);
         }
+        apply_view_padding(widget, view);
     } else {
         widget = platform_view_create_label(parent, text);
+        apply_view_padding(widget, view);
     }
     free(label);
-    apply_layout_params(widget, view);
-    apply_view_min_size(widget, view);
     platform_view_attach(view, widget);
 }
 
@@ -298,8 +156,6 @@ static void sync_subtree(Runtime *rt, PlatformView parent, JavaObject *view)
     if (strcmp(class_desc, "Landroid/view/View;") == 0) {
         PlatformView spacer = platform_view_create_spacer(parent);
 
-        apply_layout_params(spacer, view);
-        apply_view_min_size(spacer, view);
         platform_view_attach(view, spacer);
         return;
     }
@@ -307,61 +163,25 @@ static void sync_subtree(Runtime *rt, PlatformView parent, JavaObject *view)
         return;
     }
     {
-        int horizontal = linear_is_horizontal(view);
-        int32_t gravity = 0;
         int32_t bg = 0;
-        PlatformView box = platform_view_create_group(parent, horizontal);
-        PlatformView child_parent = box;
+        /* Orientation is unused: Java already placed children. Flex stays compiled. */
+        PlatformView box = platform_view_create_group(parent, 0);
 
         platform_view_attach(view, box);
-        field_int(view, "mGravity", &gravity);
-        platform_view_set_gravity(box, gravity, horizontal);
-        apply_view_padding(box, view);
-        apply_view_min_size(box, view);
+        /*
+         * Group padding is already in child Java frames. LVGL adds parent
+         * padding to child x/y, so keep the display group at pad 0.
+         */
+        platform_view_set_padding(box, 0, 0, 0, 0);
         if (field_int(view, "backgroundColor", &bg) == 0 &&
             java_object_has_field(view, NULL, "backgroundColor")) {
             platform_view_set_bg_color(box, (uint32_t)bg);
-        }
-        apply_layout_params(box, view);
-        /*
-         * Pack + absolute align: only when a fill-parent group must place a
-         * wrap-content child stack on the *main* axis (center/end).
-         * Cross-axis-only gravity (e.g. center_horizontal on a column) must use
-         * flex alone — a SIZE_CONTENT pack centered on screen clips long labels
-         * to their middle.
-         * Nested wrap_content groups never pack (align_child would expand them).
-         */
-        {
-            int32_t lw = -2;
-            int32_t lh = -2;
-            int fill_parent;
-            int axis_h = gravity & 0x07;
-            int axis_v = gravity & 0x70;
-            int main_axis_place = horizontal ? (axis_h == 0x01 || axis_h == 0x05)
-                                            : (axis_v == 0x10 || axis_v == 0x50);
-
-            layout_params_size(view, &lw, &lh);
-            fill_parent = (lw == -1 && lh == -1);
-            if (main_axis_place && fill_parent) {
-                child_parent = platform_view_create_pack(box, horizontal);
-            }
         }
         if (view_group_child_count(rt, view, &count) != 0) {
             return;
         }
         for (i = 0; i < count; i++) {
-            sync_subtree(rt, child_parent, view_group_child_at(rt, view, i));
-        }
-        if (strcmp(class_desc, "Landroid/widget/FrameLayout;") == 0) {
-            /* Position each child with layout_gravity (e.g. center in the blue banner). */
-            frame_align_children(rt, box, view);
-        } else {
-            platform_view_set_gravity(box, gravity, horizontal);
-            if (gravity != 0 && child_parent != box) {
-                /* Pack is full width on a column, so cross-axis center lives here. */
-                platform_view_set_gravity(child_parent, gravity, horizontal);
-                platform_view_align_child(box, child_parent, gravity);
-            }
+            sync_subtree(rt, box, view_group_child_at(rt, view, i));
         }
     }
 }
@@ -369,6 +189,51 @@ static void sync_subtree(Runtime *rt, PlatformView parent, JavaObject *view)
 void platform_sync_tree(Runtime *rt, PlatformView parent, JavaObject *root)
 {
     sync_subtree(rt, parent, root);
+}
+
+void platform_mirror_frames(Runtime *rt, JavaObject *view)
+{
+    PlatformView widget;
+    const char *class_desc;
+    int32_t left = 0;
+    int32_t top = 0;
+    int32_t right = 0;
+    int32_t bottom = 0;
+    int32_t visibility = 0;
+    int32_t count = 0;
+    int32_t i;
+    int hidden;
+
+    if (rt == NULL || !java_object_check(view)) {
+        return;
+    }
+    widget = platform_view_for(view);
+    class_desc = java_object_class(view);
+    field_int(view, "mLeft", &left);
+    field_int(view, "mTop", &top);
+    field_int(view, "mRight", &right);
+    field_int(view, "mBottom", &bottom);
+    field_int(view, "mVisibility", &visibility);
+    hidden = (visibility == VIEW_INVISIBLE || visibility == VIEW_GONE);
+    if (widget != NULL) {
+        if (view_is_group(rt, view) && !view_is_button(rt, class_desc) &&
+            !view_is_text_view(rt, class_desc)) {
+            platform_view_set_padding(widget, 0, 0, 0, 0);
+        } else if (view_is_button(rt, class_desc) || view_is_text_view(rt, class_desc)) {
+            apply_view_padding(widget, view);
+        }
+        platform_view_apply_frame(widget, left, top, right - left, bottom - top, hidden);
+    }
+    if (class_desc == NULL ||
+        runtime_is_assignable(rt, class_desc, "Landroid/view/ViewGroup;") == 0) {
+        return;
+    }
+    if (view_group_child_count(rt, view, &count) != 0) {
+        return;
+    }
+    for (i = 0; i < count; i++) {
+        platform_mirror_frames(rt, view_group_child_at(rt, view, i));
+    }
 }
 
 void platform_sync_view_display(JavaObject *view)

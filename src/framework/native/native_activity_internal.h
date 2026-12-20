@@ -15,11 +15,13 @@ char *native_views_text_utf8(const JavaObject *object);
  * Must not parse XML, construct Views, or invent LayoutParams.
  */
 void platform_sync_tree(Runtime *rt, void *parent, JavaObject *root);
+/* Copy Java mLeft/mTop/mRight/mBottom onto mapped LVGL objects. Layout is NONE. */
+void platform_mirror_frames(Runtime *rt, JavaObject *root);
 /* Push one mapped view's display fields (text/color) after Java mutate + invalidate. */
 void platform_sync_view_display(JavaObject *view);
 /*
- * Ask Java to measure and layout the mirrored content root, then log the
- * resulting frames. C does not compute those frames.
+ * Ask Java to measure and layout the mirrored content root, log the frames,
+ * then copy those frames onto LVGL. C does not compute those frames.
  */
 void native_layout_content(Runtime *rt, JavaObject *root);
 

@@ -338,6 +338,8 @@ void native_layout_content(Runtime *rt, JavaObject *root)
         return;
     }
     log_java_frames(rt, root);
+    platform_mirror_frames(rt, root);
+    platform_view_update_layout();
 }
 
 static int native_set_content_view_object(Runtime *rt, const JValue *args, uint32_t argc,

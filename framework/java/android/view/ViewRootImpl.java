@@ -2,8 +2,8 @@ package android.view;
 
 /**
  * First Java traversal host. After the content root is mirrored, this measures
- * and lays out that same tree against the window. Display still uses Flex;
- * this class only computes View frames.
+ * and lays out that same tree against the window. C copies the resulting
+ * frames onto LVGL; this class computes the View frames.
  */
 public final class ViewRootImpl {
     private ViewRootImpl() {

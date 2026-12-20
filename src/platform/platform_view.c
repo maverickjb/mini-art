@@ -56,6 +56,11 @@ void platform_view_set_text_color(PlatformView view, uint32_t argb)
     ui_content_set_text_color(view, argb);
 }
 
+void platform_view_set_text_size(PlatformView view, float size)
+{
+    ui_content_set_text_size(view, size);
+}
+
 void platform_view_set_bg_color(PlatformView view, uint32_t argb)
 {
     ui_content_set_background(view, argb);
@@ -85,6 +90,17 @@ void platform_view_set_gravity(PlatformView group, int gravity, int horizontal)
 void platform_view_align_child(PlatformView parent, PlatformView child, int gravity)
 {
     ui_content_align_child(parent, child, gravity);
+}
+
+void platform_view_apply_frame(PlatformView view, int left, int top, int width, int height,
+                               int hidden)
+{
+    ui_content_apply_frame(view, left, top, width, height, hidden);
+}
+
+void platform_view_update_layout(void)
+{
+    ui_content_update_layout();
 }
 
 void platform_view_on_click(void (*fn)(void *user))
