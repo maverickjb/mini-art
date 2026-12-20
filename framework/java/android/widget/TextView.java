@@ -23,7 +23,7 @@ public class TextView extends View {
     }
 
     public TextView(Context context, android.util.AttributeSet attrs) {
-        this(context, attrs, 0);
+        this(context, attrs, android.R.attr.textViewStyle);
     }
 
     public TextView(Context context, android.util.AttributeSet attrs, int defStyleAttr) {

@@ -11,6 +11,8 @@ public final class R {
 
     public static final class attr {
         public static final int textAppearance = 0x01010034;
+        public static final int textAppearanceSmall = 0x01010042;
+        public static final int textViewStyle = 0x01010084;
         public static final int textSize = 0x01010095;
         public static final int textStyle = 0x01010097;
         public static final int textColor = 0x01010098;
@@ -35,6 +37,7 @@ public final class R {
         public static final int minHeight = 0x01010140;
         public static final int textAppearanceButton = 0x01010207;
         public static final int textAllCaps = 0x0101038c;
+        public static final int textColorTertiary = 0x01010212;
         public static final int colorButtonNormal = 0x0101042b;
         public static final int buttonCornerRadius = 0x01010575;
 

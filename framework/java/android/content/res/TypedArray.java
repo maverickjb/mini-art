@@ -213,6 +213,13 @@ public final class TypedArray {
         if (mResources != null) {
             int id = mTypes[index] == TYPE_RESOURCE ? mInts[index] : mResourceIds[index];
             if (id != 0) {
+                TypedValue value = new TypedValue();
+                if (mResources.resolveValue(id, value, true)) {
+                    int color = mResources.resolveColor(value);
+                    if (color != 0) {
+                        return color;
+                    }
+                }
                 return mResources.getColor(id);
             }
         }

@@ -528,7 +528,14 @@ void *ui_content_button(void *parent, const char *text, void *user)
     lv_obj_set_width(button, LV_SIZE_CONTENT);
     lv_obj_set_height(button, LV_SIZE_CONTENT);
     lv_obj_set_flex_grow(button, 0);
-    /* Colors come from Java Theme via platform_sync — do not invent defaults here. */
+    /*
+     * LVGL's default button theme paints a blue fill, white text, and a large
+     * radius. Java View properties replace those after platform_sync.
+     */
+    lv_obj_set_style_bg_opa(button, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_radius(button, 0, 0);
+    lv_obj_set_style_shadow_width(button, 0, 0);
+    lv_obj_set_style_border_width(button, 0, 0);
     lv_obj_set_style_pad_hor(button, 24, 0);
     lv_obj_set_style_pad_ver(button, 12, 0);
     lv_obj_remove_flag(button, LV_OBJ_FLAG_SCROLLABLE);

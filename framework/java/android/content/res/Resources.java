@@ -346,6 +346,7 @@ public class Resources {
         private void logResolvedAttributes() {
             logResolved("windowBackground", android.R.attr.windowBackground);
             logResolved("textColorPrimary", android.R.attr.textColorPrimary);
+            logResolved("textViewStyle", android.R.attr.textViewStyle);
             logResolved("colorButtonNormal", android.R.attr.colorButtonNormal);
             logResolved("buttonCornerRadius", android.R.attr.buttonCornerRadius);
             logResolved("buttonStyle", android.R.attr.buttonStyle);

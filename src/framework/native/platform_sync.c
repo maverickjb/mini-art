@@ -164,7 +164,8 @@ static void sync_leaf(Runtime *rt, PlatformView parent, JavaObject *view, const 
         refresh_view_background(rt, view);
         /* Mirror only colors Java actually wrote (AttributeSet / style bag). */
         if (text_view_style(view, &color, &size, &gravity, &background, &has_background)) {
-            if (color != 0) {
+            /* Java wrote the color, including 0 after theme resolve. */
+            if (java_object_has_field(view, NULL, "textColor")) {
                 platform_view_set_text_color(widget, color);
             }
             if (size > 0.0f) {
@@ -173,6 +174,7 @@ static void sync_leaf(Runtime *rt, PlatformView parent, JavaObject *view, const 
             if (has_background) {
                 platform_view_set_bg_color(widget, background);
             }
+            fprintf(stderr, "button text %#x size=%g\n", color, (double)size);
         }
         {
             JValue radius;
@@ -190,6 +192,7 @@ static void sync_leaf(Runtime *rt, PlatformView parent, JavaObject *view, const 
         if (has_background) {
             platform_view_set_bg_color(widget, background);
         }
+        fprintf(stderr, "label text %#x size=%g\n", color, (double)size);
         apply_view_padding(widget, view);
     } else {
         widget = platform_view_create_label(parent, text);
@@ -303,10 +306,14 @@ void platform_sync_view_display(JavaObject *view)
     PlatformView widget;
     char *utf8;
     JValue stored;
+    Runtime *rt = native_activity_runtime();
 
     widget = platform_view_for(view);
     if (widget == NULL || !java_object_check(view)) {
         return;
+    }
+    if (rt != NULL) {
+        refresh_view_background(rt, view);
     }
     if (java_object_has_field(view, NULL, "text")) {
         utf8 = native_views_text_utf8(view);

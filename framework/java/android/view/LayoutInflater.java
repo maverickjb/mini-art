@@ -377,7 +377,7 @@ public class LayoutInflater {
              * Theme / TypedArray: AttributeSet (+ merged style=) only — no invented
              * buttonStyle colors. textSize may be @dimen / complex dimension.
              */
-            int defStyleAttr = (view instanceof Button) ? R.attr.buttonStyle : 0;
+            int defStyleAttr = (view instanceof Button) ? R.attr.buttonStyle : R.attr.textViewStyle;
             TypedArray a = theme.obtainStyledAttributes(attrs, R.styleable.TextView, defStyleAttr,
                     0);
             if (a.hasValue(R.styleable.TextView_textColor)) {
