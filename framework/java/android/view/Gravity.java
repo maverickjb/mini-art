@@ -19,6 +19,43 @@ public final class Gravity {
 
     public static final int CENTER = CENTER_VERTICAL | CENTER_HORIZONTAL;
 
+    public static final int RELATIVE_LAYOUT_DIRECTION = 0x00800000;
+    public static final int START = RELATIVE_LAYOUT_DIRECTION | LEFT;
+    public static final int END = RELATIVE_LAYOUT_DIRECTION | RIGHT;
+
+    public static final int HORIZONTAL_GRAVITY_MASK = AXIS_SPECIFIED | AXIS_PULL_BEFORE
+            | AXIS_PULL_AFTER;
+    public static final int VERTICAL_GRAVITY_MASK = (AXIS_SPECIFIED | AXIS_PULL_BEFORE
+            | AXIS_PULL_AFTER) << 4;
+    public static final int RELATIVE_HORIZONTAL_GRAVITY_MASK = START | END;
+
+    /**
+     * Convert START/END into LEFT/RIGHT for the given layout direction.
+     * Direction {@code 0} is LTR.
+     */
+    public static int getAbsoluteGravity(int gravity, int layoutDirection) {
+        int result = gravity;
+        if ((result & RELATIVE_LAYOUT_DIRECTION) > 0) {
+            if ((result & START) == START) {
+                result &= ~START;
+                if (layoutDirection == 1) {
+                    result |= RIGHT;
+                } else {
+                    result |= LEFT;
+                }
+            } else if ((result & END) == END) {
+                result &= ~END;
+                if (layoutDirection == 1) {
+                    result |= LEFT;
+                } else {
+                    result |= RIGHT;
+                }
+            }
+            result &= ~RELATIVE_LAYOUT_DIRECTION;
+        }
+        return result;
+    }
+
     private Gravity() {
     }
 }

@@ -359,6 +359,15 @@ public class View {
         return mMeasuredHeight;
     }
 
+    public final int getMeasuredState() {
+        return (mMeasuredWidth & MEASURED_STATE_MASK)
+                | ((mMeasuredHeight >> 16) & (MEASURED_STATE_MASK >> 16));
+    }
+
+    public static int combineMeasuredStates(int curState, int newState) {
+        return curState | newState;
+    }
+
     /**
      * Measure this view. The parent supplies the constraints; subclasses
      * implement the measurement in {@link #onMeasure(int, int)}.

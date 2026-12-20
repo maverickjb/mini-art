@@ -361,6 +361,9 @@ public class LayoutInflater {
             if (xmlAttrs != null && xmlAttrs.hasAttribute("gravity")) {
                 linear.setGravity(attrs.getAttributeIntValue(null, "gravity", 0));
             }
+            if (xmlAttrs != null && xmlAttrs.hasAttribute("weightSum")) {
+                linear.setWeightSum(attrs.getAttributeFloatValue(null, "weightSum", -1.0f));
+            }
             if (xmlAttrs != null && xmlAttrs.hasAttribute("background")) {
                 view.setBackgroundColor(attrs.getAttributeIntValue(null, "background", 0));
             }
