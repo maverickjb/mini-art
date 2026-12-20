@@ -42,7 +42,5 @@ public final class Log {
         return println(tag, tr != null ? tr.toString() : "");
     }
 
-    private static int println(String tag, String msg) {
-        return 0;
-    }
+    private static native int println(String tag, String msg);
 }

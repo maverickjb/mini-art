@@ -6,6 +6,7 @@ package android.util;
 public class TypedValue {
     public static final int TYPE_NULL = 0x00;
     public static final int TYPE_REFERENCE = 0x01;
+    public static final int TYPE_ATTRIBUTE = 0x02;
     public static final int TYPE_STRING = 0x03;
     public static final int TYPE_FLOAT = 0x04;
     public static final int TYPE_DIMENSION = 0x05;

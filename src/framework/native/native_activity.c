@@ -913,6 +913,71 @@ static int native_resources_get_string(Runtime *rt, const JValue *args, uint32_t
     return 0;
 }
 
+static int fill_typed_value(JavaObject *out, uint8_t value_type, uint32_t data, uint32_t resource_id)
+{
+    JValue stored;
+
+    if (!java_object_check(out)) {
+        return -1;
+    }
+    memset(&stored, 0, sizeof(stored));
+    stored.i = value_type;
+    if (java_object_set_field(out, "Landroid/util/TypedValue;", "type", stored) != 0) {
+        return -1;
+    }
+    stored.i = (int32_t)data;
+    if (java_object_set_field(out, "Landroid/util/TypedValue;", "data", stored) != 0) {
+        return -1;
+    }
+    stored.i = (int32_t)resource_id;
+    if (java_object_set_field(out, "Landroid/util/TypedValue;", "resourceId", stored) != 0) {
+        return -1;
+    }
+    return 0;
+}
+
+static int native_resources_get_apk_value(Runtime *rt, const JValue *args, uint32_t argc,
+                                          JValue *result)
+{
+    uint8_t value_type = 0;
+    uint32_t data = 0;
+
+    if (argc < 3 || result == NULL || !java_object_check(args[2].l)) {
+        return -1;
+    }
+    if (runtime_resource_value(rt, (uint32_t)args[1].i, &value_type, &data) != 0) {
+        result->i = 0;
+        return 0;
+    }
+    if (fill_typed_value(args[2].l, value_type, data, (uint32_t)args[1].i) != 0) {
+        return -1;
+    }
+    result->i = 1;
+    return 0;
+}
+
+static int native_log_println(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    char *tag = NULL;
+    char *msg = NULL;
+
+    (void)rt;
+    if (argc < 2 || result == NULL) {
+        return -1;
+    }
+    if (java_object_check(args[0].l)) {
+        tag = java_string_utf8(args[0].l);
+    }
+    if (java_object_check(args[1].l)) {
+        msg = java_string_utf8(args[1].l);
+    }
+    fprintf(stderr, "%s: %s\n", tag != NULL ? tag : "Log", msg != NULL ? msg : "");
+    free(tag);
+    free(msg);
+    result->i = 0;
+    return 0;
+}
+
 /* Resolve resource id to Res_value, following one reference hop. */
 static int resources_lookup_value(Runtime *rt, uint32_t res_id, uint8_t *value_type, uint32_t *data)
 {
@@ -1111,132 +1176,55 @@ static int native_set_theme(Runtime *rt, const JValue *args, uint32_t argc, JVal
     return 0;
 }
 
-/*
- * AppCompat widget styles parent to framework bags that are not in the APK.
- * These public Material ids are the chain AppCompatButton walks for textAllCaps:
- * AppCompat Light themes parent to Theme.Material.Light.NoActionBar, whose
- * buttonStyle is Widget.Material.Light.Button. That style parents to
- * Widget.Material.Button -> ?attr/textAppearanceButton, and
- * TextAppearance.Material.Widget.Button -> TextAppearance.Material.Button.
- */
-static const ResourceStyleEntry k_widget_material_button[] = {
-    {0x01010034u, 0x02u, 0x01010207u}, /* textAppearance = ?attr/textAppearanceButton */
-    {0x010100afu, 0x10u, 0x00000011u}, /* gravity = center */
-};
-
-static const ResourceStyleEntry k_text_appearance_material_button[] = {
-    {0x0101038cu, 0x12u, 0xffffffffu}, /* textAllCaps = true */
-};
-
-static const ResourceStyleEntry k_theme_material_light[] = {
-    {0x01010048u, 0x01u, 0x01030299u}, /* buttonStyle = Widget.Material.Light.Button */
-    {0x01010207u, 0x01u, 0x01030215u}, /* textAppearanceButton */
-};
-
-static int framework_resource_style(uint32_t style_id, uint32_t *parent,
-                                    const ResourceStyleEntry **entries, size_t *count)
-{
-    if (style_id == 0x01030241u) { /* Theme.Material.Light.NoActionBar */
-        *parent = 0x01030237u;
-        *entries = NULL;
-        *count = 0;
-        return 0;
-    }
-    if (style_id == 0x01030237u) { /* Theme.Material.Light */
-        *parent = 0;
-        *entries = k_theme_material_light;
-        *count = sizeof(k_theme_material_light) / sizeof(k_theme_material_light[0]);
-        return 0;
-    }
-    if (style_id == 0x01030299u) { /* Widget.Material.Light.Button */
-        *parent = 0x01030258u;
-        *entries = NULL;
-        *count = 0;
-        return 0;
-    }
-    if (style_id == 0x01030258u) { /* Widget.Material.Button */
-        *parent = 0;
-        *entries = k_widget_material_button;
-        *count = sizeof(k_widget_material_button) / sizeof(k_widget_material_button[0]);
-        return 0;
-    }
-    if (style_id == 0x01030215u) { /* TextAppearance.Material.Widget.Button */
-        *parent = 0x010301eeu;
-        *entries = NULL;
-        *count = 0;
-        return 0;
-    }
-    if (style_id == 0x010301eeu) { /* TextAppearance.Material.Button */
-        *parent = 0;
-        *entries = k_text_appearance_material_button;
-        *count = sizeof(k_text_appearance_material_button) /
-                 sizeof(k_text_appearance_material_button[0]);
-        return 0;
-    }
-    return -1;
-}
-
-static int lookup_resource_style(Runtime *rt, uint32_t style_id, uint32_t *parent,
-                                 const ResourceStyleEntry **entries, size_t *count)
-{
-    if (runtime_resource_style(rt, style_id, parent, entries, count) == 0) {
-        return 0;
-    }
-    return framework_resource_style(style_id, parent, entries, count);
-}
-
-static int lookup_style_attr(Runtime *rt, uint32_t style_id, uint32_t attr_id, uint8_t *value_type,
-                             uint32_t *data, int depth)
+/* APK style bag only. Parent walking and framework bags are Java-owned. */
+static int native_theme_lookup_apk_style_attr(Runtime *rt, const JValue *args, uint32_t argc,
+                                              JValue *result)
 {
     uint32_t parent = 0;
     const ResourceStyleEntry *entries = NULL;
     size_t count = 0;
     size_t i;
-
-    if (style_id == 0 || depth > 32) {
-        return -1;
-    }
-    if (lookup_resource_style(rt, style_id, &parent, &entries, &count) != 0) {
-        return -1;
-    }
-    for (i = 0; i < count; i++) {
-        if (entries[i].attr_id == attr_id) {
-            *value_type = entries[i].value_type;
-            *data = entries[i].data;
-            return 0;
-        }
-    }
-    if (parent != 0) {
-        return lookup_style_attr(rt, parent, attr_id, value_type, data, depth + 1);
-    }
-    return -1;
-}
-
-static int native_theme_lookup_style_attr(Runtime *rt, const JValue *args, uint32_t argc,
-                                          JValue *result)
-{
-    uint8_t value_type = 0;
-    uint32_t data = 0;
-    JValue stored;
+    uint32_t style_id;
+    uint32_t attr_id;
 
     if (argc < 4 || result == NULL || !java_object_check(args[3].l)) {
         return -1;
     }
-    if (lookup_style_attr(rt, (uint32_t)args[1].i, (uint32_t)args[2].i, &value_type, &data, 0) !=
-        0) {
+    style_id = (uint32_t)args[1].i;
+    attr_id = (uint32_t)args[2].i;
+    if (runtime_resource_style(rt, style_id, &parent, &entries, &count) != 0) {
         result->i = 0;
         return 0;
     }
-    memset(&stored, 0, sizeof(stored));
-    stored.i = value_type;
-    if (java_object_set_field(args[3].l, "Landroid/util/TypedValue;", "type", stored) != 0) {
+    for (i = 0; i < count; i++) {
+        if (entries[i].attr_id == attr_id) {
+            if (fill_typed_value(args[3].l, entries[i].value_type, entries[i].data, style_id) !=
+                0) {
+                return -1;
+            }
+            result->i = 1;
+            return 0;
+        }
+    }
+    result->i = 0;
+    return 0;
+}
+
+static int native_theme_get_apk_style_parent(Runtime *rt, const JValue *args, uint32_t argc,
+                                             JValue *result)
+{
+    uint32_t parent = 0;
+    const ResourceStyleEntry *entries = NULL;
+    size_t count = 0;
+
+    if (argc < 2 || result == NULL) {
         return -1;
     }
-    stored.i = (int32_t)data;
-    if (java_object_set_field(args[3].l, "Landroid/util/TypedValue;", "data", stored) != 0) {
-        return -1;
+    if (runtime_resource_style(rt, (uint32_t)args[1].i, &parent, &entries, &count) != 0) {
+        result->i = -1;
+        return 0;
     }
-    result->i = 1;
+    result->i = (int32_t)parent;
     return 0;
 }
 
@@ -1372,12 +1360,18 @@ int native_register_activity(Runtime *rt)
         {"Landroid/content/res/Resources;", "getDimension", "(I)F", native_resources_get_dimension},
         {"Landroid/content/res/Resources;", "getDimensionPixelSize", "(I)I",
          native_resources_get_dimension_pixel_size},
+        {"Landroid/content/res/Resources;", "getApkValue", "(ILandroid/util/TypedValue;)Z",
+         native_resources_get_apk_value},
+        {"Landroid/util/Log;", "println", "(Ljava/lang/String;Ljava/lang/String;)I",
+         native_log_println},
         {"Landroid/content/Context;", "getString", "(I)Ljava/lang/String;",
          native_context_get_string},
         {"Landroid/content/res/Resources;", "getConfiguration",
          "()Landroid/content/res/Configuration;", native_resources_get_configuration},
-        {"Landroid/content/res/Resources$Theme;", "lookupStyleAttr",
-         "(IILandroid/util/TypedValue;)Z", native_theme_lookup_style_attr},
+        {"Landroid/content/res/Resources$Theme;", "lookupApkStyleAttr",
+         "(IILandroid/util/TypedValue;)Z", native_theme_lookup_apk_style_attr},
+        {"Landroid/content/res/Resources$Theme;", "getApkStyleParent", "(I)I",
+         native_theme_get_apk_style_parent},
         {"Landroid/content/Context;", "getSharedPreferences",
          "(Ljava/lang/String;I)Landroid/content/SharedPreferences;", native_get_shared_preferences},
         {"Landroid/content/SharedPreferences;", "getInt", "(Ljava/lang/String;I)I",

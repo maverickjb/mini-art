@@ -11,6 +11,7 @@ public final class TypedArray {
     private final int[] mAttrs;
     private final int[] mTypes;
     private final int[] mInts;
+    private final int[] mResourceIds;
     private final float[] mFloats;
     private final boolean[] mPresent;
     private final int mLength;
@@ -28,62 +29,83 @@ public final class TypedArray {
         mLength = attrs != null ? attrs.length : 0;
         mTypes = new int[mLength];
         mInts = new int[mLength];
+        mResourceIds = new int[mLength];
         mFloats = new float[mLength];
         mPresent = new boolean[mLength];
     }
 
+    private void mark(int index, int type, int resourceId) {
+        mTypes[index] = type;
+        mResourceIds[index] = resourceId;
+        mPresent[index] = true;
+    }
+
     void putInt(int index, int value) {
+        putInt(index, value, 0);
+    }
+
+    void putInt(int index, int value, int resourceId) {
         if (index < 0 || index >= mLength) {
             return;
         }
-        mTypes[index] = TYPE_INT;
         mInts[index] = value;
-        mPresent[index] = true;
+        mark(index, TYPE_INT, resourceId);
     }
 
     void putColor(int index, int value) {
+        putColor(index, value, 0);
+    }
+
+    void putColor(int index, int value, int resourceId) {
         if (index < 0 || index >= mLength) {
             return;
         }
-        mTypes[index] = TYPE_COLOR;
         mInts[index] = value;
-        mPresent[index] = true;
+        mark(index, TYPE_COLOR, resourceId);
     }
 
     void putFloat(int index, float value) {
+        putFloat(index, value, 0);
+    }
+
+    void putFloat(int index, float value, int resourceId) {
         if (index < 0 || index >= mLength) {
             return;
         }
-        mTypes[index] = TYPE_FLOAT;
         mFloats[index] = value;
-        mPresent[index] = true;
+        mark(index, TYPE_FLOAT, resourceId);
     }
 
     void putBoolean(int index, boolean value) {
+        putBoolean(index, value, 0);
+    }
+
+    void putBoolean(int index, boolean value, int resourceId) {
         if (index < 0 || index >= mLength) {
             return;
         }
-        mTypes[index] = TYPE_BOOLEAN;
         mInts[index] = value ? 1 : 0;
-        mPresent[index] = true;
+        mark(index, TYPE_BOOLEAN, resourceId);
     }
 
     void putDimension(int index, int complex) {
+        putDimension(index, complex, 0);
+    }
+
+    void putDimension(int index, int complex, int resourceId) {
         if (index < 0 || index >= mLength) {
             return;
         }
-        mTypes[index] = TYPE_DIMENSION;
         mInts[index] = complex;
-        mPresent[index] = true;
+        mark(index, TYPE_DIMENSION, resourceId);
     }
 
     void putResource(int index, int resId) {
         if (index < 0 || index >= mLength) {
             return;
         }
-        mTypes[index] = TYPE_RESOURCE;
         mInts[index] = resId;
-        mPresent[index] = true;
+        mark(index, TYPE_RESOURCE, resId);
     }
 
     public boolean hasValue(int index) {
@@ -94,7 +116,14 @@ public final class TypedArray {
         if (!hasValue(index)) {
             return defValue;
         }
-        return mInts[index];
+        /* AOSP returns the resource the value was loaded from, not a resolved color. */
+        if (mResourceIds[index] != 0) {
+            return mResourceIds[index];
+        }
+        if (mTypes[index] == TYPE_RESOURCE) {
+            return mInts[index];
+        }
+        return defValue;
     }
 
     public String getString(int index) {
@@ -217,7 +246,7 @@ public final class TypedArray {
         if (!hasValue(index) || outValue == null) {
             return false;
         }
-        outValue.resourceId = 0;
+        outValue.resourceId = mResourceIds[index];
         outValue.string = null;
         if (mTypes[index] == TYPE_RESOURCE) {
             outValue.type = TypedValue.TYPE_REFERENCE;

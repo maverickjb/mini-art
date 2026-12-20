@@ -26,6 +26,11 @@ public class ContextWrapper extends Context {
     }
 
     @Override
+    public android.graphics.drawable.Drawable getDrawable(int id) {
+        return mBase != null ? mBase.getDrawable(id) : super.getDrawable(id);
+    }
+
+    @Override
     public TypedArray obtainStyledAttributes(AttributeSet set, int[] attrs) {
         return obtainStyledAttributes(set, attrs, 0, 0);
     }

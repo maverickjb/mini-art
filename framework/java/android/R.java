@@ -24,11 +24,16 @@ public final class R {
         public static final int layout_marginTop = 0x010100f8;
         public static final int layout_marginRight = 0x010100f9;
         public static final int layout_marginBottom = 0x010100fa;
-        public static final int gravity = 0x010100af;
+        public static final int colorBackground = 0x01010031;
+        public static final int textColorPrimary = 0x01010036;
         public static final int buttonStyle = 0x01010048;
+        public static final int windowBackground = 0x01010054;
+        public static final int gravity = 0x010100af;
         public static final int minWidth = 0x0101013f;
         public static final int minHeight = 0x01010140;
+        public static final int textAppearanceButton = 0x01010207;
         public static final int textAllCaps = 0x0101038c;
+        public static final int colorButtonNormal = 0x0101042b;
 
         private attr() {
         }

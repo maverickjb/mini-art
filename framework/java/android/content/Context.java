@@ -26,6 +26,10 @@ public class Context {
         return getResources().getTheme();
     }
 
+    public android.graphics.drawable.Drawable getDrawable(int id) {
+        return getResources().getDrawable(id, getTheme());
+    }
+
     public TypedArray obtainStyledAttributes(AttributeSet set, int[] attrs) {
         return obtainStyledAttributes(set, attrs, 0, 0);
     }

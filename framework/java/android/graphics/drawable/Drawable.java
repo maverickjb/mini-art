@@ -8,4 +8,7 @@ public abstract class Drawable {
     public int getMinimumHeight() {
         return 0;
     }
+
+    public void setTint(int tintColor) {
+    }
 }

@@ -50,14 +50,86 @@ public class Resources {
 
     public native int getDimensionPixelSize(int id);
 
+    public android.graphics.drawable.Drawable getDrawable(int id) {
+        return getDrawable(id, null);
+    }
+
+    public android.graphics.drawable.Drawable getDrawable(int id, Theme theme) {
+        TypedValue value = new TypedValue();
+        if (!resolveValue(id, value, true)) {
+            return new android.graphics.drawable.ColorDrawable(0);
+        }
+        if (value.type >= TypedValue.TYPE_INT_COLOR_ARGB8
+                && value.type <= TypedValue.TYPE_INT_COLOR_RGB4) {
+            return new android.graphics.drawable.ColorDrawable(value.data);
+        }
+        /* XML drawables are not inflated yet. Keep the platform vector class name
+         * so AppCompat's startup VectorDrawableCompat check can succeed. */
+        return new android.graphics.drawable.VectorDrawable();
+    }
+
     /**
-     * Theme for this Resources. Holds optional APK theme id; obtainStyledAttributes
-     * fills only values present on the AttributeSet (including merged style=).
+     * Look up one APK resource value. Framework ids are resolved in Java.
+     */
+    native boolean getApkValue(int id, TypedValue outValue);
+
+    /**
+     * Retrieve a resource value. When {@code resolveRefs} is true, {@code @}
+     * references are walked until a non-reference value or a bag/XML resource.
+     * Matches the API 28 {@code Resources.getValue} signature used by AppCompat.
+     */
+    public void getValue(int id, TypedValue outValue, boolean resolveRefs) {
+        if (!resolveValue(id, outValue, resolveRefs)) {
+            throw new RuntimeException("Resource not found: " + id);
+        }
+    }
+
+    boolean resolveValue(int id, TypedValue outValue, boolean resolveRefs) {
+        int hops = 0;
+
+        if (outValue == null || id == 0) {
+            return false;
+        }
+        if (!getApkValue(id, outValue) && !FrameworkResources.getValue(id, outValue)) {
+            return false;
+        }
+        outValue.resourceId = id;
+        while (resolveRefs && outValue.type == TypedValue.TYPE_REFERENCE && hops++ < 20) {
+            int next = outValue.data;
+            if (next == 0 || next == id) {
+                break;
+            }
+            TypedValue resolved = new TypedValue();
+            if (!getApkValue(next, resolved) && !FrameworkResources.getValue(next, resolved)) {
+                /* Style bags and missing ids stay as the last reference. */
+                break;
+            }
+            resolved.resourceId = next;
+            copyInto(outValue, resolved);
+            id = next;
+        }
+        return true;
+    }
+
+    private static TypedValue copyInto(TypedValue dest, TypedValue src) {
+        dest.type = src.type;
+        dest.data = src.data;
+        dest.resourceId = src.resourceId;
+        dest.assetCookie = src.assetCookie;
+        dest.string = src.string;
+        return dest;
+    }
+
+    /**
+     * Theme for this Resources. Holds applied style ids and resolves attributes
+     * through parent styles, {@code ?attr} references, and {@code @resource} values.
      */
     public static final class Theme {
         private final Resources mResources;
-        /** APK theme style id, or 0 for framework defaults. */
+        /** Last applied theme/style id, or 0 when only framework defaults apply. */
         private int mThemeResId;
+        private int[] mAppliedStyles = new int[4];
+        private int mAppliedCount;
 
         Theme(Resources resources) {
             mResources = resources;
@@ -66,13 +138,27 @@ public class Resources {
         public void setTo(Theme other) {
             if (other != null) {
                 mThemeResId = other.mThemeResId;
+                mAppliedCount = other.mAppliedCount;
+                mAppliedStyles = new int[other.mAppliedStyles.length];
+                System.arraycopy(other.mAppliedStyles, 0, mAppliedStyles, 0, other.mAppliedCount);
             }
         }
 
         public void applyStyle(int resid, boolean force) {
-            if (resid != 0) {
-                mThemeResId = resid;
+            if (resid == 0) {
+                return;
             }
+            if (!force && mAppliedCount > 0) {
+                return;
+            }
+            if (mAppliedCount == mAppliedStyles.length) {
+                int[] grown = new int[mAppliedStyles.length * 2];
+                System.arraycopy(mAppliedStyles, 0, grown, 0, mAppliedCount);
+                mAppliedStyles = grown;
+            }
+            mAppliedStyles[mAppliedCount++] = resid;
+            mThemeResId = resid;
+            logResolvedAttributes();
         }
 
         public int getThemeResId() {
@@ -84,8 +170,9 @@ public class Resources {
         }
 
         /**
-         * Resolve a theme attribute. For mini-art, {@code android.R.attr.buttonStyle}
-         * resolves to a synthetic default when no APK theme is set.
+         * Resolve a theme attribute. {@code ?attr} is always walked. When
+         * {@code resolveRefs} is true, {@code @} references are walked as well.
+         * The result is never {@link TypedValue#TYPE_ATTRIBUTE}.
          *
          * @return true if {@code outValue} was filled
          */
@@ -95,27 +182,99 @@ public class Resources {
             if (outValue == null) {
                 return false;
             }
-            while (mThemeResId != 0 && hops++ < 8 && lookupStyleAttr(mThemeResId, resid, outValue)) {
-                /* TYPE_ATTRIBUTE (?attr/...) points at another theme attribute. */
-                if (!resolveRefs || outValue.type != 0x02) {
-                    return true;
-                }
-                resid = outValue.data;
+            if (!lookupThemeAttr(resid, outValue)) {
+                return false;
             }
-            if (resid == android.R.attr.buttonStyle) {
-                outValue.type = TypedValue.TYPE_REFERENCE;
-                outValue.data = TypedValue.DEFAULT_BUTTON_STYLE;
+            while (hops++ < 20) {
+                if (outValue.type == TypedValue.TYPE_ATTRIBUTE) {
+                    int attr = outValue.data;
+                    if (!lookupThemeAttr(attr, outValue)) {
+                        return false;
+                    }
+                    continue;
+                }
+                if (resolveRefs && outValue.type == TypedValue.TYPE_REFERENCE) {
+                    TypedValue resolved = new TypedValue();
+                    if (!mResources.resolveValue(outValue.data, resolved, true)) {
+                        return true;
+                    }
+                    copyInto(outValue, resolved);
+                    continue;
+                }
                 return true;
             }
             return false;
         }
 
-        private native boolean lookupStyleAttr(int styleId, int attrId, TypedValue outValue);
+        private boolean lookupThemeAttr(int attrId, TypedValue outValue) {
+            int i;
+
+            for (i = mAppliedCount - 1; i >= 0; i--) {
+                if (lookupStyleTree(mAppliedStyles[i], attrId, outValue)) {
+                    return true;
+                }
+            }
+            if (mAppliedCount == 0) {
+                return lookupStyleTree(FrameworkResources.THEME_MATERIAL_LIGHT, attrId, outValue);
+            }
+            return false;
+        }
+
+        private boolean lookupStyleTree(int styleId, int attrId, TypedValue outValue) {
+            int depth = 0;
+
+            while (styleId != 0 && depth++ < 32) {
+                if (lookupStyleAttr(styleId, attrId, outValue)) {
+                    return true;
+                }
+                styleId = styleParent(styleId);
+            }
+            return false;
+        }
+
+        private int styleParent(int styleId) {
+            int parent = getApkStyleParent(styleId);
+            if (parent >= 0) {
+                return parent;
+            }
+            return FrameworkResources.styleParent(styleId);
+        }
+
+        private boolean lookupStyleAttr(int styleId, int attrId, TypedValue outValue) {
+            if (lookupApkStyleAttr(styleId, attrId, outValue)) {
+                return true;
+            }
+            return FrameworkResources.lookupStyleAttr(styleId, attrId, outValue);
+        }
+
+        private native boolean lookupApkStyleAttr(int styleId, int attrId, TypedValue outValue);
+
+        /** APK style parent, or -1 when {@code styleId} is not in the APK table. */
+        private native int getApkStyleParent(int styleId);
+
+        private void logResolvedAttributes() {
+            logResolved("windowBackground", android.R.attr.windowBackground);
+            logResolved("textColorPrimary", android.R.attr.textColorPrimary);
+            logResolved("colorButtonNormal", android.R.attr.colorButtonNormal);
+            logResolved("buttonStyle", android.R.attr.buttonStyle);
+        }
+
+        private void logResolved(String name, int attr) {
+            TypedValue value = new TypedValue();
+            if (!resolveAttribute(attr, value, true)) {
+                android.util.Log.i("Theme", name + " unresolved theme=" + mThemeResId);
+                return;
+            }
+            android.util.Log.i("Theme", name + " theme=" + mThemeResId
+                    + " type=" + value.type
+                    + " data=" + value.data
+                    + " res=" + value.resourceId);
+        }
 
         private boolean putStyledValue(TypedArray array, int index, TypedValue value) {
             int hops = 0;
 
-            while (value.type == 0x02 && hops++ < 8) {
+            while (value.type == TypedValue.TYPE_ATTRIBUTE && hops++ < 20) {
                 TypedValue resolved = new TypedValue();
                 if (!resolveAttribute(value.data, resolved, true)) {
                     return false;
@@ -125,29 +284,33 @@ public class Resources {
             if (value.type == TypedValue.TYPE_REFERENCE) {
                 array.putResource(index, value.data);
             } else if (value.type == TypedValue.TYPE_DIMENSION) {
-                array.putDimension(index, value.data);
+                array.putDimension(index, value.data, value.resourceId);
             } else if (value.type == TypedValue.TYPE_FLOAT) {
-                array.putFloat(index, Float.intBitsToFloat(value.data));
+                array.putFloat(index, Float.intBitsToFloat(value.data), value.resourceId);
             } else if (value.type == 0x12) {
-                array.putBoolean(index, value.data != 0);
+                array.putBoolean(index, value.data != 0, value.resourceId);
             } else if (value.type >= 0x1c && value.type <= 0x1f) {
-                array.putColor(index, value.data);
+                array.putColor(index, value.data, value.resourceId);
             } else {
-                array.putInt(index, value.data);
+                array.putInt(index, value.data, value.resourceId);
             }
             return true;
         }
 
         private boolean fillFromStyle(TypedArray array, int index, int styleId, int attr) {
             TypedValue value = new TypedValue();
-            if (styleId == 0 || !lookupStyleAttr(styleId, attr, value)) {
+            if (styleId == 0 || !lookupStyleTree(styleId, attr, value)) {
                 return false;
             }
             return putStyledValue(array, index, value);
         }
 
         private void fillFromTheme(TypedArray array, int index, int attr) {
-            fillFromStyle(array, index, mThemeResId, attr);
+            TypedValue value = new TypedValue();
+            if (!lookupThemeAttr(attr, value)) {
+                return;
+            }
+            putStyledValue(array, index, value);
         }
 
         /**
