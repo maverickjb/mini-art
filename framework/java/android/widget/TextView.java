@@ -19,7 +19,7 @@ public class TextView extends View {
     private final Paint mTextPaint = new Paint();
 
     public TextView(Context context) {
-        super(context);
+        this(context, null);
     }
 
     public TextView(Context context, android.util.AttributeSet attrs) {
