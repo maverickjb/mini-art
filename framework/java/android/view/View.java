@@ -4,8 +4,8 @@ import android.content.Context;
 import android.content.res.Resources;
 
 /**
- * View measurement and layout follow Android 9. The platform still mirrors
- * the tree with LVGL Flex; this class stores the Java geometry contract.
+ * View measurement and layout follow Android 9. requestLayout bubbles to
+ * ViewRootImpl; the platform copies the resulting frames onto LVGL.
  */
 public class View {
     public static final int VISIBLE = 0x00000000;

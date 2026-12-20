@@ -321,10 +321,10 @@ void native_layout_content(Runtime *rt, JavaObject *root)
     if (rt == NULL || !java_object_check(root)) {
         return;
     }
-    method = runtime_find_method(rt, "Landroid/view/ViewRootImpl;", "performTraversals",
+    method = runtime_find_method(rt, "Landroid/view/ViewRootImpl;", "setContentRoot",
                                  "(Landroid/view/View;II)V");
     if (method == NULL) {
-        fprintf(stderr, "java traversal missing ViewRootImpl.performTraversals\n");
+        fprintf(stderr, "java traversal missing ViewRootImpl.setContentRoot\n");
         return;
     }
     memset(args, 0, sizeof(args));
@@ -335,11 +335,24 @@ void native_layout_content(Runtime *rt, JavaObject *root)
             java_object_class(root));
     if (runtime_invoke(rt, method, args, NULL) != 0) {
         fprintf(stderr, "java traversal failed\n");
-        return;
     }
+}
+
+static int native_view_root_dispatch_mirror(Runtime *rt, const JValue *args, uint32_t argc,
+                                            JValue *result)
+{
+    JavaObject *root;
+
+    (void)result;
+    if (argc < 2 || !java_object_check(args[1].l)) {
+        return -1;
+    }
+    root = args[1].l;
+    fprintf(stderr, "java traversal mirror %s\n", java_object_class(root));
     log_java_frames(rt, root);
     platform_mirror_frames(rt, root);
     platform_view_update_layout();
+    return 0;
 }
 
 static int native_set_content_view_object(Runtime *rt, const JValue *args, uint32_t argc,
@@ -483,6 +496,8 @@ int native_register_content(Runtime *rt)
          native_window_set_content_view_object},
         {"Landroid/view/Window;", "setContentView", "(I)V", native_window_set_content_view},
         {"Landroid/view/View;", "invalidate", "()V", native_view_invalidate},
+        {"Landroid/view/ViewRootImpl;", "dispatchMirror", "(Landroid/view/View;)V",
+         native_view_root_dispatch_mirror},
     };
 
     return native_bind(rt, rows, sizeof(rows) / sizeof(rows[0]));

@@ -20,8 +20,9 @@ void platform_mirror_frames(Runtime *rt, JavaObject *root);
 /* Push one mapped view's display fields (text/color) after Java mutate + invalidate. */
 void platform_sync_view_display(JavaObject *view);
 /*
- * Ask Java to measure and layout the mirrored content root, log the frames,
- * then copy those frames onto LVGL. C does not compute those frames.
+ * Ask Java to attach the content root to ViewRootImpl, measure, layout, and
+ * mirror. Later requestLayout calls repeat that traversal. C does not compute
+ * those frames.
  */
 void native_layout_content(Runtime *rt, JavaObject *root);
 

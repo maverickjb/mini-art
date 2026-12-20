@@ -1,12 +1,76 @@
 package android.view;
 
 /**
- * First Java traversal host. After the content root is mirrored, this measures
- * and lays out that same tree against the window. C copies the resulting
- * frames onto LVGL; this class computes the View frames.
+ * Java traversal host. After the content root is mirrored, this measures and
+ * lays out that tree against the window. Later {@link View#requestLayout()}
+ * calls bubble here, run traversal again, and ask C to copy the new frames.
  */
-public final class ViewRootImpl {
+public final class ViewRootImpl implements ViewParent {
+    private static ViewRootImpl sInstance;
+
+    private View mView;
+    private int mWidth;
+    private int mHeight;
+    private boolean mLayoutRequested;
+    private boolean mInTraversal;
+
     private ViewRootImpl() {
+    }
+
+    /**
+     * Attach {@code view} as the window content root and run the first
+     * traversal. Width and height are the display size in pixels.
+     */
+    public static void setContentRoot(View view, int width, int height) {
+        if (sInstance == null) {
+            sInstance = new ViewRootImpl();
+        }
+        sInstance.attach(view, width, height);
+    }
+
+    private void attach(View view, int width, int height) {
+        mView = view;
+        mWidth = width;
+        mHeight = height;
+        if (view == null) {
+            return;
+        }
+        View top = view;
+        while (top.getParent() instanceof View) {
+            top = (View) top.getParent();
+        }
+        top.assignParent(this);
+        requestLayout();
+    }
+
+    public ViewParent getParent() {
+        return null;
+    }
+
+    public boolean isLayoutRequested() {
+        return mLayoutRequested;
+    }
+
+    /**
+     * Re-measure and re-layout the content root, then mirror the frames.
+     * Requests that arrive during a traversal run one more pass.
+     */
+    public void requestLayout() {
+        if (mView == null) {
+            return;
+        }
+        if (mInTraversal) {
+            mLayoutRequested = true;
+            return;
+        }
+        mLayoutRequested = true;
+        while (mLayoutRequested) {
+            mLayoutRequested = false;
+            mInTraversal = true;
+            performTraversals(mView, mWidth, mHeight);
+            mInTraversal = false;
+        }
+        dispatchMirror(mView);
     }
 
     /**
@@ -42,4 +106,7 @@ public final class ViewRootImpl {
         }
         return measureSpec;
     }
+
+    /** C copies the Java frames onto the LVGL mirror. */
+    private native void dispatchMirror(View root);
 }
