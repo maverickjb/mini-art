@@ -10,9 +10,11 @@ public final class R {
     }
 
     public static final class attr {
+        public static final int textAppearance = 0x01010034;
         public static final int textSize = 0x01010095;
         public static final int textStyle = 0x01010097;
         public static final int textColor = 0x01010098;
+        public static final int fontFamily = 0x010103ac;
         public static final int background = 0x010100d4;
         public static final int padding = 0x010100d5;
         public static final int paddingLeft = 0x010100d6;

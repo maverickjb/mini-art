@@ -12,10 +12,12 @@ public final class XmlAttributeSet implements AttributeSet {
     public static final int TYPE_RESOURCE = 4;
     /** Raw Res_value TYPE_DIMENSION complex data — Java TypedArray coerces to px. */
     public static final int TYPE_DIMENSION = 5;
+    public static final int TYPE_ATTRIBUTE = 6;
 
     private static final int CAP = 64;
 
     private final String[] mNames = new String[CAP];
+    private final int[] mIds = new int[CAP];
     private final int[] mTypes = new int[CAP];
     private final int[] mInts = new int[CAP];
     private final float[] mFloats = new float[CAP];
@@ -58,6 +60,42 @@ public final class XmlAttributeSet implements AttributeSet {
         }
     }
 
+    /** Store a {@code ?attr} reference (Res_value type 0x02). */
+    public void putAttribute(String name, int attrId) {
+        int i = append(name, TYPE_ATTRIBUTE);
+        if (i >= 0) {
+            mInts[i] = attrId;
+        }
+    }
+
+    /** Record the compiled attribute resource id for an already stored name. */
+    public void setAttributeResourceId(String name, int attrId) {
+        int i = indexOf(name);
+        if (i >= 0) {
+            mIds[i] = attrId;
+        }
+    }
+
+    public int getAttributeNameResource(int index) {
+        if (index < 0 || index >= mCount) {
+            return 0;
+        }
+        return mIds[index];
+    }
+
+    /** Index of {@code attrId}, or of {@code name} when the id is absent. */
+    public int findAttribute(int attrId, String name) {
+        int i;
+        if (attrId != 0) {
+            for (i = 0; i < mCount; i++) {
+                if (mIds[i] == attrId) {
+                    return i;
+                }
+            }
+        }
+        return indexOf(name);
+    }
+
     public int getAttributeType(String name) {
         int i = indexOf(name);
         if (i < 0) {
@@ -92,7 +130,8 @@ public final class XmlAttributeSet implements AttributeSet {
     public int getAttributeIntValue(String namespace, String name, int defaultValue) {
         int i = indexOf(name);
         /* Dimensions stay typed — resolve via TypedArray.getDimensionPixelSize. */
-        if (i < 0 || (mTypes[i] != TYPE_INT && mTypes[i] != TYPE_RESOURCE)) {
+        if (i < 0 || (mTypes[i] != TYPE_INT && mTypes[i] != TYPE_RESOURCE
+                && mTypes[i] != TYPE_ATTRIBUTE && mTypes[i] != TYPE_DIMENSION)) {
             return defaultValue;
         }
         return mInts[i];

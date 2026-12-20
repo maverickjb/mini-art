@@ -117,6 +117,26 @@ static int attrs_put_dimension(Runtime *rt, JavaObject *attrs, const char *name,
     return invoke_virtual(rt, attrs, "putDimension", "(Ljava/lang/String;I)V", args, 3, NULL);
 }
 
+static int attrs_set_id(Runtime *rt, JavaObject *attrs, const char *name, uint32_t attr_id)
+{
+    JavaObject *key;
+    JValue args[3];
+
+    if (name == NULL || attr_id == 0) {
+        return 0;
+    }
+    key = native_new_string(rt, name);
+    if (key == NULL) {
+        return -1;
+    }
+    memset(args, 0, sizeof(args));
+    args[0].l = attrs;
+    args[1].l = key;
+    args[2].i = (int32_t)attr_id;
+    return invoke_virtual(rt, attrs, "setAttributeResourceId", "(Ljava/lang/String;I)V", args, 3,
+                          NULL);
+}
+
 static int attrs_has(Runtime *rt, JavaObject *attrs, const char *name)
 {
     JavaObject *key;
@@ -142,6 +162,8 @@ static int attrs_has(Runtime *rt, JavaObject *attrs, const char *name)
 static const char *android_attr_name(uint32_t attr_id)
 {
     switch (attr_id) {
+    case 0x01010034:
+        return "textAppearance";
     case 0x01010095:
         return "textSize";
     case 0x01010097:
@@ -170,6 +192,8 @@ static const char *android_attr_name(uint32_t attr_id)
         return "maxLines";
     case 0x0101038c:
         return "textAllCaps";
+    case 0x010103ac:
+        return "fontFamily";
     default:
         return NULL;
     }
@@ -265,6 +289,20 @@ static int put_attr_value(Runtime *rt, JavaObject *attrs, const char *name, uint
         }
         return attrs_put_resource(rt, attrs, name, (int32_t)data);
     }
+    if (type == 0x02) {
+        JavaObject *key;
+        JValue args[3];
+
+        key = native_new_string(rt, name);
+        if (key == NULL) {
+            return -1;
+        }
+        memset(args, 0, sizeof(args));
+        args[0].l = attrs;
+        args[1].l = key;
+        args[2].i = (int32_t)data;
+        return invoke_virtual(rt, attrs, "putAttribute", "(Ljava/lang/String;I)V", args, 3, NULL);
+    }
     if (type == 0x03) {
         const char *text = string_value != NULL ? string_value : "";
         return attrs_put_string(rt, attrs, name, text);
@@ -327,6 +365,9 @@ static int merge_style(Runtime *rt, JavaObject *attrs, uint32_t style_id, int de
         if (put_attr_value(rt, attrs, name, entries[i].value_type, entries[i].data, NULL) != 0) {
             return -1;
         }
+        if (attrs_set_id(rt, attrs, name, entries[i].attr_id) != 0) {
+            return -1;
+        }
     }
     return 0;
 }
@@ -347,6 +388,9 @@ static int fill_attribute_set(Runtime *rt, JavaObject *attrs, const XmlView *nod
         }
         if (put_attr_value(rt, attrs, attr->name, attr->value_type, attr->data,
                            attr->string_value) != 0) {
+            return -1;
+        }
+        if (attrs_set_id(rt, attrs, attr->name, attr->attr_id) != 0) {
             return -1;
         }
     }

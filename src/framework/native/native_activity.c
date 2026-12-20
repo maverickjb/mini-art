@@ -903,7 +903,8 @@ static int native_resources_get_string(Runtime *rt, const JValue *args, uint32_t
     fprintf(stderr, "Resources.getString %#x -> %s\n", (unsigned)args[1].i,
             text != NULL ? text : "(missing)");
     if (text == NULL) {
-        return -1;
+        result->l = NULL;
+        return 0;
     }
     value = native_new_string(rt, text);
     if (value == NULL) {
@@ -913,9 +914,11 @@ static int native_resources_get_string(Runtime *rt, const JValue *args, uint32_t
     return 0;
 }
 
-static int fill_typed_value(JavaObject *out, uint8_t value_type, uint32_t data, uint32_t resource_id)
+static int fill_typed_value(Runtime *rt, JavaObject *out, uint8_t value_type, uint32_t data,
+                            uint32_t resource_id)
 {
     JValue stored;
+    const char *text;
 
     if (!java_object_check(out)) {
         return -1;
@@ -931,6 +934,19 @@ static int fill_typed_value(JavaObject *out, uint8_t value_type, uint32_t data, 
     }
     stored.i = (int32_t)resource_id;
     if (java_object_set_field(out, "Landroid/util/TypedValue;", "resourceId", stored) != 0) {
+        return -1;
+    }
+    memset(&stored, 0, sizeof(stored));
+    if (value_type == 0x03) {
+        text = runtime_resource_string(rt, resource_id);
+        if (text != NULL) {
+            stored.l = native_new_string(rt, text);
+            if (stored.l == NULL) {
+                return -1;
+            }
+        }
+    }
+    if (java_object_set_field(out, "Landroid/util/TypedValue;", "string", stored) != 0) {
         return -1;
     }
     return 0;
@@ -949,7 +965,7 @@ static int native_resources_get_apk_value(Runtime *rt, const JValue *args, uint3
         result->i = 0;
         return 0;
     }
-    if (fill_typed_value(args[2].l, value_type, data, (uint32_t)args[1].i) != 0) {
+    if (fill_typed_value(rt, args[2].l, value_type, data, (uint32_t)args[1].i) != 0) {
         return -1;
     }
     result->i = 1;
@@ -1198,7 +1214,7 @@ static int native_theme_lookup_apk_style_attr(Runtime *rt, const JValue *args, u
     }
     for (i = 0; i < count; i++) {
         if (entries[i].attr_id == attr_id) {
-            if (fill_typed_value(args[3].l, entries[i].value_type, entries[i].data, style_id) !=
+            if (fill_typed_value(rt, args[3].l, entries[i].value_type, entries[i].data, style_id) !=
                 0) {
                 return -1;
             }

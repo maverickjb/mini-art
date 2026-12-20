@@ -43,12 +43,47 @@ public class Resources {
 
     public native String getString(int id);
 
-    public native int getColor(int id);
+    /** Resolve a color resource, including framework colors and selector defaults. */
+    public int getColor(int id) {
+        TypedValue value = new TypedValue();
+        int fallback;
+
+        if (!resolveValue(id, value, true)) {
+            return 0;
+        }
+        if (value.type >= TypedValue.TYPE_INT_COLOR_ARGB8
+                && value.type <= TypedValue.TYPE_INT_COLOR_RGB4) {
+            return value.data;
+        }
+        fallback = FrameworkResources.defaultColor(value.resourceId != 0 ? value.resourceId : id);
+        if (fallback != 0) {
+            return fallback;
+        }
+        return FrameworkResources.defaultColor(id);
+    }
 
     /** Resolve {@code @dimen} to px float (density 1 until DisplayMetrics exists). */
-    public native float getDimension(int id);
+    public float getDimension(int id) {
+        TypedValue value = new TypedValue();
+        if (!resolveValue(id, value, true)) {
+            return 0.0f;
+        }
+        if (value.type == TypedValue.TYPE_DIMENSION) {
+            return TypedValue.complexToDimension(value.data);
+        }
+        if (value.type == TypedValue.TYPE_FLOAT) {
+            return Float.intBitsToFloat(value.data);
+        }
+        return (float) value.data;
+    }
 
-    public native int getDimensionPixelSize(int id);
+    public int getDimensionPixelSize(int id) {
+        float value = getDimension(id);
+        if (value > 0.0f && value < 1.0f) {
+            return 1;
+        }
+        return (int) value;
+    }
 
     public android.graphics.drawable.Drawable getDrawable(int id) {
         return getDrawable(id, null);
@@ -271,29 +306,46 @@ public class Resources {
                     + " res=" + value.resourceId);
         }
 
-        private boolean putStyledValue(TypedArray array, int index, TypedValue value) {
+        private boolean resolveStyledValue(TypedValue value) {
             int hops = 0;
 
-            while (value.type == TypedValue.TYPE_ATTRIBUTE && hops++ < 20) {
-                TypedValue resolved = new TypedValue();
-                if (!resolveAttribute(value.data, resolved, true)) {
-                    return false;
+            if (value == null) {
+                return false;
+            }
+            while (hops++ < 20) {
+                if (value.type == TypedValue.TYPE_ATTRIBUTE) {
+                    TypedValue resolved = new TypedValue();
+                    if (!resolveAttribute(value.data, resolved, true)) {
+                        return false;
+                    }
+                    copyInto(value, resolved);
+                    continue;
                 }
-                value = resolved;
+                if (value.type == TypedValue.TYPE_REFERENCE) {
+                    TypedValue resolved = new TypedValue();
+                    if (value.data == 0) {
+                        return false;
+                    }
+                    if (!mResources.resolveValue(value.data, resolved, true)) {
+                        /* Unresolved bag or drawable stays a reference. */
+                        return true;
+                    }
+                    if (resolved.type == TypedValue.TYPE_REFERENCE && resolved.data == value.data) {
+                        return true;
+                    }
+                    copyInto(value, resolved);
+                    continue;
+                }
+                return true;
             }
-            if (value.type == TypedValue.TYPE_REFERENCE) {
-                array.putResource(index, value.data);
-            } else if (value.type == TypedValue.TYPE_DIMENSION) {
-                array.putDimension(index, value.data, value.resourceId);
-            } else if (value.type == TypedValue.TYPE_FLOAT) {
-                array.putFloat(index, Float.intBitsToFloat(value.data), value.resourceId);
-            } else if (value.type == 0x12) {
-                array.putBoolean(index, value.data != 0, value.resourceId);
-            } else if (value.type >= 0x1c && value.type <= 0x1f) {
-                array.putColor(index, value.data, value.resourceId);
-            } else {
-                array.putInt(index, value.data, value.resourceId);
+            return false;
+        }
+
+        private boolean putStyledValue(TypedArray array, int index, TypedValue value) {
+            if (!resolveStyledValue(value)) {
+                return false;
             }
+            array.putValue(index, value);
             return true;
         }
 
@@ -314,23 +366,25 @@ public class Resources {
         }
 
         /**
-         * XML wins, then defStyleRes, then the style named by defStyleAttr.
-         * Theme bags fill whatever is still missing so AppCompat can read theme attrs.
+         * AOSP order: XML attribute, XML {@code style}, default style, then theme.
+         * {@code defStyleAttr} supplies the default style when the theme names one;
+         * otherwise {@code defStyleRes} is used.
          */
         public TypedArray obtainStyledAttributes(AttributeSet set, int[] attrs, int defStyleAttr,
                 int defStyleRes) {
             TypedArray array = new TypedArray(mResources, attrs);
-            int defStyle = 0;
+            int xmlStyle = 0;
+            int defStyle = defStyleRes;
             if (attrs == null) {
                 return array;
             }
-            if (mThemeResId == 0 && defStyleRes != 0) {
-                applyStyle(defStyleRes, true);
+            if (set != null) {
+                xmlStyle = set.getAttributeResourceValue(null, "style", 0);
             }
             if (defStyleAttr != 0) {
                 TypedValue resolved = new TypedValue();
-                if (resolveAttribute(defStyleAttr, resolved, true)
-                        && resolved.type == TypedValue.TYPE_REFERENCE) {
+                if (resolveAttribute(defStyleAttr, resolved, false)
+                        && resolved.type == TypedValue.TYPE_REFERENCE && resolved.data != 0) {
                     defStyle = resolved.data;
                 }
             }
@@ -338,17 +392,13 @@ public class Resources {
                 int attr = attrs[i];
                 String name = attrLocalName(attr);
                 boolean filled = false;
-                if (name != null && set instanceof XmlAttributeSet) {
-                    XmlAttributeSet xml = (XmlAttributeSet) set;
-                    if (xml.hasAttribute(name)) {
-                        fillFromAttributeSet(array, i, attr, xml);
-                        filled = true;
-                    }
+                if (set instanceof XmlAttributeSet) {
+                    filled = fillFromXmlAttribute(array, i, attr, name, (XmlAttributeSet) set);
                 } else if (name != null && set != null) {
                     filled = fillFromAttributeSetIfPresent(array, i, attr, name, set);
                 }
-                if (!filled && defStyleRes != 0) {
-                    filled = fillFromStyle(array, i, defStyleRes, attr);
+                if (!filled && xmlStyle != 0) {
+                    filled = fillFromStyle(array, i, xmlStyle, attr);
                 }
                 if (!filled && defStyle != 0) {
                     filled = fillFromStyle(array, i, defStyle, attr);
@@ -358,6 +408,46 @@ public class Resources {
                 }
             }
             return array;
+        }
+
+        private boolean fillFromXmlAttribute(TypedArray array, int index, int attr, String name,
+                XmlAttributeSet xml) {
+            int found = xml.findAttribute(attr, name);
+            TypedValue value = new TypedValue();
+            int type;
+
+            if (found < 0) {
+                return false;
+            }
+            name = xml.getAttributeName(found);
+            type = xml.getAttributeType(name);
+            if (type == XmlAttributeSet.TYPE_ATTRIBUTE) {
+                value.type = TypedValue.TYPE_ATTRIBUTE;
+                value.data = xml.getAttributeIntValue(null, name, 0);
+            } else if (type == XmlAttributeSet.TYPE_RESOURCE) {
+                value.type = TypedValue.TYPE_REFERENCE;
+                value.data = xml.getAttributeResourceValue(null, name, 0);
+                value.resourceId = value.data;
+            } else if (type == XmlAttributeSet.TYPE_DIMENSION) {
+                value.type = TypedValue.TYPE_DIMENSION;
+                value.data = xml.getAttributeDimensionValue(null, name, 0);
+            } else if (type == XmlAttributeSet.TYPE_FLOAT) {
+                value.type = TypedValue.TYPE_FLOAT;
+                value.data = Float.floatToIntBits(xml.getAttributeFloatValue(null, name, 0.0f));
+            } else if (type == XmlAttributeSet.TYPE_STRING) {
+                value.type = TypedValue.TYPE_STRING;
+                value.string = xml.getAttributeValue(null, name);
+            } else if (attr == android.R.attr.textAllCaps) {
+                value.type = TypedValue.TYPE_INT_BOOLEAN;
+                value.data = xml.getAttributeIntValue(null, name, 0) != 0 ? -1 : 0;
+            } else if (attr == android.R.attr.textColor || attr == android.R.attr.background) {
+                value.type = TypedValue.TYPE_INT_COLOR_ARGB8;
+                value.data = xml.getAttributeIntValue(null, name, 0);
+            } else {
+                value.type = TypedValue.TYPE_INT_DEC;
+                value.data = xml.getAttributeIntValue(null, name, 0);
+            }
+            return putStyledValue(array, index, value);
         }
 
         private String attrLocalName(int attr) {

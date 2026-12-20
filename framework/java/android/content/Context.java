@@ -30,6 +30,11 @@ public class Context {
         return getResources().getDrawable(id, getTheme());
     }
 
+    /** Restricted profiles cannot load custom fonts. mini-art is unrestricted. */
+    public boolean isRestricted() {
+        return false;
+    }
+
     public TypedArray obtainStyledAttributes(AttributeSet set, int[] attrs) {
         return obtainStyledAttributes(set, attrs, 0, 0);
     }

@@ -3,15 +3,16 @@ package android.content.res;
 import android.util.TypedValue;
 
 /**
- * API 28 framework style and color bags that are not packaged in the APK.
- * Values are resource references from AOSP {@code themes_material.xml} and
- * {@code colors_material.xml}, not activity-specific colors.
+ * API 28 framework style and value bags that are not packaged in the APK.
+ * Values come from AOSP {@code themes_material.xml}, {@code styles_material.xml},
+ * {@code colors_material.xml}, and {@code dimens_material.xml}.
  */
 final class FrameworkResources {
     static final int THEME_MATERIAL_LIGHT = 0x01030237;
     static final int THEME_MATERIAL_LIGHT_NO_ACTION_BAR = 0x01030241;
     static final int WIDGET_MATERIAL_BUTTON = 0x01030258;
     static final int WIDGET_MATERIAL_LIGHT_BUTTON = 0x01030299;
+    static final int TEXT_APPEARANCE_MATERIAL = 0x010301ed;
     static final int TEXT_APPEARANCE_MATERIAL_WIDGET_BUTTON = 0x01030215;
     static final int TEXT_APPEARANCE_MATERIAL_BUTTON = 0x010301ee;
 
@@ -21,15 +22,34 @@ final class FrameworkResources {
     static final int COLOR_PRIMARY_TEXT_DEFAULT_MATERIAL_LIGHT = 0x0106010f;
     static final int COLOR_TEXT_COLOR_PRIMARY = 0x0106015f;
 
+    /*
+     * Non-public API 28 ids are not in the SDK stubs. Style bags keep the
+     * resolved AOSP values for those references: 14sp and sans-serif-medium.
+     * The button background stays a reference so callers can distinguish a
+     * drawable id from a color id.
+     */
+    static final int DRAWABLE_BTN_DEFAULT_MATERIAL = 0x01080f01;
+
     private static final int ATTR_COLOR_BACKGROUND = 0x01010031;
     private static final int ATTR_TEXT_COLOR_PRIMARY = 0x01010036;
     private static final int ATTR_BUTTON_STYLE = 0x01010048;
     private static final int ATTR_WINDOW_BACKGROUND = 0x01010054;
     private static final int ATTR_TEXT_APPEARANCE = 0x01010034;
+    private static final int ATTR_TEXT_SIZE = 0x01010095;
+    private static final int ATTR_TEXT_COLOR = 0x01010098;
     private static final int ATTR_GRAVITY = 0x010100af;
+    private static final int ATTR_BACKGROUND = 0x010100d4;
+    private static final int ATTR_MIN_WIDTH = 0x0101013f;
+    private static final int ATTR_MIN_HEIGHT = 0x01010140;
     private static final int ATTR_TEXT_APPEARANCE_BUTTON = 0x01010207;
     private static final int ATTR_TEXT_ALL_CAPS = 0x0101038c;
+    private static final int ATTR_FONT_FAMILY = 0x010103ac;
     private static final int ATTR_COLOR_BUTTON_NORMAL = 0x0101042b;
+
+    /** 14sp, 48dp, and 88dp at the complex dimension encoding used by TypedValue. */
+    private static final int DIMEN_14SP = (14 << 8) | TypedValue.COMPLEX_UNIT_SP;
+    private static final int DIMEN_48DP = (48 << 8) | TypedValue.COMPLEX_UNIT_DIP;
+    private static final int DIMEN_88DP = (88 << 8) | TypedValue.COMPLEX_UNIT_DIP;
 
     private FrameworkResources() {
     }
@@ -44,6 +64,9 @@ final class FrameworkResources {
         if (styleId == TEXT_APPEARANCE_MATERIAL_WIDGET_BUTTON) {
             return TEXT_APPEARANCE_MATERIAL_BUTTON;
         }
+        if (styleId == TEXT_APPEARANCE_MATERIAL_BUTTON) {
+            return TEXT_APPEARANCE_MATERIAL;
+        }
         return 0;
     }
 
@@ -52,6 +75,7 @@ final class FrameworkResources {
                 || styleId == THEME_MATERIAL_LIGHT_NO_ACTION_BAR
                 || styleId == WIDGET_MATERIAL_BUTTON
                 || styleId == WIDGET_MATERIAL_LIGHT_BUTTON
+                || styleId == TEXT_APPEARANCE_MATERIAL
                 || styleId == TEXT_APPEARANCE_MATERIAL_WIDGET_BUTTON
                 || styleId == TEXT_APPEARANCE_MATERIAL_BUTTON;
     }
@@ -62,42 +86,62 @@ final class FrameworkResources {
         }
         if (styleId == THEME_MATERIAL_LIGHT) {
             if (attrId == ATTR_COLOR_BACKGROUND) {
-                return fill(outValue, TypedValue.TYPE_REFERENCE, COLOR_BACKGROUND_MATERIAL_LIGHT,
-                        styleId);
+                return fill(outValue, TypedValue.TYPE_REFERENCE, COLOR_BACKGROUND_MATERIAL_LIGHT, 0);
             }
             if (attrId == ATTR_TEXT_COLOR_PRIMARY) {
-                return fill(outValue, TypedValue.TYPE_REFERENCE, COLOR_TEXT_COLOR_PRIMARY, styleId);
+                return fill(outValue, TypedValue.TYPE_REFERENCE, COLOR_TEXT_COLOR_PRIMARY, 0);
             }
             if (attrId == ATTR_BUTTON_STYLE) {
-                return fill(outValue, TypedValue.TYPE_REFERENCE, WIDGET_MATERIAL_LIGHT_BUTTON,
-                        styleId);
+                return fill(outValue, TypedValue.TYPE_REFERENCE, WIDGET_MATERIAL_LIGHT_BUTTON, 0);
             }
             if (attrId == ATTR_WINDOW_BACKGROUND) {
-                return fill(outValue, TypedValue.TYPE_ATTRIBUTE, ATTR_COLOR_BACKGROUND, styleId);
+                return fill(outValue, TypedValue.TYPE_ATTRIBUTE, ATTR_COLOR_BACKGROUND, 0);
             }
             if (attrId == ATTR_TEXT_APPEARANCE_BUTTON) {
                 return fill(outValue, TypedValue.TYPE_REFERENCE,
-                        TEXT_APPEARANCE_MATERIAL_WIDGET_BUTTON, styleId);
+                        TEXT_APPEARANCE_MATERIAL_WIDGET_BUTTON, 0);
             }
             if (attrId == ATTR_COLOR_BUTTON_NORMAL) {
-                return fill(outValue, TypedValue.TYPE_REFERENCE, COLOR_BTN_DEFAULT_MATERIAL_LIGHT,
-                        styleId);
+                return fill(outValue, TypedValue.TYPE_REFERENCE, COLOR_BTN_DEFAULT_MATERIAL_LIGHT, 0);
             }
             return false;
         }
         if (styleId == WIDGET_MATERIAL_BUTTON) {
             if (attrId == ATTR_TEXT_APPEARANCE) {
-                return fill(outValue, TypedValue.TYPE_ATTRIBUTE, ATTR_TEXT_APPEARANCE_BUTTON,
-                        styleId);
+                return fill(outValue, TypedValue.TYPE_ATTRIBUTE, ATTR_TEXT_APPEARANCE_BUTTON, 0);
             }
             if (attrId == ATTR_GRAVITY) {
-                return fill(outValue, TypedValue.TYPE_INT_HEX, 0x11, styleId);
+                return fill(outValue, TypedValue.TYPE_INT_HEX, 0x11, 0);
+            }
+            if (attrId == ATTR_BACKGROUND) {
+                return fill(outValue, TypedValue.TYPE_REFERENCE, DRAWABLE_BTN_DEFAULT_MATERIAL, 0);
+            }
+            if (attrId == ATTR_MIN_WIDTH) {
+                return fill(outValue, TypedValue.TYPE_DIMENSION, DIMEN_88DP, 0);
+            }
+            if (attrId == ATTR_MIN_HEIGHT) {
+                return fill(outValue, TypedValue.TYPE_DIMENSION, DIMEN_48DP, 0);
+            }
+            return false;
+        }
+        if (styleId == TEXT_APPEARANCE_MATERIAL) {
+            if (attrId == ATTR_TEXT_COLOR) {
+                return fill(outValue, TypedValue.TYPE_ATTRIBUTE, ATTR_TEXT_COLOR_PRIMARY, 0);
             }
             return false;
         }
         if (styleId == TEXT_APPEARANCE_MATERIAL_BUTTON) {
+            if (attrId == ATTR_TEXT_SIZE) {
+                return fill(outValue, TypedValue.TYPE_DIMENSION, DIMEN_14SP, 0);
+            }
+            if (attrId == ATTR_TEXT_COLOR) {
+                return fill(outValue, TypedValue.TYPE_ATTRIBUTE, ATTR_TEXT_COLOR_PRIMARY, 0);
+            }
             if (attrId == ATTR_TEXT_ALL_CAPS) {
-                return fill(outValue, TypedValue.TYPE_INT_BOOLEAN, 0xffffffff, styleId);
+                return fill(outValue, TypedValue.TYPE_INT_BOOLEAN, 0xffffffff, 0);
+            }
+            if (attrId == ATTR_FONT_FAMILY) {
+                return fillString(outValue, "sans-serif-medium", 0);
             }
             return false;
         }
@@ -117,19 +161,54 @@ final class FrameworkResources {
         if (id == COLOR_PRIMARY_TEXT_DEFAULT_MATERIAL_LIGHT) {
             return fill(outValue, TypedValue.TYPE_INT_COLOR_ARGB8, 0xde000000, id);
         }
-        /* Color state lists stay unresolved XML resources until ColorStateList inflation. */
+        /* Color state lists stay XML resources; getColor uses the default state. */
         if (id == COLOR_TEXT_COLOR_PRIMARY || id == COLOR_BTN_DEFAULT_MATERIAL_LIGHT) {
+            return fill(outValue, TypedValue.TYPE_STRING, 0, id);
+        }
+        if (id == DRAWABLE_BTN_DEFAULT_MATERIAL) {
             return fill(outValue, TypedValue.TYPE_STRING, 0, id);
         }
         return false;
     }
 
+    /** Default-state color for a framework color-state list, or 0 if unknown. */
+    static int defaultColor(int id) {
+        if (id == COLOR_TEXT_COLOR_PRIMARY || id == COLOR_PRIMARY_TEXT_DEFAULT_MATERIAL_LIGHT) {
+            return 0xde000000;
+        }
+        if (id == COLOR_BTN_DEFAULT_MATERIAL_LIGHT) {
+            return 0xffd6d7d7;
+        }
+        if (id == COLOR_MATERIAL_GREY_50 || id == COLOR_BACKGROUND_MATERIAL_LIGHT) {
+            return 0xfffafafa;
+        }
+        return 0;
+    }
+
+    static String getString(int id) {
+        return null;
+    }
+
     private static boolean fill(TypedValue outValue, int type, int data, int resourceId) {
         outValue.type = type;
         outValue.data = data;
-        outValue.resourceId = resourceId;
+        /*
+         * Inline style values have no resource id. References keep the target id
+         * so TypedArray.getResourceId can return @color / @style / @drawable.
+         */
+        if (type == TypedValue.TYPE_REFERENCE) {
+            outValue.resourceId = data;
+        } else {
+            outValue.resourceId = resourceId;
+        }
         outValue.assetCookie = 0;
         outValue.string = null;
+        return true;
+    }
+
+    private static boolean fillString(TypedValue outValue, String text, int resourceId) {
+        fill(outValue, TypedValue.TYPE_STRING, 0, resourceId);
+        outValue.string = text;
         return true;
     }
 }

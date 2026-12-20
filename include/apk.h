@@ -35,6 +35,7 @@ typedef struct XmlView XmlView;
 /* One compiled XML attribute (aapt Res_value), local name only for now. */
 struct XmlAttr {
     char *name;
+    uint32_t attr_id;   /* resource id from the XML resource map, or 0 */
     uint8_t value_type; /* android Res_value.type */
     uint32_t data;      /* android Res_value.data */
     char *string_value; /* pool string when value_type is TYPE_STRING; else NULL */

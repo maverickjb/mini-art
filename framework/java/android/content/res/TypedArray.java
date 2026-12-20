@@ -3,8 +3,8 @@ package android.content.res;
 import android.util.TypedValue;
 
 /**
- * Thin TypedArray: resolved values for one obtainStyledAttributes request.
- * Dimension entries may be resource ids or raw complex data — coerce here.
+ * TypedArray for one {@code obtainStyledAttributes} request.
+ * Entries keep the resolved Android type, data, resource id, and string.
  */
 public final class TypedArray {
     private final Resources mResources;
@@ -13,6 +13,7 @@ public final class TypedArray {
     private final int[] mInts;
     private final int[] mResourceIds;
     private final float[] mFloats;
+    private final String[] mStrings;
     private final boolean[] mPresent;
     private final int mLength;
 
@@ -22,6 +23,7 @@ public final class TypedArray {
     static final int TYPE_COLOR = 4;
     static final int TYPE_DIMENSION = 5;
     static final int TYPE_RESOURCE = 6;
+    static final int TYPE_STRING = 7;
 
     TypedArray(Resources resources, int[] attrs) {
         mResources = resources;
@@ -31,6 +33,7 @@ public final class TypedArray {
         mInts = new int[mLength];
         mResourceIds = new int[mLength];
         mFloats = new float[mLength];
+        mStrings = new String[mLength];
         mPresent = new boolean[mLength];
     }
 
@@ -108,6 +111,37 @@ public final class TypedArray {
         mark(index, TYPE_RESOURCE, resId);
     }
 
+    void putString(int index, String value, int resourceId) {
+        if (index < 0 || index >= mLength) {
+            return;
+        }
+        mStrings[index] = value;
+        mark(index, TYPE_STRING, resourceId);
+    }
+
+    void putValue(int index, TypedValue value) {
+        if (value == null) {
+            return;
+        }
+        if (value.type == TypedValue.TYPE_REFERENCE) {
+            putResource(index, value.data);
+        } else if (value.type == TypedValue.TYPE_STRING) {
+            String text = value.string != null ? value.string.toString() : null;
+            putString(index, text, value.resourceId);
+        } else if (value.type == TypedValue.TYPE_DIMENSION) {
+            putDimension(index, value.data, value.resourceId);
+        } else if (value.type == TypedValue.TYPE_FLOAT) {
+            putFloat(index, Float.intBitsToFloat(value.data), value.resourceId);
+        } else if (value.type == TypedValue.TYPE_INT_BOOLEAN) {
+            putBoolean(index, value.data != 0, value.resourceId);
+        } else if (value.type >= TypedValue.TYPE_INT_COLOR_ARGB8
+                && value.type <= TypedValue.TYPE_INT_COLOR_RGB4) {
+            putColor(index, value.data, value.resourceId);
+        } else {
+            putInt(index, value.data, value.resourceId);
+        }
+    }
+
     public boolean hasValue(int index) {
         return index >= 0 && index < mLength && mPresent[index];
     }
@@ -116,7 +150,6 @@ public final class TypedArray {
         if (!hasValue(index)) {
             return defValue;
         }
-        /* AOSP returns the resource the value was loaded from, not a resolved color. */
         if (mResourceIds[index] != 0) {
             return mResourceIds[index];
         }
@@ -129,6 +162,9 @@ public final class TypedArray {
     public String getString(int index) {
         if (!hasValue(index)) {
             return null;
+        }
+        if (mTypes[index] == TYPE_STRING) {
+            return mStrings[index];
         }
         if (mTypes[index] == TYPE_RESOURCE && mResources != null) {
             return mResources.getString(mInts[index]);
@@ -148,6 +184,16 @@ public final class TypedArray {
     }
 
     public android.graphics.drawable.Drawable getDrawable(int index) {
+        if (!hasValue(index) || mResources == null) {
+            return null;
+        }
+        int id = getResourceId(index, 0);
+        if (id != 0) {
+            return mResources.getDrawable(id);
+        }
+        if (mTypes[index] == TYPE_COLOR) {
+            return new android.graphics.drawable.ColorDrawable(mInts[index]);
+        }
         return null;
     }
 
@@ -155,10 +201,19 @@ public final class TypedArray {
         if (!hasValue(index)) {
             return defValue;
         }
-        if (mTypes[index] == TYPE_RESOURCE && mResources != null) {
-            return mResources.getColor(mInts[index]);
+        if (mTypes[index] == TYPE_COLOR) {
+            return mInts[index];
         }
-        return mInts[index];
+        if (mResources != null) {
+            int id = mTypes[index] == TYPE_RESOURCE ? mInts[index] : mResourceIds[index];
+            if (id != 0) {
+                return mResources.getColor(id);
+            }
+        }
+        if (mTypes[index] == TYPE_INT) {
+            return mInts[index];
+        }
+        return defValue;
     }
 
     public int getInt(int index, int defValue) {
@@ -175,13 +230,19 @@ public final class TypedArray {
         if (mTypes[index] == TYPE_FLOAT) {
             return mFloats[index];
         }
-        /* textSize may arrive as dimension / @dimen. */
         return getDimension(index, defValue);
     }
 
     public boolean getBoolean(int index, boolean defValue) {
         if (!hasValue(index)) {
             return defValue;
+        }
+        if (mTypes[index] == TYPE_RESOURCE && mResources != null) {
+            TypedValue value = new TypedValue();
+            if (mResources.resolveValue(mInts[index], value, true)
+                    && value.type == TypedValue.TYPE_INT_BOOLEAN) {
+                return value.data != 0;
+            }
         }
         return mInts[index] != 0;
     }
@@ -247,7 +308,7 @@ public final class TypedArray {
             return false;
         }
         outValue.resourceId = mResourceIds[index];
-        outValue.string = null;
+        outValue.string = mStrings[index];
         if (mTypes[index] == TYPE_RESOURCE) {
             outValue.type = TypedValue.TYPE_REFERENCE;
             outValue.data = mInts[index];
@@ -272,6 +333,11 @@ public final class TypedArray {
         if (mTypes[index] == TYPE_COLOR) {
             outValue.type = TypedValue.TYPE_INT_COLOR_ARGB8;
             outValue.data = mInts[index];
+            return true;
+        }
+        if (mTypes[index] == TYPE_STRING) {
+            outValue.type = TypedValue.TYPE_STRING;
+            outValue.data = 0;
             return true;
         }
         outValue.type = TypedValue.TYPE_INT_DEC;

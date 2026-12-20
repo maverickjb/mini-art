@@ -503,8 +503,8 @@ static XmlView *view_new(void)
     return calloc(1, sizeof(XmlView));
 }
 
-static int view_add_attr(XmlView *view, const char *name, uint8_t value_type, uint32_t data,
-                         const char *string_value)
+static int view_add_attr(XmlView *view, const char *name, uint32_t attr_id, uint8_t value_type,
+                         uint32_t data, const char *string_value)
 {
     XmlAttr *grown;
     XmlAttr *slot;
@@ -523,6 +523,7 @@ static int view_add_attr(XmlView *view, const char *name, uint8_t value_type, ui
     if (slot->name == NULL) {
         return -1;
     }
+    slot->attr_id = attr_id;
     slot->value_type = value_type;
     slot->data = data;
     if (string_value != NULL) {
@@ -553,6 +554,8 @@ int binary_xml_views(const uint8_t *xml, size_t size, XmlView **out)
 {
     char **strings = NULL;
     uint32_t string_count = 0;
+    uint32_t *resource_map = NULL;
+    uint32_t resource_map_count = 0;
     size_t cursor;
     XmlView *stack[64];
     int stack_depth[64];
@@ -581,6 +584,23 @@ int binary_xml_views(const uint8_t *xml, size_t size, XmlView **out)
         if (type == 0x0001 && strings == NULL) {
             if (read_string_pool(xml + cursor, chunk_size, &strings, &string_count) != 0) {
                 return -1;
+            }
+        } else if (type == 0x0180 && resource_map == NULL) {
+            uint16_t header_size = ru16(xml + cursor + 2);
+            uint32_t bytes;
+            uint32_t i;
+
+            if (header_size >= 8 && header_size <= chunk_size) {
+                bytes = chunk_size - header_size;
+                resource_map_count = bytes / 4;
+                resource_map = calloc(resource_map_count ? resource_map_count : 1,
+                                      sizeof(*resource_map));
+                if (resource_map == NULL) {
+                    return -1;
+                }
+                for (i = 0; i < resource_map_count; i++) {
+                    resource_map[i] = ru32(xml + cursor + header_size + i * 4);
+                }
             }
         } else if (type == 0x0102 && strings != NULL) {
             uint32_t name_at;
@@ -611,7 +631,9 @@ int binary_xml_views(const uint8_t *xml, size_t size, XmlView **out)
             }
             for (a = 0; a < attr_count; a++) {
                 const uint8_t *attr = xml + cursor + attr_at + (size_t)a * attr_size;
-                const char *attr_name = pool_get(strings, string_count, ru32(attr + 4));
+                uint32_t name_index = ru32(attr + 4);
+                const char *attr_name = pool_get(strings, string_count, name_index);
+                uint32_t attr_id = 0;
                 uint8_t value_type = attr[15];
                 uint32_t data = ru32(attr + 16);
                 const char *string_value = NULL;
@@ -619,10 +641,13 @@ int binary_xml_views(const uint8_t *xml, size_t size, XmlView **out)
                 if (attr_name == NULL || attr_name[0] == '\0') {
                     continue;
                 }
+                if (resource_map != NULL && name_index < resource_map_count) {
+                    attr_id = resource_map[name_index];
+                }
                 if (value_type == 0x03) {
                     string_value = pool_get(strings, string_count, data);
                 }
-                if (view_add_attr(view, attr_name, value_type, data, string_value) != 0) {
+                if (view_add_attr(view, attr_name, attr_id, value_type, data, string_value) != 0) {
                     xml_view_free(view);
                     xml_view_free(root);
                     return -1;
@@ -657,6 +682,7 @@ int binary_xml_views(const uint8_t *xml, size_t size, XmlView **out)
         }
         free(strings);
     }
+    free(resource_map);
     if (root == NULL) {
         return -1;
     }

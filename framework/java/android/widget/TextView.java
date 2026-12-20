@@ -46,9 +46,18 @@ public class TextView extends View {
         appearance.recycle();
         if (appearanceId != 0) {
             TypedArray textAppearance = context.obtainStyledAttributes(appearanceId,
-                    new int[] { R.attr.textAllCaps });
-            if (textAppearance.hasValue(0)) {
-                setAllCaps(textAppearance.getBoolean(0, false));
+                    new int[] { R.attr.textSize, R.attr.textColor, R.attr.textAllCaps,
+                            R.attr.fontFamily });
+            android.util.Log.i("Styled", "appearance=" + appearanceId
+                    + " textSize=" + (textAppearance.hasValue(0)
+                            ? textAppearance.getDimensionPixelSize(0, 0) : -1)
+                    + " textColor=" + (textAppearance.hasValue(1)
+                            ? textAppearance.getColor(1, 0) : 0)
+                    + " textAllCaps=" + (textAppearance.hasValue(2)
+                            && textAppearance.getBoolean(2, false) ? 1 : 0)
+                    + " fontFamily=" + textAppearance.getString(3));
+            if (textAppearance.hasValue(2)) {
+                setAllCaps(textAppearance.getBoolean(2, false));
             }
             textAppearance.recycle();
         }
