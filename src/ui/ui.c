@@ -211,8 +211,7 @@ void *ui_content_begin(void)
     lv_obj_set_layout(screen, LV_LAYOUT_NONE);
     lv_obj_set_style_pad_all(screen, 0, 0);
     lv_obj_set_style_border_width(screen, 0, 0);
-    lv_obj_set_style_bg_color(screen, lv_color_hex(0x000000), 0);
-    lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
+    /* Window background comes from the Activity theme via Java Window. */
     window = lv_sdl_window_get_window(display);
     /* SDL_SetWindowSize alone leaves the LVGL display at 360x640, so pointer
      * events (window pixels) and the drawn cursor (display pixels) diverge. */

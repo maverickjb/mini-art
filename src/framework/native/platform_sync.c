@@ -174,7 +174,7 @@ static void sync_subtree(Runtime *rt, PlatformView parent, JavaObject *view)
          */
         platform_view_set_padding(box, 0, 0, 0, 0);
         if (field_int(view, "backgroundColor", &bg) == 0 &&
-            java_object_has_field(view, NULL, "backgroundColor")) {
+            java_object_has_field(view, NULL, "backgroundColor") && bg != 0) {
             platform_view_set_bg_color(box, (uint32_t)bg);
         }
         if (view_group_child_count(rt, view, &count) != 0) {

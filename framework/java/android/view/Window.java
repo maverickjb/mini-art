@@ -1,5 +1,8 @@
 package android.view;
 
+import android.content.Context;
+import android.content.res.TypedArray;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import java.util.List;
 
@@ -68,6 +71,10 @@ public class Window {
     /* Original host with android.R.id.content. AppCompat may move that id. */
     View contentParent;
     Callback callback;
+    Context context;
+    Drawable backgroundDrawable;
+    int backgroundColor;
+    boolean backgroundFromTheme;
 
     public Callback getCallback() {
         return callback;
@@ -77,7 +84,13 @@ public class Window {
         this.callback = callback;
     }
 
-    public native View getDecorView();
+    private native View installDecor();
+
+    public View getDecorView() {
+        View installed = installDecor();
+        applyThemeBackground();
+        return installed;
+    }
 
     public native View peekDecorView();
 
@@ -103,7 +116,57 @@ public class Window {
         this.flags = (this.flags & ~mask) | (flags & mask);
     }
 
+    /**
+     * AOSP PhoneWindow.generateLayout reads {@code windowBackground} from the
+     * activity theme and installs that drawable on the decor.
+     */
+    public void applyThemeBackground() {
+        TypedArray styled;
+        Drawable drawable;
+        int color;
+
+        if (backgroundDrawable != null && !backgroundFromTheme) {
+            return;
+        }
+        if (context == null) {
+            return;
+        }
+        styled = context.obtainStyledAttributes(new int[] { android.R.attr.windowBackground });
+        drawable = styled.getDrawable(0);
+        color = styled.getColor(0, 0);
+        styled.recycle();
+        if (drawable instanceof ColorDrawable) {
+            color = ((ColorDrawable) drawable).getColor();
+        }
+        if (color == 0 && drawable == null) {
+            return;
+        }
+        backgroundFromTheme = true;
+        installBackgroundDrawable(drawable, color);
+        android.util.Log.i("Window", "windowBackground color=" + backgroundColor);
+    }
+
     public void setBackgroundDrawable(Drawable drawable) {
+        backgroundFromTheme = false;
+        installBackgroundDrawable(drawable, 0);
+    }
+
+    private void installBackgroundDrawable(Drawable drawable, int color) {
+        backgroundDrawable = drawable;
+        if (drawable instanceof ColorDrawable) {
+            color = ((ColorDrawable) drawable).getColor();
+        }
+        if (color != 0) {
+            backgroundColor = color;
+        }
+        if (decor != null) {
+            if (drawable != null) {
+                decor.setBackgroundDrawable(drawable);
+            }
+            if (backgroundColor != 0) {
+                decor.setBackgroundColor(backgroundColor);
+            }
+        }
     }
 
     public native void setContentView(View view);

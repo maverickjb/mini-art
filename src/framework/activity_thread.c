@@ -185,6 +185,7 @@ int activity_thread_launch(Runtime *rt, LoadedApk *loaded)
             PlatformView screen = platform_content_root();
             if (screen != NULL) {
                 native_views_reset();
+                native_apply_window_background(rt, activity, screen);
                 platform_sync_tree(rt, screen, content.l);
                 native_layout_content(rt, content.l);
             }

@@ -25,6 +25,8 @@ void platform_sync_view_display(JavaObject *view);
  * those frames.
  */
 void native_layout_content(Runtime *rt, JavaObject *root);
+/* Mirror the Java Window background color onto the platform screen. */
+void native_apply_window_background(Runtime *rt, JavaObject *activity, void *screen);
 
 int native_register_inflate(Runtime *rt);
 int native_register_content(Runtime *rt);

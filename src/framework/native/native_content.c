@@ -1,5 +1,6 @@
 #include "native_activity_internal.h"
 #include "platform_view.h"
+#include "runtime.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -370,6 +371,7 @@ static int native_set_content_view_object(Runtime *rt, const JValue *args, uint3
     if (screen == NULL) {
         return -1;
     }
+    native_apply_window_background(rt, args[0].l, screen);
     platform_sync_tree(rt, screen, args[1].l);
     native_layout_content(rt, args[1].l);
     native_activity_mark_content_open();
@@ -484,6 +486,63 @@ static int native_window_set_content_view(Runtime *rt, const JValue *args, uint3
         return native_set_content_view(rt, activity_args, 2, result);
     }
     return native_set_content_view(rt, args, argc, result);
+}
+
+void native_apply_window_background(Runtime *rt, JavaObject *activity, void *screen)
+{
+    JavaObject *window;
+    ArtMethod *get_window;
+    ArtMethod *apply;
+    JValue stored;
+    JValue invoke_args[1];
+    JValue invoke_result;
+    int32_t color = 0;
+
+    if (rt == NULL || screen == NULL) {
+        return;
+    }
+    if (!java_object_check(activity) ||
+        runtime_is_assignable(rt, java_object_class(activity), "Landroid/app/Activity;") == 0) {
+        activity = native_activity_current();
+    }
+    if (!java_object_check(activity)) {
+        return;
+    }
+    memset(&stored, 0, sizeof(stored));
+    if (java_object_get_field(activity, NULL, "window", &stored) != 0 ||
+        !java_object_check(stored.l)) {
+        get_window = runtime_find_method(rt, java_object_class(activity), "getWindow",
+                                         "()Landroid/view/Window;");
+        if (get_window == NULL) {
+            return;
+        }
+        memset(invoke_args, 0, sizeof(invoke_args));
+        memset(&invoke_result, 0, sizeof(invoke_result));
+        invoke_args[0].l = activity;
+        if (runtime_invoke(rt, get_window, invoke_args, &invoke_result) != 0 ||
+            !java_object_check(invoke_result.l)) {
+            return;
+        }
+        window = invoke_result.l;
+    } else {
+        window = stored.l;
+    }
+    apply = runtime_find_method(rt, "Landroid/view/Window;", "applyThemeBackground", "()V");
+    if (apply != NULL) {
+        memset(invoke_args, 0, sizeof(invoke_args));
+        invoke_args[0].l = window;
+        if (runtime_invoke(rt, apply, invoke_args, NULL) != 0) {
+            fprintf(stderr, "Window.applyThemeBackground failed\n");
+        }
+    }
+    memset(&stored, 0, sizeof(stored));
+    if (java_object_get_field(window, NULL, "backgroundColor", &stored) == 0) {
+        color = stored.i;
+    }
+    if (color != 0) {
+        platform_view_set_bg_color(screen, (uint32_t)color);
+        fprintf(stderr, "window background %#x\n", (unsigned)color);
+    }
 }
 
 int native_register_content(Runtime *rt)

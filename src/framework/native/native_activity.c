@@ -80,8 +80,14 @@ static int native_get_window(Runtime *rt, const JValue *args, uint32_t argc, JVa
             memset(&callback, 0, sizeof(callback));
             callback.l = activity;
             java_object_set_field(window, NULL, "callback", callback);
+            java_object_set_field(window, NULL, "context", callback);
         }
         stored.l = window;
+    } else {
+        JValue context;
+        memset(&context, 0, sizeof(context));
+        context.l = activity;
+        java_object_set_field(stored.l, NULL, "context", context);
     }
     fprintf(stderr, "getWindow\n");
     result->l = stored.l;
@@ -714,7 +720,7 @@ static int native_get_decor_view(Runtime *rt, const JValue *args, uint32_t argc,
     if (decor == NULL) {
         return -1;
     }
-    fprintf(stderr, "Window.getDecorView\n");
+    fprintf(stderr, "Window.installDecor\n");
     result->l = decor;
     return 0;
 }
@@ -1356,6 +1362,7 @@ int native_register_activity(Runtime *rt)
         {"Landroid/view/Window;", "setNavigationBarColor", "(I)V",
          native_window_set_navigation_bar_color},
         {"Landroid/view/Window;", "peekDecorView", "()Landroid/view/View;", native_peek_decor_view},
+        {"Landroid/view/Window;", "installDecor", "()Landroid/view/View;", native_get_decor_view},
         {"Landroid/view/Window;", "getDecorView", "()Landroid/view/View;", native_get_decor_view},
         {"Landroid/app/Activity;", "finish", "()V", native_activity_finish},
         {"Landroid/app/Activity;", "setTitle", "(Ljava/lang/CharSequence;)V", native_set_title},

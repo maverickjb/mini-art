@@ -31,6 +31,7 @@ public class View {
     protected ViewParent mParent;
     protected int mVisibility;
     protected int backgroundColor;
+    protected android.graphics.drawable.Drawable mBackground;
     protected int mID;
     protected Object mTag;
     protected int mPaddingLeft;
@@ -166,16 +167,24 @@ public class View {
     }
 
     public void setBackground(android.graphics.drawable.Drawable background) {
+        setBackgroundDrawable(background);
     }
 
     public void setBackgroundDrawable(android.graphics.drawable.Drawable background) {
+        mBackground = background;
+        if (background instanceof android.graphics.drawable.ColorDrawable) {
+            setBackgroundColor(((android.graphics.drawable.ColorDrawable) background).getColor());
+        }
     }
 
     public void setBackgroundResource(int resid) {
+        if (context != null && resid != 0) {
+            setBackgroundDrawable(context.getDrawable(resid));
+        }
     }
 
     public android.graphics.drawable.Drawable getBackground() {
-        return null;
+        return mBackground;
     }
 
     public android.graphics.drawable.Drawable getForeground() {
