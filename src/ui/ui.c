@@ -182,16 +182,15 @@ static void on_content_clicked(lv_event_t *event)
     }
 }
 
-static void box_style(lv_obj_t *box, int horizontal)
+static void box_style(lv_obj_t *box)
 {
     lv_obj_set_width(box, lv_pct(100));
     lv_obj_set_height(box, lv_pct(100));
-    lv_obj_set_flex_flow(box, horizontal ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_grow(box, 1);
+    /* Java frames place children. LVGL must not run a layout engine here. */
+    lv_obj_set_layout(box, LV_LAYOUT_NONE);
     lv_obj_set_style_bg_opa(box, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(box, 0, 0);
     lv_obj_set_style_pad_all(box, 0, 0);
-    lv_obj_set_style_pad_gap(box, 2, 0);
     lv_obj_remove_flag(box, LV_OBJ_FLAG_SCROLLABLE);
 }
 
@@ -222,7 +221,7 @@ void *ui_content_begin(void)
     return screen;
 }
 
-void *ui_content_box(void *parent, int horizontal)
+void *ui_content_box(void *parent)
 {
     lv_obj_t *box;
 
@@ -230,139 +229,8 @@ void *ui_content_box(void *parent, int horizontal)
         return NULL;
     }
     box = lv_obj_create(parent);
-    box_style(box, horizontal);
+    box_style(box);
     return box;
-}
-
-void *ui_content_pack(void *parent, int horizontal)
-{
-    lv_obj_t *pack;
-
-    if (parent == NULL) {
-        return NULL;
-    }
-    pack = lv_obj_create(parent);
-    box_style(pack, horizontal);
-    /* Column pack: full width so centered labels are not side-clipped; height wraps.
-     * Row pack: full height; width wraps. */
-    if (horizontal) {
-        lv_obj_set_width(pack, LV_SIZE_CONTENT);
-        lv_obj_set_height(pack, lv_pct(100));
-    } else {
-        lv_obj_set_width(pack, lv_pct(100));
-        lv_obj_set_height(pack, LV_SIZE_CONTENT);
-    }
-    lv_obj_set_flex_grow(pack, 0);
-    lv_obj_set_style_pad_all(pack, 0, 0);
-    return pack;
-}
-
-void ui_content_set_gravity(void *box, int gravity, int horizontal)
-{
-    lv_flex_align_t main_place = LV_FLEX_ALIGN_START;
-    lv_flex_align_t cross_place = LV_FLEX_ALIGN_START;
-    int axis_h = gravity & 0x07;
-    int axis_v = gravity & 0x70;
-    uint32_t i;
-    uint32_t n;
-    int any_grow = 0;
-
-    if (box == NULL) {
-        return;
-    }
-    if (horizontal) {
-        if (axis_h == 0x01) {
-            main_place = LV_FLEX_ALIGN_CENTER;
-        } else if (axis_h == 0x05) {
-            main_place = LV_FLEX_ALIGN_END;
-        }
-        if (axis_v == 0x10) {
-            cross_place = LV_FLEX_ALIGN_CENTER;
-        } else if (axis_v == 0x50) {
-            cross_place = LV_FLEX_ALIGN_END;
-        }
-    } else {
-        if (axis_v == 0x10) {
-            main_place = LV_FLEX_ALIGN_CENTER;
-        } else if (axis_v == 0x50) {
-            main_place = LV_FLEX_ALIGN_END;
-        }
-        if (axis_h == 0x01) {
-            cross_place = LV_FLEX_ALIGN_CENTER;
-        } else if (axis_h == 0x05) {
-            cross_place = LV_FLEX_ALIGN_END;
-        }
-    }
-    /*
-     * Weighted children already consume the main axis (Android layout_weight).
-     * Main-axis center/end would keep them wrap-sized and ignore grow — then
-     * e.g. Tap Me stays narrow and its label cannot sit in the widget middle.
-     */
-    n = lv_obj_get_child_count(box);
-    for (i = 0; i < n; i++) {
-        if (lv_obj_get_style_flex_grow(lv_obj_get_child(box, i), 0) > 0) {
-            any_grow = 1;
-            break;
-        }
-    }
-    if (any_grow) {
-        main_place = LV_FLEX_ALIGN_START;
-    }
-    lv_obj_set_flex_align(box, main_place, cross_place, cross_place);
-}
-
-void ui_content_align_child(void *box, void *child, int gravity)
-{
-    lv_align_t align = LV_ALIGN_TOP_LEFT;
-    int axis_h = gravity & 0x07;
-    int axis_v = gravity & 0x70;
-    int32_t w;
-    int32_t h;
-
-    if (box == NULL || child == NULL) {
-        return;
-    }
-    /* Disable flex on the box so lv_obj_align can place the child. */
-    lv_obj_set_layout(box, LV_LAYOUT_NONE);
-    /*
-     * Only pin to the display when this box is a direct child of the screen.
-     * Nested groups keep layout_params size; forcing display size there made
-     * wrap_content sections fill the window and hide siblings.
-     */
-    if (lv_obj_get_parent(box) == lv_screen_active()) {
-        if (display != NULL) {
-            w = lv_display_get_horizontal_resolution(display);
-            h = lv_display_get_vertical_resolution(display);
-            if (w > 0 && h > 0) {
-                lv_obj_set_size(box, w, h);
-            } else {
-                lv_obj_set_size(box, lv_pct(100), lv_pct(100));
-            }
-        } else {
-            lv_obj_set_size(box, lv_pct(100), lv_pct(100));
-        }
-    }
-    /* Resolve parent size (e.g. 0dp + weight) before computing align offsets. */
-    lv_obj_update_layout(box);
-    if (axis_v == 0x10 && axis_h == 0x01) {
-        align = LV_ALIGN_CENTER;
-    } else if (axis_v == 0x10 && axis_h == 0x05) {
-        align = LV_ALIGN_RIGHT_MID;
-    } else if (axis_v == 0x10) {
-        align = LV_ALIGN_LEFT_MID;
-    } else if (axis_v == 0x50 && axis_h == 0x01) {
-        align = LV_ALIGN_BOTTOM_MID;
-    } else if (axis_v == 0x50 && axis_h == 0x05) {
-        align = LV_ALIGN_BOTTOM_RIGHT;
-    } else if (axis_v == 0x50) {
-        align = LV_ALIGN_BOTTOM_LEFT;
-    } else if (axis_h == 0x01) {
-        align = LV_ALIGN_TOP_MID;
-    } else if (axis_h == 0x05) {
-        align = LV_ALIGN_TOP_RIGHT;
-    }
-    lv_obj_set_align(child, align);
-    lv_obj_align(child, align, 0, 0);
 }
 
 void ui_content_set_padding(void *obj, int left, int top, int right, int bottom)
@@ -387,42 +255,6 @@ void ui_content_set_min_size(void *obj, int min_width, int min_height)
     if (min_height > 0) {
         lv_obj_set_style_min_height(obj, min_height, 0);
     }
-}
-
-void ui_content_apply_layout(void *widget, int width, int height, int left, int top, int right,
-                             int bottom, float weight)
-{
-    uint32_t grow = 0;
-
-    if (widget == NULL) {
-        return;
-    }
-    if (width == -1) {
-        lv_obj_set_width(widget, lv_pct(100));
-    } else if (width == -2) {
-        lv_obj_set_width(widget, LV_SIZE_CONTENT);
-    } else if (width >= 0) {
-        /* 0dp + weight: base 0 so flex_grow owns the size (Android LinearLayout). */
-        lv_obj_set_width(widget, width);
-    }
-    if (height == -1) {
-        lv_obj_set_height(widget, lv_pct(100));
-    } else if (height == -2) {
-        lv_obj_set_height(widget, LV_SIZE_CONTENT);
-    } else if (height >= 0) {
-        lv_obj_set_height(widget, height);
-    }
-    if (weight > 0.0f) {
-        grow = weight < 1.0f ? 1 : (uint32_t)weight;
-    } else if (height == -1) {
-        /* Column flex: match_parent height must grow into free space for % to resolve. */
-        grow = 1;
-    }
-    lv_obj_set_flex_grow(widget, grow);
-    lv_obj_set_style_margin_left(widget, left, 0);
-    lv_obj_set_style_margin_top(widget, top, 0);
-    lv_obj_set_style_margin_right(widget, right, 0);
-    lv_obj_set_style_margin_bottom(widget, bottom, 0);
 }
 
 void *ui_content_label(void *parent, const char *text)
@@ -480,7 +312,7 @@ void *ui_content_label_styled(void *parent, const char *text, uint32_t argb, flo
         return NULL;
     }
     ui_display_text(text, shown, sizeof shown);
-    /* TextView gravity aligns text inside the view; parent flex places the view. */
+    /* TextView gravity aligns text inside the view; the Java frame places the view. */
     if (horizontal == 0x05) {
         align = LV_TEXT_ALIGN_RIGHT;
     } else if (horizontal == 0x01) {
@@ -524,10 +356,9 @@ void *ui_content_button(void *parent, const char *text, void *user)
         return NULL;
     }
     button = lv_button_create(parent);
-    /* Default to wrap_content; layout params / weight override after create. */
+    /* Default to wrap_content; the Java frame overrides size after create. */
     lv_obj_set_width(button, LV_SIZE_CONTENT);
     lv_obj_set_height(button, LV_SIZE_CONTENT);
-    lv_obj_set_flex_grow(button, 0);
     /*
      * LVGL's default button theme paints a blue fill, white text, and a large
      * radius. Java View properties replace those after platform_sync.
@@ -599,9 +430,8 @@ void ui_content_apply_frame(void *widget, int left, int top, int width, int heig
     if (obj == NULL) {
         return;
     }
-    /* Parent placement comes from the Java frame. Flex stays compiled, unused here. */
+    /* Parent placement comes from the Java frame. */
     lv_obj_set_layout(obj, LV_LAYOUT_NONE);
-    lv_obj_set_flex_grow(obj, 0);
     lv_obj_set_style_margin_all(obj, 0, 0);
     lv_obj_set_style_min_width(obj, 0, 0);
     lv_obj_set_style_min_height(obj, 0, 0);

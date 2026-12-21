@@ -95,7 +95,7 @@ int ui_show_toast(const char *text, int32_t duration, int32_t gravity, int32_t x
     }
     /*
      * Overlay only (same as Android Toast window): do not participate in the
-     * content flex tree, so the activity layout stays unchanged.
+     * content tree, so the activity layout stays unchanged.
      */
     lv_obj_set_flag(label, LV_OBJ_FLAG_FLOATING, true);
     lv_obj_set_flag(label, LV_OBJ_FLAG_IGNORE_LAYOUT, true);

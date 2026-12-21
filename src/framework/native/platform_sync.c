@@ -8,8 +8,7 @@
 /*
  * Bind / sync: mirror an already-built Java View tree to PlatformView / LVGL.
  * Ownership: docs/inflate-boundary.md — does not inflate; does not grow inflate logic.
- * Display placement comes from Java frames (layout NONE). Flex helpers stay in
- * the UI backend and are unused by this path.
+ * Display placement comes from Java frames (layout NONE).
  */
 
 enum { VIEW_INVISIBLE = 4, VIEW_GONE = 8 };
@@ -229,8 +228,8 @@ static void sync_subtree(Runtime *rt, PlatformView parent, JavaObject *view)
     }
     {
         int32_t bg = 0;
-        /* Orientation is unused: Java already placed children. Flex stays compiled. */
-        PlatformView box = platform_view_create_group(parent, 0);
+        /* Java already placed children; the display group only mirrors frames. */
+        PlatformView box = platform_view_create_group(parent);
 
         platform_view_attach(view, box);
         /*

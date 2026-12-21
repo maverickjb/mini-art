@@ -17,9 +17,7 @@ typedef void *PlatformView;
 
 /* --- Content tree mirror (was ui_content_*; only platform may call ui_content_*) --- */
 PlatformView platform_content_root(void);
-PlatformView platform_view_create_group(PlatformView parent, int horizontal);
-/* Wrap-content pack so a parent can center its children as a group. */
-PlatformView platform_view_create_pack(PlatformView parent, int horizontal);
+PlatformView platform_view_create_group(PlatformView parent);
 PlatformView platform_view_create_label(PlatformView parent, const char *text);
 PlatformView platform_view_create_label_styled(PlatformView parent, const char *text,
                                                uint32_t argb, float size, int gravity);
@@ -33,12 +31,6 @@ void platform_view_set_bg_color(PlatformView view, uint32_t argb);
 void platform_view_set_radius(PlatformView view, float radius);
 void platform_view_set_padding(PlatformView view, int left, int top, int right, int bottom);
 void platform_view_set_min_size(PlatformView view, int min_width, int min_height);
-/* width/height: MATCH_PARENT (-1), WRAP_CONTENT (-2), or px. Flex path only. */
-void platform_view_set_layout(PlatformView view, int width, int height, int left, int top,
-                              int right, int bottom, float weight);
-/* gravity is an Android Gravity int; bit decode lives in the UI backend. Flex path only. */
-void platform_view_set_gravity(PlatformView group, int gravity, int horizontal);
-void platform_view_align_child(PlatformView parent, PlatformView child, int gravity);
 /* Java frame in parent coordinates. Display layout is NONE. */
 void platform_view_apply_frame(PlatformView view, int left, int top, int width, int height,
                                int hidden);

@@ -16,18 +16,9 @@ int ui_show_toast(const char *text, int32_t duration, int32_t gravity, int32_t x
 void ui_hide_toast(void);
 
 void *ui_content_begin(void);
-void *ui_content_box(void *parent, int horizontal);
-/* Wrap-content flex pack for LinearLayout children (gravity centers this pack). */
-void *ui_content_pack(void *parent, int horizontal);
-/* Android Gravity bits → LVGL flex main/cross alignment. */
-void ui_content_set_gravity(void *box, int gravity, int horizontal);
-/* Pin a wrap-content child inside a match_parent box using Gravity bits. */
-void ui_content_align_child(void *box, void *child, int gravity);
+void *ui_content_box(void *parent);
 void ui_content_set_padding(void *obj, int left, int top, int right, int bottom);
 void ui_content_set_min_size(void *obj, int min_width, int min_height);
-/* width/height: MATCH_PARENT (-1), WRAP_CONTENT (-2), or px. weight maps to flex grow. */
-void ui_content_apply_layout(void *widget, int width, int height, int left, int top, int right,
-                             int bottom, float weight);
 void *ui_content_label(void *parent, const char *text);
 void ui_content_set_background(void *obj, uint32_t argb);
 void ui_content_set_radius(void *obj, float radius);
@@ -39,7 +30,7 @@ void *ui_content_spacer(void *parent);
 void ui_content_set_text(void *widget, const char *text);
 void ui_content_set_text_color(void *widget, uint32_t argb);
 void ui_content_set_text_size(void *widget, float size);
-/* Copy a Java frame onto an LVGL object. Layout is NONE; Flex does not place it. */
+/* Copy a Java frame onto an LVGL object. Layout is NONE. */
 void ui_content_apply_frame(void *widget, int left, int top, int width, int height, int hidden);
 void ui_content_update_layout(void);
 void ui_content_on_click(void (*fn)(void *user));

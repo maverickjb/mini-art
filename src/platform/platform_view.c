@@ -15,14 +15,9 @@ PlatformView platform_content_root(void)
     return ui_content_begin();
 }
 
-PlatformView platform_view_create_group(PlatformView parent, int horizontal)
+PlatformView platform_view_create_group(PlatformView parent)
 {
-    return ui_content_box(parent, horizontal);
-}
-
-PlatformView platform_view_create_pack(PlatformView parent, int horizontal)
-{
-    return ui_content_pack(parent, horizontal);
+    return ui_content_box(parent);
 }
 
 PlatformView platform_view_create_label(PlatformView parent, const char *text)
@@ -79,22 +74,6 @@ void platform_view_set_padding(PlatformView view, int left, int top, int right, 
 void platform_view_set_min_size(PlatformView view, int min_width, int min_height)
 {
     ui_content_set_min_size(view, min_width, min_height);
-}
-
-void platform_view_set_layout(PlatformView view, int width, int height, int left, int top,
-                              int right, int bottom, float weight)
-{
-    ui_content_apply_layout(view, width, height, left, top, right, bottom, weight);
-}
-
-void platform_view_set_gravity(PlatformView group, int gravity, int horizontal)
-{
-    ui_content_set_gravity(group, gravity, horizontal);
-}
-
-void platform_view_align_child(PlatformView parent, PlatformView child, int gravity)
-{
-    ui_content_align_child(parent, child, gravity);
 }
 
 void platform_view_apply_frame(PlatformView view, int left, int top, int width, int height,
