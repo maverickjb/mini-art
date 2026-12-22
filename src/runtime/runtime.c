@@ -23,7 +23,6 @@ struct Runtime {
     ArtThread *thread;
     DexFile **dexes;
     size_t dex_count;
-    struct ArtMethod *methods;
     struct NativeEntry *natives;
     const char *(*res_string)(void *cookie, uint32_t res_id);
     int (*res_value)(void *cookie, uint32_t res_id, uint8_t *value_type, uint32_t *data);
@@ -51,17 +50,6 @@ static const char *super_of(const Runtime *rt, const char *desc)
     return NULL;
 }
 
-static ArtMethod *new_method(Runtime *rt)
-{
-    ArtMethod *method = calloc(1, sizeof(*method));
-    if (method == NULL) {
-        return NULL;
-    }
-    method->next = rt->methods;
-    rt->methods = method;
-    return method;
-}
-
 static ArtNativeFn find_native(const Runtime *rt, const char *class_desc, const char *name,
                                const char *proto)
 {
@@ -80,30 +68,38 @@ static ArtMethod *find_code_method(Runtime *rt, const char *class_desc, const ch
                                    const char *proto)
 {
     ArtClass *klass = class_linker_find(rt->linker, class_desc);
-    ArtMethod *declared = class_linker_find_declared(klass, name, proto);
+    ArtMethod *declared;
     size_t i;
 
     /* A declaration with no DEX body is native or abstract. The registered
-     * native was already considered. Keep walking for a real body. */
-    if (klass != NULL) {
-        if (declared != NULL && declared->code_off != 0) {
-            return declared;
-        }
+     * native is bound later. Keep walking for a real body. */
+    if (klass == NULL) {
+        klass = class_linker_ensure(rt->linker, class_desc);
+    }
+    declared = class_linker_find_declared(klass, name, proto);
+    if (declared != NULL && declared->code_off != 0) {
+        return declared;
+    }
+    if (klass != NULL && declared != NULL) {
         return NULL;
     }
     for (i = 0; i < rt->dex_count; i++) {
         uint32_t method_idx;
-        ArtMethod *method;
+        const CodeItem *code;
+
         if (dex_file_find_method(rt->dexes[i], class_desc, name, proto, &method_idx) != 0) {
             continue;
         }
-        method = new_method(rt);
-        if (method == NULL) {
+        code = dex_file_code_item(rt->dexes[i], method_idx);
+        if (klass == NULL) {
             return NULL;
         }
-        method->dex = rt->dexes[i];
-        method->method_idx = method_idx;
-        return method;
+        declared = class_linker_install_dex_method(klass, rt->dexes[i], method_idx, 0,
+                                                   code != NULL ? 1u : 0u);
+        if (declared != NULL && declared->code_off != 0) {
+            return declared;
+        }
+        return NULL;
     }
     return NULL;
 }
@@ -158,11 +154,6 @@ void runtime_destroy(Runtime *rt)
 
     if (rt == NULL) {
         return;
-    }
-    while (rt->methods != NULL) {
-        ArtMethod *next = rt->methods->next;
-        free(rt->methods);
-        rt->methods = next;
     }
     while (rt->natives != NULL) {
         struct NativeEntry *next = rt->natives->next;
@@ -318,16 +309,10 @@ ArtMethod *runtime_find_method(Runtime *rt, const char *class_desc, const char *
     return find_code_method(rt, class_desc, name, proto);
 }
 
-static ArtMethod *bind_native_method(Runtime *rt, ArtNativeFn fn)
+static ArtMethod *bind_native_method(Runtime *rt, const char *class_desc, const char *name,
+                                     const char *proto, ArtNativeFn fn)
 {
-    ArtMethod *method = new_method(rt);
-
-    if (method == NULL) {
-        return NULL;
-    }
-    method->is_native = 1;
-    method->fn = fn;
-    return method;
+    return class_linker_bind_native(rt->linker, class_desc, name, proto, fn);
 }
 
 static int is_constructor_name(const char *name)
@@ -434,7 +419,7 @@ static ArtMethod *resolve_on_class(Runtime *rt, const char *class_desc, const ch
         }
         fn = find_native(rt, cursor, name, proto);
         if (fn != NULL) {
-            return bind_native_method(rt, fn);
+            return bind_native_method(rt, cursor, name, proto, fn);
         }
         if (constructors) {
             return NULL;
@@ -888,6 +873,7 @@ int runtime_invoke(Runtime *rt, ArtMethod *method, JValue *args, JValue *result)
 
 int art_method_is_native(const ArtMethod *method)
 {
+    /* A native declaration can exist before its function pointer is installed. */
     return method != NULL && method->is_native;
 }
 

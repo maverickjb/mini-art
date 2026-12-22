@@ -7,6 +7,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+enum { ACC_NATIVE = 0x0100 };
+
 #define CLASS_BUCKETS 1024
 
 enum {
@@ -21,23 +23,25 @@ enum {
     CLASS_INIT_FAILED = 3
 };
 
-/* static_fields[i] describes static_values[i]. own_instance_fields are this
- * class's DEX instance fields; instance_fields is the flattened layout for
- * objects (super fields then own). init_state is NONE, RUNNING while this
+/* methods[i], static_fields[i], own_instance_fields[i] and instance_fields[i]
+ * are pointers to independently allocated nodes. static_fields[i] describes
+ * static_values[i]. own_instance_fields are this class's DEX instance fields;
+ * instance_fields is the flattened layout for objects (super fields then own)
+ * and shares those same nodes. init_state is NONE, RUNNING while this
  * initialization is already on the stack, DONE, or FAILED. */
 struct ArtClass {
     const char *descriptor;
     const char *superclass;
     ArtClass *super;
-    ArtMethod *methods;
+    ArtMethod **methods;
     uint32_t methods_count;
-    ArtField *static_fields;
+    ArtField **static_fields;
     JValue *static_values;
     struct DexEncodedValue *static_initial;
     uint32_t static_count;
-    ArtField *own_instance_fields;
+    ArtField **own_instance_fields;
     uint32_t own_instance_count;
-    ArtField *instance_fields;
+    ArtField **instance_fields;
     uint32_t instance_field_count;
     int instances_flat;
     int init_state;
@@ -73,6 +77,106 @@ struct LoadState {
     int failed;
 };
 
+static void free_method_node(ArtMethod *method)
+{
+    if (method == NULL) {
+        return;
+    }
+    if (method->names_owned) {
+        free((char *)method->name);
+        free((char *)method->proto);
+    }
+    free(method);
+}
+
+static void free_class_members(ArtClass *klass)
+{
+    uint32_t i;
+
+    if (klass == NULL) {
+        return;
+    }
+    if (klass->methods != NULL) {
+        for (i = 0; i < klass->methods_count; i++) {
+            free_method_node(klass->methods[i]);
+        }
+        free(klass->methods);
+        klass->methods = NULL;
+        klass->methods_count = 0;
+    }
+    if (klass->static_fields != NULL) {
+        for (i = 0; i < klass->static_count; i++) {
+            free(klass->static_fields[i]);
+        }
+        free(klass->static_fields);
+        klass->static_fields = NULL;
+    }
+    free(klass->static_values);
+    free(klass->static_initial);
+    klass->static_values = NULL;
+    klass->static_initial = NULL;
+    klass->static_count = 0;
+    if (klass->own_instance_fields != NULL) {
+        for (i = 0; i < klass->own_instance_count; i++) {
+            free(klass->own_instance_fields[i]);
+        }
+        free(klass->own_instance_fields);
+        klass->own_instance_fields = NULL;
+        klass->own_instance_count = 0;
+    }
+    /* Flattened instance_fields shares nodes with super and own fields. */
+    free(klass->instance_fields);
+    klass->instance_fields = NULL;
+    klass->instance_field_count = 0;
+    klass->instances_flat = 0;
+    if (klass->descriptor_owned) {
+        free((char *)klass->descriptor);
+        klass->descriptor_owned = 0;
+    }
+}
+
+static ArtMethod *new_method_node(ArtClass *klass)
+{
+    ArtMethod *method = calloc(1, sizeof(*method));
+
+    if (method == NULL) {
+        return NULL;
+    }
+    method->declaring = klass;
+    return method;
+}
+
+static int append_method_node(ArtClass *klass, ArtMethod *method)
+{
+    ArtMethod **grown;
+
+    grown = realloc(klass->methods, (klass->methods_count + 1) * sizeof(*grown));
+    if (grown == NULL) {
+        return -1;
+    }
+    klass->methods = grown;
+    klass->methods[klass->methods_count++] = method;
+    return 0;
+}
+
+static ArtField *new_field_node(ArtClass *klass, const char *owner, const char *name,
+                                const char *type, uint32_t access_flags, uint32_t slot, int kind)
+{
+    ArtField *field = calloc(1, sizeof(*field));
+
+    if (field == NULL) {
+        return NULL;
+    }
+    field->declaring = klass;
+    field->owner = owner;
+    field->name = name;
+    field->type = type;
+    field->access_flags = access_flags;
+    field->slot = slot;
+    field->kind = kind;
+    return field;
+}
+
 ClassLinker *class_linker_create(Runtime *rt)
 {
     ClassLinker *linker = calloc(1, sizeof(*linker));
@@ -100,15 +204,7 @@ void class_linker_destroy(ClassLinker *linker)
     while (linker->all != NULL) {
         ArtClass *next = linker->all->next;
 
-        free(linker->all->methods);
-        free(linker->all->static_fields);
-        free(linker->all->static_values);
-        free(linker->all->static_initial);
-        free(linker->all->own_instance_fields);
-        free(linker->all->instance_fields);
-        if (linker->all->descriptor_owned) {
-            free((char *)linker->all->descriptor);
-        }
+        free_class_members(linker->all);
         free(linker->all);
         linker->all = next;
     }
@@ -295,7 +391,7 @@ ArtMethod *class_linker_method_at(const ArtClass *klass, uint32_t index)
     if (klass == NULL || index >= klass->methods_count) {
         return NULL;
     }
-    return &klass->methods[index];
+    return klass->methods[index];
 }
 
 ArtMethod *class_linker_find_declared(const ArtClass *klass, const char *name, const char *proto)
@@ -306,65 +402,173 @@ ArtMethod *class_linker_find_declared(const ArtClass *klass, const char *name, c
         return NULL;
     }
     for (i = 0; i < klass->methods_count; i++) {
-        ArtMethod *method = &klass->methods[i];
-        if (method->name != NULL && strcmp(method->name, name) == 0 &&
-            strcmp(method->proto, proto) == 0) {
+        ArtMethod *method = klass->methods[i];
+        if (method != NULL && method->name != NULL && strcmp(method->name, name) == 0 &&
+            method->proto != NULL && strcmp(method->proto, proto) == 0) {
             return method;
         }
     }
     return NULL;
 }
 
-static void clear_statics(ArtClass *klass)
+ArtMethod *class_linker_install_dex_method(ArtClass *klass, DexFile *dex, uint32_t method_idx,
+                                           uint32_t access_flags, uint32_t code_off)
 {
-    free(klass->static_fields);
-    free(klass->static_values);
-    free(klass->static_initial);
-    klass->static_fields = NULL;
-    klass->static_values = NULL;
-    klass->static_initial = NULL;
-    klass->static_count = 0;
+    const char *name = NULL;
+    const char *proto = NULL;
+    ArtMethod *method;
+
+    if (klass == NULL || dex == NULL) {
+        return NULL;
+    }
+    if (dex_file_method_at(dex, method_idx, NULL, &name, &proto) != 0) {
+        return NULL;
+    }
+    method = class_linker_find_declared(klass, name, proto);
+    if (method != NULL) {
+        method->dex = dex;
+        method->method_idx = method_idx;
+        method->access_flags = access_flags;
+        method->code_off = code_off;
+        if (method->names_owned) {
+            free((char *)method->name);
+            free((char *)method->proto);
+            method->names_owned = 0;
+        }
+        method->name = name;
+        method->proto = proto;
+        /* A DEX body wins over a previously bound host native. */
+        if (code_off != 0) {
+            method->is_native = 0;
+            method->fn = NULL;
+        } else if ((access_flags & ACC_NATIVE) != 0) {
+            method->is_native = 1;
+        }
+        return method;
+    }
+    method = new_method_node(klass);
+    if (method == NULL) {
+        return NULL;
+    }
+    method->dex = dex;
+    method->method_idx = method_idx;
+    method->access_flags = access_flags;
+    method->code_off = code_off;
+    method->name = name;
+    method->proto = proto;
+    method->is_native = (access_flags & ACC_NATIVE) != 0;
+    if (append_method_node(klass, method) != 0) {
+        free_method_node(method);
+        return NULL;
+    }
+    return method;
+}
+
+ArtMethod *class_linker_bind_native(ClassLinker *linker, const char *descriptor, const char *name,
+                                    const char *proto, ArtNativeFn fn)
+{
+    ArtClass *klass;
+    ArtMethod *method;
+
+    if (linker == NULL || descriptor == NULL || name == NULL || proto == NULL || fn == NULL) {
+        return NULL;
+    }
+    klass = class_linker_ensure(linker, descriptor);
+    if (klass == NULL) {
+        return NULL;
+    }
+    method = class_linker_find_declared(klass, name, proto);
+    if (method != NULL && method->code_off != 0) {
+        /* DEX body wins over a host native on the same declaration. */
+        return method;
+    }
+    if (method == NULL) {
+        method = new_method_node(klass);
+        if (method == NULL) {
+            return NULL;
+        }
+        method->name = strdup(name);
+        method->proto = strdup(proto);
+        if (method->name == NULL || method->proto == NULL) {
+            method->names_owned = 1;
+            free_method_node(method);
+            return NULL;
+        }
+        method->names_owned = 1;
+        method->is_native = 1;
+        if (append_method_node(klass, method) != 0) {
+            free_method_node(method);
+            return NULL;
+        }
+    }
+    method->is_native = 1;
+    method->fn = fn;
+    return method;
+}
+
+static int append_static_field(ArtClass *klass, ArtField *field, JValue value,
+                               struct DexEncodedValue initial)
+{
+    ArtField **fields;
+    JValue *values;
+    struct DexEncodedValue *encoded;
+    uint32_t count = klass->static_count + 1;
+
+    fields = realloc(klass->static_fields, count * sizeof(*fields));
+    if (fields == NULL) {
+        return -1;
+    }
+    klass->static_fields = fields;
+    values = realloc(klass->static_values, count * sizeof(*values));
+    if (values == NULL) {
+        return -1;
+    }
+    klass->static_values = values;
+    encoded = realloc(klass->static_initial, count * sizeof(*encoded));
+    if (encoded == NULL) {
+        return -1;
+    }
+    klass->static_initial = encoded;
+    field->slot = klass->static_count;
+    klass->static_fields[klass->static_count] = field;
+    klass->static_values[klass->static_count] = value;
+    klass->static_initial[klass->static_count] = initial;
+    klass->static_count = count;
+    return 0;
 }
 
 static int fill_statics(ArtClass *klass, const struct DexField *statics, uint32_t count)
 {
-    ArtField *fields = NULL;
-    JValue *values = NULL;
-    struct DexEncodedValue *initial = NULL;
     uint32_t i;
 
-    if (count > 0) {
-        fields = calloc(count, sizeof(*fields));
-        values = calloc(count, sizeof(*values));
-        initial = calloc(count, sizeof(*initial));
-        if (fields == NULL || values == NULL || initial == NULL) {
-            free(fields);
-            free(values);
-            free(initial);
+    for (i = 0; i < count; i++) {
+        ArtField *field = class_linker_find_static(klass, statics[i].name);
+        JValue value;
+        struct DexEncodedValue initial = statics[i].value;
+
+        memset(&value, 0, sizeof(value));
+        if (statics[i].kind == ART_FIELD_INT && statics[i].value.kind == DEX_ENCODED_INT) {
+            value.i = statics[i].value.i;
+        } else if (statics[i].kind == ART_FIELD_WIDE && statics[i].value.kind == DEX_ENCODED_WIDE) {
+            value.j = statics[i].value.j;
+        }
+        if (field != NULL) {
+            field->owner = klass->descriptor;
+            field->name = statics[i].name;
+            field->type = statics[i].type;
+            field->access_flags = statics[i].access_flags;
+            field->kind = statics[i].kind;
+            klass->static_values[field->slot] = value;
+            klass->static_initial[field->slot] = initial;
+            continue;
+        }
+        field = new_field_node(klass, klass->descriptor, statics[i].name, statics[i].type,
+                               statics[i].access_flags, klass->static_count, statics[i].kind);
+        if (field == NULL || append_static_field(klass, field, value, initial) != 0) {
+            free(field);
             return -1;
         }
-        for (i = 0; i < count; i++) {
-            fields[i].declaring = klass;
-            fields[i].owner = klass->descriptor;
-            fields[i].name = statics[i].name;
-            fields[i].type = statics[i].type;
-            fields[i].access_flags = statics[i].access_flags;
-            fields[i].slot = i;
-            fields[i].kind = statics[i].kind;
-            initial[i] = statics[i].value;
-            if (statics[i].kind == ART_FIELD_INT && statics[i].value.kind == DEX_ENCODED_INT) {
-                values[i].i = statics[i].value.i;
-            } else if (statics[i].kind == ART_FIELD_WIDE &&
-                       statics[i].value.kind == DEX_ENCODED_WIDE) {
-                values[i].j = statics[i].value.j;
-            }
-        }
     }
-    clear_statics(klass);
-    klass->static_fields = fields;
-    klass->static_values = values;
-    klass->static_initial = initial;
-    klass->static_count = count;
     return 0;
 }
 
@@ -376,9 +580,10 @@ ArtField *class_linker_find_static(ArtClass *klass, const char *name)
         return NULL;
     }
     for (i = 0; i < klass->static_count; i++) {
-        if (klass->static_fields[i].name != NULL &&
-            strcmp(klass->static_fields[i].name, name) == 0) {
-            return &klass->static_fields[i];
+        ArtField *field = klass->static_fields[i];
+
+        if (field != NULL && field->name != NULL && strcmp(field->name, name) == 0) {
+            return field;
         }
     }
     return NULL;
@@ -392,62 +597,78 @@ ArtField *class_linker_find_static_type(ArtClass *klass, const char *type)
         return NULL;
     }
     for (i = 0; i < klass->static_count; i++) {
-        if (klass->static_fields[i].type != NULL &&
-            strcmp(klass->static_fields[i].type, type) == 0) {
-            return &klass->static_fields[i];
+        ArtField *field = klass->static_fields[i];
+
+        if (field != NULL && field->type != NULL && strcmp(field->type, type) == 0) {
+            return field;
         }
     }
     return NULL;
 }
 
-static void clear_own_instance_fields(ArtClass *klass)
+static ArtField *find_own_instance_field(ArtClass *klass, const char *name)
 {
-    if (klass == NULL) {
-        return;
+    uint32_t i;
+
+    if (klass == NULL || name == NULL) {
+        return NULL;
     }
-    free(klass->own_instance_fields);
-    klass->own_instance_fields = NULL;
-    klass->own_instance_count = 0;
-    free(klass->instance_fields);
-    klass->instance_fields = NULL;
-    klass->instance_field_count = 0;
-    klass->instances_flat = 0;
+    for (i = 0; i < klass->own_instance_count; i++) {
+        ArtField *field = klass->own_instance_fields[i];
+
+        if (field != NULL && field->name != NULL && strcmp(field->name, name) == 0) {
+            return field;
+        }
+    }
+    return NULL;
 }
 
 static int fill_own_instance_fields(ArtClass *klass, const struct DexField *instances,
                                     uint32_t count)
 {
-    ArtField *fields = NULL;
     uint32_t i;
 
     if (klass == NULL) {
         return -1;
     }
-    if (count > 0) {
-        fields = calloc(count, sizeof(*fields));
-        if (fields == NULL) {
+    for (i = 0; i < count; i++) {
+        ArtField *field = find_own_instance_field(klass, instances[i].name);
+        ArtField **grown;
+
+        if (field != NULL) {
+            field->owner = klass->descriptor;
+            field->name = instances[i].name;
+            field->type = instances[i].type;
+            field->access_flags = instances[i].access_flags;
+            field->kind = instances[i].kind;
+            continue;
+        }
+        field = new_field_node(klass, klass->descriptor, instances[i].name, instances[i].type,
+                               instances[i].access_flags, klass->own_instance_count,
+                               instances[i].kind);
+        if (field == NULL) {
             return -1;
         }
-        for (i = 0; i < count; i++) {
-            fields[i].declaring = klass;
-            fields[i].owner = klass->descriptor;
-            fields[i].name = instances[i].name;
-            fields[i].type = instances[i].type;
-            fields[i].access_flags = instances[i].access_flags;
-            fields[i].slot = i;
-            fields[i].kind = instances[i].kind;
+        grown = realloc(klass->own_instance_fields,
+                        (klass->own_instance_count + 1) * sizeof(*grown));
+        if (grown == NULL) {
+            free(field);
+            return -1;
         }
+        klass->own_instance_fields = grown;
+        klass->own_instance_fields[klass->own_instance_count++] = field;
+        klass->instances_flat = 0;
+        free(klass->instance_fields);
+        klass->instance_fields = NULL;
+        klass->instance_field_count = 0;
     }
-    clear_own_instance_fields(klass);
-    klass->own_instance_fields = fields;
-    klass->own_instance_count = count;
     return 0;
 }
 
 static int flatten_instance_fields(ArtClass *klass)
 {
     ArtClass *super = NULL;
-    ArtField *fields = NULL;
+    ArtField **fields = NULL;
     uint32_t super_count = 0;
     uint32_t total;
     uint32_t i;
@@ -479,7 +700,9 @@ static int flatten_instance_fields(ArtClass *klass)
         }
         for (i = 0; i < klass->own_instance_count; i++) {
             fields[super_count + i] = klass->own_instance_fields[i];
-            fields[super_count + i].slot = super_count + i;
+            if (fields[super_count + i] != NULL) {
+                fields[super_count + i]->slot = super_count + i;
+            }
         }
     }
     free(klass->instance_fields);
@@ -505,9 +728,9 @@ ArtField *class_linker_find_instance(ArtClass *klass, const char *owner, const c
         return NULL;
     }
     for (i = 0; i < klass->instance_field_count; i++) {
-        ArtField *field = &klass->instance_fields[i];
+        ArtField *field = klass->instance_fields[i];
 
-        if (field->name == NULL || strcmp(field->name, name) != 0) {
+        if (field == NULL || field->name == NULL || strcmp(field->name, name) != 0) {
             continue;
         }
         if (owner == NULL || (field->owner != NULL && strcmp(field->owner, owner) == 0)) {
@@ -520,8 +743,9 @@ ArtField *class_linker_find_instance(ArtClass *klass, const char *owner, const c
 ArtField *class_linker_define_instance(ArtClass *klass, const char *owner, const char *name,
                                        const char *type, int kind)
 {
-    ArtField *fields;
+    ArtField **fields;
     ArtField *existing;
+    ArtField *field;
     uint32_t count;
     const char *field_owner;
 
@@ -536,22 +760,22 @@ ArtField *class_linker_define_instance(ArtClass *klass, const char *owner, const
         return NULL;
     }
     field_owner = owner != NULL ? owner : klass->descriptor;
+    field = new_field_node(klass, field_owner, name, type != NULL ? type : "Ljava/lang/Object;", 0,
+                           klass->instance_field_count, kind);
+    if (field == NULL) {
+        return NULL;
+    }
     count = klass->instance_field_count + 1;
     fields = realloc(klass->instance_fields, count * sizeof(*fields));
     if (fields == NULL) {
+        free(field);
         return NULL;
     }
     klass->instance_fields = fields;
-    memset(&fields[count - 1], 0, sizeof(fields[count - 1]));
-    fields[count - 1].declaring = klass;
-    fields[count - 1].owner = field_owner;
-    fields[count - 1].name = name;
-    fields[count - 1].type = type != NULL ? type : "Ljava/lang/Object;";
-    fields[count - 1].slot = count - 1;
-    fields[count - 1].kind = kind;
+    klass->instance_fields[count - 1] = field;
     klass->instance_field_count = count;
     klass->instances_flat = 1;
-    return &fields[count - 1];
+    return field;
 }
 
 JValue *class_linker_static_value(ArtField *field)
@@ -562,8 +786,8 @@ JValue *class_linker_static_value(ArtField *field)
         return NULL;
     }
     klass = field->declaring;
-    if (klass->static_fields == NULL || field < klass->static_fields ||
-        field >= klass->static_fields + klass->static_count) {
+    if (klass->static_fields == NULL || field->slot >= klass->static_count ||
+        klass->static_fields[field->slot] != field) {
         return NULL;
     }
     return &klass->static_values[field->slot];
@@ -645,32 +869,16 @@ static int insert_class(ClassLinker *linker, ArtClass *klass)
 static int fill_methods(ArtClass *klass, DexFile *dex, const struct DexDeclaredMethod *methods,
                         uint32_t method_count)
 {
-    ArtMethod *table = NULL;
     uint32_t i;
 
-    if (method_count > 0) {
-        table = calloc(method_count, sizeof(*table));
-        if (table == NULL) {
+    /* Install each DEX method once. Existing nodes keep their addresses so
+     * DexCache and frames can retain the pointers. */
+    for (i = 0; i < method_count; i++) {
+        if (class_linker_install_dex_method(klass, dex, methods[i].method_idx,
+                                            methods[i].access_flags, methods[i].code_off) == NULL) {
             return -1;
         }
-        for (i = 0; i < method_count; i++) {
-            const char *name = NULL;
-            const char *proto = NULL;
-            if (dex_file_method_at(dex, methods[i].method_idx, NULL, &name, &proto) != 0) {
-                free(table);
-                return -1;
-            }
-            table[i].dex = dex;
-            table[i].method_idx = methods[i].method_idx;
-            table[i].access_flags = methods[i].access_flags;
-            table[i].code_off = methods[i].code_off;
-            table[i].name = name;
-            table[i].proto = proto;
-        }
     }
-    free(klass->methods);
-    klass->methods = table;
-    klass->methods_count = method_count;
     return 0;
 }
 
@@ -692,16 +900,12 @@ static ArtClass *create_class(ClassLinker *linker, const char *descriptor, const
     if (fill_methods(klass, dex, methods, method_count) != 0 ||
         fill_statics(klass, statics, static_count) != 0 ||
         fill_own_instance_fields(klass, instances, instance_count) != 0) {
-        clear_own_instance_fields(klass);
-        clear_statics(klass);
-        free(klass->methods);
+        free_class_members(klass);
         free(klass);
         return NULL;
     }
     if (insert_class(linker, klass) != 0) {
-        clear_own_instance_fields(klass);
-        clear_statics(klass);
-        free(klass->methods);
+        free_class_members(klass);
         free(klass);
         return NULL;
     }
@@ -712,10 +916,7 @@ static int define_static_value(ClassLinker *linker, const char *descriptor, cons
                                const char *type, int kind, JValue value)
 {
     ArtClass *klass;
-    ArtField *fields;
-    JValue *values;
-    struct DexEncodedValue *initial;
-    uint32_t count;
+    ArtField *field;
     uint32_t i;
 
     if (linker == NULL || descriptor == NULL || name == NULL || type == NULL) {
@@ -730,42 +931,23 @@ static int define_static_value(ClassLinker *linker, const char *descriptor, cons
         }
     }
     for (i = 0; i < klass->static_count; i++) {
-        if (klass->static_fields[i].name != NULL && strcmp(klass->static_fields[i].name, name) == 0) {
-            if (klass->static_fields[i].kind != kind) {
+        field = klass->static_fields[i];
+        if (field != NULL && field->name != NULL && strcmp(field->name, name) == 0) {
+            if (field->kind != kind) {
                 return -1;
             }
             klass->static_values[i] = value;
             return 0;
         }
     }
-    count = klass->static_count + 1;
-    fields = realloc(klass->static_fields, count * sizeof(*fields));
-    if (fields == NULL) {
+    field = new_field_node(klass, klass->descriptor, name, type, 0, klass->static_count, kind);
+    if (field == NULL) {
         return -1;
     }
-    klass->static_fields = fields;
-    values = realloc(klass->static_values, count * sizeof(*values));
-    if (values == NULL) {
+    if (append_static_field(klass, field, value, (struct DexEncodedValue){0}) != 0) {
+        free(field);
         return -1;
     }
-    initial = realloc(klass->static_initial, count * sizeof(*initial));
-    if (initial == NULL) {
-        klass->static_values = values;
-        return -1;
-    }
-    memset(&fields[count - 1], 0, sizeof(fields[count - 1]));
-    memset(&initial[count - 1], 0, sizeof(initial[count - 1]));
-    fields[count - 1].declaring = klass;
-    fields[count - 1].owner = klass->descriptor;
-    fields[count - 1].name = name;
-    fields[count - 1].type = type;
-    fields[count - 1].slot = count - 1;
-    fields[count - 1].kind = kind;
-    values[count - 1] = value;
-    klass->static_fields = fields;
-    klass->static_values = values;
-    klass->static_initial = initial;
-    klass->static_count = count;
     return 0;
 }
 
@@ -890,11 +1072,22 @@ static int on_dex_class(void *user, const char *descriptor, const char *supercla
         return 0;
     }
     if (existing != NULL) {
-        if (existing->descriptor_owned) {
-            free((char *)existing->descriptor);
-            existing->descriptor_owned = 0;
-        }
+        uint32_t i;
+        char *owned = existing->descriptor_owned ? (char *)existing->descriptor : NULL;
+
         existing->descriptor = descriptor;
+        existing->descriptor_owned = 0;
+        for (i = 0; i < existing->static_count; i++) {
+            if (existing->static_fields[i] != NULL) {
+                existing->static_fields[i]->owner = descriptor;
+            }
+        }
+        for (i = 0; i < existing->own_instance_count; i++) {
+            if (existing->own_instance_fields[i] != NULL) {
+                existing->own_instance_fields[i]->owner = descriptor;
+            }
+        }
+        free(owned);
         existing->superclass = superclass;
         existing->super = NULL;
         existing->super_unknown = 0;
@@ -956,12 +1149,7 @@ static void rollback_to(ClassLinker *linker, ArtClass *previous_head)
     while (doomed != NULL) {
         ArtClass *next = doomed->next;
 
-        free(doomed->methods);
-        free(doomed->static_fields);
-        free(doomed->static_values);
-        free(doomed->static_initial);
-        free(doomed->own_instance_fields);
-        free(doomed->instance_fields);
+        free_class_members(doomed);
         free(doomed);
         doomed = next;
     }
