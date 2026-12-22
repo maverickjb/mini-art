@@ -81,6 +81,8 @@ int runtime_start_application(Runtime *rt);
 int runtime_activity_set_application(Runtime *rt, JavaObject *activity);
 
 int art_method_is_native(const ArtMethod *method);
+int art_method_is_abstract(const ArtMethod *method);
+ArtClass *art_method_declaring(const ArtMethod *method);
 DexFile *art_method_dex(const ArtMethod *method);
 uint32_t art_method_id(const ArtMethod *method);
 ArtNativeFn art_method_native(const ArtMethod *method);

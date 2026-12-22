@@ -711,6 +711,10 @@ static int invoke_call(InterpreterFrame *frame, uint8_t opcode, uint16_t method_
     }
     memset(&returned, 0, sizeof(returned));
     held = invoke_suspend();
+    if (art_method_is_abstract(callee)) {
+        invoke_resume(held);
+        return -1;
+    }
     if (art_method_is_native(callee)) {
         fn = art_method_native(callee);
         if (fn == NULL || fn(frame->runtime, args, argc, &returned) != 0) {
@@ -3133,7 +3137,8 @@ int interpreter_invoke(Runtime *rt, ArtMethod *method, JValue *args, JValue *res
     uint16_t i;
     int rc;
 
-    if (rt == NULL || method == NULL || art_method_is_native(method)) {
+    if (rt == NULL || method == NULL || art_method_is_native(method) ||
+        art_method_is_abstract(method)) {
         return -1;
     }
     invoke_lock();

@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { ACC_NATIVE = 0x0100 };
+enum { ACC_NATIVE = 0x0100, ACC_ABSTRACT = 0x0400 };
 
 #define CLASS_BUCKETS 1024
 
@@ -411,52 +411,72 @@ ArtMethod *class_linker_find_declared(const ArtClass *klass, const char *name, c
     return NULL;
 }
 
+static ArtMethodKind kind_from_dex(uint32_t access_flags, uint32_t code_off)
+{
+    /* A code_item is a Java body even if flags also claim native or abstract. */
+    if (code_off != 0) {
+        return METHOD_KIND_DEX;
+    }
+    if ((access_flags & ACC_NATIVE) != 0) {
+        return METHOD_KIND_NATIVE;
+    }
+    if ((access_flags & ACC_ABSTRACT) != 0) {
+        return METHOD_KIND_ABSTRACT;
+    }
+    return METHOD_KIND_DEX;
+}
+
+static void apply_dex_declaration(ArtMethod *method, ArtClass *klass, DexFile *dex,
+                                  uint32_t method_idx, uint32_t access_flags, uint32_t code_off,
+                                  const char *name, const char *proto)
+{
+    method->declaring = klass;
+    method->dex = dex;
+    method->method_idx = method_idx;
+    method->access_flags = access_flags;
+    method->code_off = code_off;
+    method->kind = kind_from_dex(access_flags, code_off);
+    if (method->names_owned) {
+        free((char *)method->name);
+        free((char *)method->proto);
+        method->names_owned = 0;
+    }
+    method->name = name;
+    method->proto = proto;
+    /* Keep a C binding only when the DEX declaration is still native and has
+     * no body. Any other reinstall drops a previous host binding. */
+    if (method->kind != METHOD_KIND_NATIVE) {
+        method->native_fn = NULL;
+    }
+}
+
 ArtMethod *class_linker_install_dex_method(ArtClass *klass, DexFile *dex, uint32_t method_idx,
                                            uint32_t access_flags, uint32_t code_off)
 {
+    const char *class_desc = NULL;
     const char *name = NULL;
     const char *proto = NULL;
     ArtMethod *method;
 
-    if (klass == NULL || dex == NULL) {
+    if (klass == NULL || dex == NULL || klass->descriptor == NULL) {
         return NULL;
     }
-    if (dex_file_method_at(dex, method_idx, NULL, &name, &proto) != 0) {
+    if (dex_file_method_at(dex, method_idx, &class_desc, &name, &proto) != 0) {
+        return NULL;
+    }
+    if (class_desc == NULL || strcmp(class_desc, klass->descriptor) != 0) {
         return NULL;
     }
     method = class_linker_find_declared(klass, name, proto);
     if (method != NULL) {
-        method->dex = dex;
-        method->method_idx = method_idx;
-        method->access_flags = access_flags;
-        method->code_off = code_off;
-        if (method->names_owned) {
-            free((char *)method->name);
-            free((char *)method->proto);
-            method->names_owned = 0;
-        }
-        method->name = name;
-        method->proto = proto;
-        /* A DEX body wins over a previously bound host native. */
-        if (code_off != 0) {
-            method->is_native = 0;
-            method->fn = NULL;
-        } else if ((access_flags & ACC_NATIVE) != 0) {
-            method->is_native = 1;
-        }
+        apply_dex_declaration(method, klass, dex, method_idx, access_flags, code_off, name, proto);
         return method;
     }
     method = new_method_node(klass);
     if (method == NULL) {
         return NULL;
     }
-    method->dex = dex;
-    method->method_idx = method_idx;
-    method->access_flags = access_flags;
-    method->code_off = code_off;
-    method->name = name;
-    method->proto = proto;
-    method->is_native = (access_flags & ACC_NATIVE) != 0;
+    apply_dex_declaration(method, klass, dex, method_idx, access_flags, code_off, name, proto);
     if (append_method_node(klass, method) != 0) {
         free_method_node(method);
         return NULL;
@@ -482,6 +502,10 @@ ArtMethod *class_linker_bind_native(ClassLinker *linker, const char *descriptor,
         /* DEX body wins over a host native on the same declaration. */
         return method;
     }
+    if (method != NULL && method->kind == METHOD_KIND_ABSTRACT) {
+        /* Abstract declarations stay abstract; a C function is not installed. */
+        return method;
+    }
     if (method == NULL) {
         method = new_method_node(klass);
         if (method == NULL) {
@@ -495,14 +519,16 @@ ArtMethod *class_linker_bind_native(ClassLinker *linker, const char *descriptor,
             return NULL;
         }
         method->names_owned = 1;
-        method->is_native = 1;
+        method->kind = METHOD_KIND_RUNTIME;
         if (append_method_node(klass, method) != 0) {
             free_method_node(method);
             return NULL;
         }
     }
-    method->is_native = 1;
-    method->fn = fn;
+    /* Binding records the C implementation. It does not rewrite a DEX
+     * declaration into ACC_NATIVE or METHOD_KIND_NATIVE. */
+    method->declaring = klass;
+    method->native_fn = fn;
     return method;
 }
 

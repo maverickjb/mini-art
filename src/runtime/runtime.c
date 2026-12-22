@@ -77,7 +77,7 @@ static ArtMethod *find_code_method(Runtime *rt, const char *class_desc, const ch
         klass = class_linker_ensure(rt->linker, class_desc);
     }
     declared = class_linker_find_declared(klass, name, proto);
-    if (declared != NULL && declared->code_off != 0) {
+    if (declared != NULL && declared->kind == METHOD_KIND_DEX && declared->code_off != 0) {
         return declared;
     }
     if (klass != NULL && declared != NULL) {
@@ -96,7 +96,7 @@ static ArtMethod *find_code_method(Runtime *rt, const char *class_desc, const ch
         }
         declared = class_linker_install_dex_method(klass, rt->dexes[i], method_idx, 0,
                                                    code != NULL ? 1u : 0u);
-        if (declared != NULL && declared->code_off != 0) {
+        if (declared != NULL && declared->kind == METHOD_KIND_DEX && declared->code_off != 0) {
             return declared;
         }
         return NULL;
@@ -467,8 +467,12 @@ ArtMethod *runtime_resolve_super(Runtime *rt, const ArtMethod *caller, uint32_t 
         return NULL;
     }
     dex = art_method_dex(caller);
-    if (dex_file_method_at(dex, art_method_id(caller), &caller_class, NULL, NULL) != 0 ||
-        dex_file_method_at(dex, method_idx, &ref_class, &name, &proto) != 0) {
+    caller_class = class_linker_descriptor(art_method_declaring(caller));
+    if (caller_class == NULL &&
+        dex_file_method_at(dex, art_method_id(caller), &caller_class, NULL, NULL) != 0) {
+        return NULL;
+    }
+    if (dex_file_method_at(dex, method_idx, &ref_class, &name, &proto) != 0) {
         return NULL;
     }
     super = super_of(rt, caller_class);
@@ -595,7 +599,7 @@ static int ensure_initialized(Runtime *rt, ArtClass *klass)
         }
     } else {
         clinit = class_linker_find_declared(klass, "<clinit>", "()V");
-        if (clinit != NULL && clinit->code_off != 0) {
+        if (clinit != NULL && clinit->kind == METHOD_KIND_DEX && clinit->code_off != 0) {
             if (interpreter_invoke(rt, clinit, NULL, NULL) != 0) {
                 fprintf(stderr, "failed to initialize %s\n", class_linker_descriptor(klass));
                 class_linker_finish_init(klass, 0);
@@ -871,10 +875,28 @@ int runtime_invoke(Runtime *rt, ArtMethod *method, JValue *args, JValue *result)
     return rc;
 }
 
+int art_method_is_abstract(const ArtMethod *method)
+{
+    return method != NULL && method->kind == METHOD_KIND_ABSTRACT;
+}
+
+ArtClass *art_method_declaring(const ArtMethod *method)
+{
+    if (method == NULL) {
+        return NULL;
+    }
+    return method->declaring;
+}
+
 int art_method_is_native(const ArtMethod *method)
 {
-    /* A native declaration can exist before its function pointer is installed. */
-    return method != NULL && method->is_native;
+    if (method == NULL || method->code_off != 0 || method->kind == METHOD_KIND_ABSTRACT) {
+        return 0;
+    }
+    /* Invoke as C when a body-less method has a binding, a native declaration,
+     * or a host origin. An unbound ACC_NATIVE method is still native. */
+    return method->native_fn != NULL || method->kind == METHOD_KIND_NATIVE ||
+           method->kind == METHOD_KIND_RUNTIME;
 }
 
 DexFile *art_method_dex(const ArtMethod *method)
@@ -898,5 +920,5 @@ ArtNativeFn art_method_native(const ArtMethod *method)
     if (method == NULL) {
         return NULL;
     }
-    return method->fn;
+    return method->native_fn;
 }

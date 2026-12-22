@@ -22,10 +22,12 @@ const char *class_linker_inner_name(const ArtClass *klass);
 ArtMethod *class_linker_find_declared(const ArtClass *klass, const char *name, const char *proto);
 uint32_t class_linker_method_count(const ArtClass *klass);
 ArtMethod *class_linker_method_at(const ArtClass *klass, uint32_t index);
-/* Bind fn onto the class's canonical method, creating the node if needed. */
+/* Bind fn onto the class's canonical method, creating a host node if needed.
+ * A DEX body or an abstract declaration is left unchanged. Binding does not
+ * rewrite the method's declaration kind. */
 ArtMethod *class_linker_bind_native(ClassLinker *linker, const char *descriptor, const char *name,
                                     const char *proto, ArtNativeFn fn);
-/* Install a DEX method node on klass if that name/proto is not already present. */
+/* Install or refresh the DEX declaration on klass. The node keeps its address. */
 ArtMethod *class_linker_install_dex_method(ArtClass *klass, DexFile *dex, uint32_t method_idx,
                                            uint32_t access_flags, uint32_t code_off);
 ArtField *class_linker_find_static(ArtClass *klass, const char *name);
