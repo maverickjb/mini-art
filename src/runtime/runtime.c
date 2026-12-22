@@ -1,36 +1,15 @@
 #include "runtime.h"
+#include "runtime_internal.h"
 
 #include "art_field.h"
 #include "art_method.h"
 #include "class_linker.h"
 #include "java_object.h"
 
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-struct NativeEntry {
-    char *class_desc;
-    char *name;
-    char *proto;
-    ArtNativeFn fn;
-    struct NativeEntry *next;
-};
-
-struct Runtime {
-    ClassLinker *linker;
-    Heap *heap;
-    ArtThread *thread;
-    DexFile **dexes;
-    size_t dex_count;
-    struct NativeEntry *natives;
-    const char *(*res_string)(void *cookie, uint32_t res_id);
-    int (*res_value)(void *cookie, uint32_t res_id, uint8_t *value_type, uint32_t *data);
-    int (*res_style)(void *cookie, uint32_t style_id, uint32_t *parent,
-                     const ResourceStyleEntry **entries, size_t *count);
-    void *res_cookie;
-    JavaObject *application;
-};
 
 static const char *super_of(const Runtime *rt, const char *desc)
 {
@@ -112,9 +91,13 @@ Runtime *runtime_create(void)
     }
 
     rt->heap = heap_create();
-    rt->thread = thread_attach();
+    if (pthread_mutex_init(&rt->threads_lock, NULL) != 0) {
+        runtime_destroy(rt);
+        return NULL;
+    }
+    rt->threads_lock_ready = 1;
     rt->linker = class_linker_create(rt);
-    if (rt->heap == NULL || rt->thread == NULL || rt->linker == NULL ||
+    if (rt->heap == NULL || art_thread_attach(rt) == NULL || rt->linker == NULL ||
         well_known_classes_init(rt) != 0) {
         runtime_destroy(rt);
         return NULL;
@@ -169,7 +152,11 @@ void runtime_destroy(Runtime *rt)
         dex_file_close(rt->dexes[i]);
     }
     free(rt->dexes);
-    thread_detach(rt->thread);
+    runtime_detach_all_threads(rt);
+    if (rt->threads_lock_ready) {
+        pthread_mutex_destroy(&rt->threads_lock);
+        rt->threads_lock_ready = 0;
+    }
     heap_destroy(rt->heap);
     free(rt);
 }
@@ -795,20 +782,35 @@ int runtime_set_static(Runtime *rt, DexFile *dex, uint32_t field_idx, int kind, 
     return static_access(rt, dex, field_idx, kind, &value, 1);
 }
 
+static ArtThread *current_thread_for(Runtime *rt)
+{
+    ArtThread *self = art_thread_current();
+
+    if (rt == NULL) {
+        return NULL;
+    }
+    if (self == NULL) {
+        return art_thread_attach(rt);
+    }
+    if (art_thread_runtime(self) != rt) {
+        return NULL;
+    }
+    return self;
+}
+
 void runtime_set_pending_exception(Runtime *rt, JavaObject *exception)
 {
-    if (rt == NULL) {
-        return;
-    }
-    thread_set_exception(rt->thread, exception);
+    art_thread_set_pending_exception(current_thread_for(rt), exception);
 }
 
 JavaObject *runtime_pending_exception(const Runtime *rt)
 {
-    if (rt == NULL) {
+    ArtThread *self = art_thread_current();
+
+    if (rt == NULL || self == NULL || art_thread_runtime(self) != rt) {
         return NULL;
     }
-    return thread_exception(rt->thread);
+    return art_thread_pending_exception(self);
 }
 
 static int invoke_application(Runtime *rt, JavaObject *application, const char *name, const char *proto)
@@ -862,15 +864,20 @@ int runtime_invoke(Runtime *rt, ArtMethod *method, JValue *args, JValue *result)
 {
     int rc;
     JavaObject *exception;
+    ArtThread *self;
 
     if (rt == NULL || method == NULL) {
         return -1;
     }
+    self = current_thread_for(rt);
+    if (self == NULL) {
+        return -1;
+    }
     rc = interpreter_invoke(rt, method, args, result);
-    exception = runtime_pending_exception(rt);
+    exception = art_thread_pending_exception(self);
     if (rc != 0 && exception != NULL) {
         fprintf(stderr, "uncaught %s\n", java_object_class(exception));
-        runtime_set_pending_exception(rt, NULL);
+        art_thread_set_pending_exception(self, NULL);
     }
     return rc;
 }

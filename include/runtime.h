@@ -91,13 +91,21 @@ Heap *heap_create(void);
 void heap_destroy(Heap *heap);
 void *heap_alloc(Heap *heap, size_t size);
 
-ArtThread *thread_attach(void);
-void thread_detach(ArtThread *thread);
-void thread_set_exception(ArtThread *thread, JavaObject *exception);
-JavaObject *thread_exception(const ArtThread *thread);
+/* ArtThread is the runtime record for one OS thread. It is not java.lang.Thread. */
+ArtThread *art_thread_attach(Runtime *rt);
+int art_thread_detach(Runtime *rt);
+ArtThread *art_thread_current(void);
+Runtime *art_thread_runtime(const ArtThread *thread);
+void art_thread_enter_java(ArtThread *thread);
+void art_thread_leave_java(ArtThread *thread);
+void art_thread_set_pending_exception(ArtThread *thread, JavaObject *exception);
+JavaObject *art_thread_pending_exception(const ArtThread *thread);
+/* Reserved GC root walk: visit every attached thread's pending exception. */
+void runtime_visit_thread_roots(Runtime *rt, void (*visitor)(JavaObject *object, void *cookie),
+                                void *cookie);
 
 /* The exception stays pending across caller frames until move-exception takes it
- * or it leaves runtime_invoke. */
+ * or it leaves runtime_invoke. These helpers use the current ArtThread. */
 void runtime_set_pending_exception(Runtime *rt, JavaObject *exception);
 JavaObject *runtime_pending_exception(const Runtime *rt);
 

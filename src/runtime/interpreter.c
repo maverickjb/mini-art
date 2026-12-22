@@ -499,11 +499,31 @@ static int execute_move_result(InterpreterFrame *frame, uint16_t instruction, ui
     return set_register(frame, dest, value);
 }
 
+static ArtThread *frame_thread(const InterpreterFrame *frame)
+{
+    ArtThread *self = art_thread_current();
+
+    if (frame == NULL || self == NULL || art_thread_runtime(self) != frame->runtime) {
+        return NULL;
+    }
+    return self;
+}
+
+static JavaObject *frame_pending_exception(const InterpreterFrame *frame)
+{
+    return art_thread_pending_exception(frame_thread(frame));
+}
+
+static void frame_set_pending_exception(InterpreterFrame *frame, JavaObject *exception)
+{
+    art_thread_set_pending_exception(frame_thread(frame), exception);
+}
+
 /* 11x. The destination receives the exception that transferred control here. */
 static int execute_move_exception(InterpreterFrame *frame, uint16_t instruction)
 {
     unsigned dest = instruction >> 8;
-    JavaObject *exception = runtime_pending_exception(frame->runtime);
+    JavaObject *exception = frame_pending_exception(frame);
     JValue value;
 
     if (exception == NULL) {
@@ -514,7 +534,7 @@ static int execute_move_exception(InterpreterFrame *frame, uint16_t instruction)
     if (set_register(frame, dest, value) != 0) {
         return -1;
     }
-    runtime_set_pending_exception(frame->runtime, NULL);
+    frame_set_pending_exception(frame, NULL);
     fprintf(stderr, "move-exception v%u %s\n", dest, java_object_class(exception));
     return 0;
 }
@@ -548,7 +568,7 @@ static int execute_throw(InterpreterFrame *frame, uint16_t instruction)
         }
         exception = thrown.l;
     }
-    runtime_set_pending_exception(frame->runtime, exception);
+    frame_set_pending_exception(frame, exception);
     {
         char *encoded = java_string_utf8(exception);
 
@@ -570,7 +590,7 @@ static int throw_type(InterpreterFrame *frame, const char *desc)
     if (exception == NULL) {
         return -1;
     }
-    runtime_set_pending_exception(frame->runtime, exception);
+    frame_set_pending_exception(frame, exception);
     fprintf(stderr, "throw %s\n", desc);
     return -1;
 }
@@ -2652,7 +2672,7 @@ enum {
  * The exception stays pending for move-exception. A malformed handler is not an uncaught exception. */
 static int dispatch_exception(InterpreterFrame *frame, uint32_t pc)
 {
-    JavaObject *exception = runtime_pending_exception(frame->runtime);
+    JavaObject *exception = frame_pending_exception(frame);
     struct CatchMatch match;
     int visit;
 
@@ -2707,7 +2727,7 @@ static int unwind_exception(InterpreterFrame *frame)
         }
         if (dispatched == DISPATCH_ERROR) {
             fprintf(stderr, "bad catch handler\n");
-            runtime_set_pending_exception(frame->runtime, NULL);
+            frame_set_pending_exception(frame, NULL);
             unwind_target = NULL;
             return DISPATCH_ERROR;
         }
@@ -3117,7 +3137,7 @@ static int execute_method(InterpreterFrame *frame)
                 continue;
             }
             if (unwind_target != NULL || unwind_done ||
-                runtime_pending_exception(frame->runtime) == NULL) {
+                frame_pending_exception(frame) == NULL) {
                 return -1;
             }
             dispatched = unwind_exception(frame);
@@ -3133,6 +3153,7 @@ int interpreter_invoke(Runtime *rt, ArtMethod *method, JValue *args, JValue *res
 {
     const CodeItem *code;
     InterpreterFrame frame;
+    ArtThread *self;
     uint16_t incoming;
     uint16_t i;
     int rc;
@@ -3141,11 +3162,19 @@ int interpreter_invoke(Runtime *rt, ArtMethod *method, JValue *args, JValue *res
         art_method_is_abstract(method)) {
         return -1;
     }
+    self = art_thread_current();
+    if (self == NULL) {
+        self = art_thread_attach(rt);
+    }
+    if (self == NULL || art_thread_runtime(self) != rt) {
+        return -1;
+    }
+    art_thread_enter_java(self);
     invoke_lock();
+    rc = -1;
     code = dex_file_code_item(art_method_dex(method), art_method_id(method));
     if (code == NULL) {
-        invoke_unlock();
-        return -1;
+        goto done;
     }
 
     memset(&frame, 0, sizeof(frame));
@@ -3155,13 +3184,11 @@ int interpreter_invoke(Runtime *rt, ArtMethod *method, JValue *args, JValue *res
     frame.register_count = code_item_registers(code);
     incoming = code_item_ins(code);
     if (frame.insns == NULL || incoming > frame.register_count || (incoming > 0 && args == NULL)) {
-        invoke_unlock();
-        return -1;
+        goto done;
     }
     frame.registers = calloc(frame.register_count ? frame.register_count : 1, sizeof(*frame.registers));
     if (frame.registers == NULL) {
-        invoke_unlock();
-        return -1;
+        goto done;
     }
     for (i = 0; i < incoming; i++) {
         frame.registers[frame.register_count - incoming + i] = args[i];
@@ -3179,6 +3206,8 @@ int interpreter_invoke(Runtime *rt, ArtMethod *method, JValue *args, JValue *res
         *result = frame.result;
     }
     free(frame.registers);
+done:
     invoke_unlock();
+    art_thread_leave_java(self);
     return rc;
 }

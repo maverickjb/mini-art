@@ -66,9 +66,15 @@ static void *thread_main(void *arg)
 
     memset(&args, 0, sizeof(args));
     args.l = launch->runnable;
-    rc = runtime_invoke(launch->rt, launch->run, &args, NULL);
-    if (rc != 0) {
-        fprintf(stderr, "Thread.run failed\n");
+    if (art_thread_attach(launch->rt) == NULL) {
+        fprintf(stderr, "Thread.run attach failed\n");
+        rc = -1;
+    } else {
+        rc = runtime_invoke(launch->rt, launch->run, &args, NULL);
+        if (rc != 0) {
+            fprintf(stderr, "Thread.run failed\n");
+        }
+        art_thread_detach(launch->rt);
     }
     pthread_mutex_lock(&launch->peer->mu);
     launch->peer->alive = 0;
