@@ -36,5 +36,8 @@ ArtClass *java_object_represented_class(const JavaObject *object);
 /* 0: acquired. -1: the monitor could not be created. 1: this thread does not own it. */
 int java_object_monitor_enter(JavaObject *object, int (*suspend)(void), void (*resume)(int saved));
 int java_object_monitor_exit(JavaObject *object);
+/* Free one heap-owned object or array, including fields and its monitor. */
+void java_managed_destroy(JavaObject *object, int is_array);
+size_t java_managed_object_size(void);
 
 #endif

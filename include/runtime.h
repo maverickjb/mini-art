@@ -49,7 +49,6 @@ void runtime_set_resource_style(Runtime *rt,
                                 int (*lookup)(void *cookie, uint32_t style_id, uint32_t *parent,
                                               const ResourceStyleEntry **entries, size_t *count),
                                 void *cookie);
-void *runtime_alloc(Runtime *rt, size_t size);
 const char *runtime_resource_string(const Runtime *rt, uint32_t res_id);
 int runtime_resource_value(const Runtime *rt, uint32_t res_id, uint8_t *value_type, uint32_t *data);
 int runtime_resource_style(const Runtime *rt, uint32_t style_id, uint32_t *parent,
@@ -89,7 +88,12 @@ ArtNativeFn art_method_native(const ArtMethod *method);
 
 Heap *heap_create(void);
 void heap_destroy(Heap *heap);
-void *heap_alloc(Heap *heap, size_t size);
+/* Allocate and register a managed instance or array. Heap owns the result. */
+JavaObject *heap_alloc_object(Heap *heap);
+JavaObject *heap_alloc_array(Heap *heap, size_t bytes);
+/* Drop a managed allocation that failed after registration. */
+void heap_release(Heap *heap, JavaObject *object);
+Heap *runtime_heap(Runtime *rt);
 
 /* ArtThread is the runtime record for one OS thread. It is not java.lang.Thread. */
 ArtThread *art_thread_attach(Runtime *rt);

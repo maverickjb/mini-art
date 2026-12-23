@@ -51,7 +51,7 @@ JavaObject *java_object_new(Runtime *rt, const char *class_desc)
     if (klass == NULL) {
         return NULL;
     }
-    object = calloc(1, sizeof(*object));
+    object = heap_alloc_object(runtime_heap(rt));
     if (object == NULL) {
         return NULL;
     }
@@ -62,9 +62,7 @@ JavaObject *java_object_new(Runtime *rt, const char *class_desc)
         object->field_values = calloc(count, sizeof(*object->field_values));
         object->field_set = calloc(count, sizeof(*object->field_set));
         if (object->field_values == NULL || object->field_set == NULL) {
-            free(object->field_values);
-            free(object->field_set);
-            free(object);
+            heap_release(runtime_heap(rt), object);
             return NULL;
         }
     }
@@ -114,7 +112,7 @@ JavaObject *java_object_new_array(Runtime *rt, const char *class_desc, int32_t l
         return NULL;
     }
     bytes = offsetof(struct JavaArray, elements) + (size_t)length * (size_t)width;
-    array = calloc(1, bytes);
+    array = (struct JavaArray *)heap_alloc_array(runtime_heap(rt), bytes);
     if (array == NULL) {
         return NULL;
     }
@@ -627,4 +625,36 @@ int java_object_monitor_exit(JavaObject *object)
     }
     pthread_mutex_unlock(&monitor->mu);
     return 0;
+}
+
+static void monitor_destroy(struct ObjectMonitor *monitor)
+{
+    if (monitor == NULL) {
+        return;
+    }
+    pthread_cond_destroy(&monitor->cond);
+    pthread_mutex_destroy(&monitor->mu);
+    free(monitor);
+}
+
+size_t java_managed_object_size(void)
+{
+    return sizeof(JavaObject);
+}
+
+void java_managed_destroy(JavaObject *object, int is_array)
+{
+    if (object == NULL) {
+        return;
+    }
+    monitor_destroy(object->monitor);
+    object->monitor = NULL;
+    if (!is_array) {
+        free(object->field_values);
+        free(object->field_set);
+        object->field_values = NULL;
+        object->field_set = NULL;
+    }
+    object->magic = 0;
+    free(object);
 }

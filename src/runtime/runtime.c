@@ -146,18 +146,20 @@ void runtime_destroy(Runtime *rt)
         free(rt->natives);
         rt->natives = next;
     }
-    class_linker_destroy(rt->linker);
-    rt->linker = NULL;
-    for (i = 0; i < rt->dex_count; i++) {
-        dex_file_close(rt->dexes[i]);
-    }
-    free(rt->dexes);
+    /* Stop Java threads before destroying monitors and managed objects. */
     runtime_detach_all_threads(rt);
     if (rt->threads_lock_ready) {
         pthread_mutex_destroy(&rt->threads_lock);
         rt->threads_lock_ready = 0;
     }
     heap_destroy(rt->heap);
+    rt->heap = NULL;
+    class_linker_destroy(rt->linker);
+    rt->linker = NULL;
+    for (i = 0; i < rt->dex_count; i++) {
+        dex_file_close(rt->dexes[i]);
+    }
+    free(rt->dexes);
     free(rt);
 }
 
@@ -254,12 +256,12 @@ void runtime_set_resource_style(Runtime *rt,
     }
 }
 
-void *runtime_alloc(Runtime *rt, size_t size)
+Heap *runtime_heap(Runtime *rt)
 {
     if (rt == NULL) {
         return NULL;
     }
-    return heap_alloc(rt->heap, size);
+    return rt->heap;
 }
 
 const char *runtime_resource_string(const Runtime *rt, uint32_t res_id)
