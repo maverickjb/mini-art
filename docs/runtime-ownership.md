@@ -102,9 +102,9 @@ Defined in `src/runtime/class_linker.c`.
 | --- | --- |
 | Allocated | `create_class()` `calloc`s the class. DEX load uses `on_dex_class()`. Stubs use `class_linker_ensure()`. `define_static_value()` can also create a stub. |
 | Owner | `ClassLinker`, through `linker->all` and the descriptor buckets. |
-| Freed | `class_linker_destroy()` frees method/field arrays, owned stub descriptors, and the class. Failed DEX add uses `rollback_to()` for classes created after the previous list head. |
+| Freed | `class_linker_destroy()` frees method/field arrays, the interface pointer array, owned stub descriptors, and the class. Failed DEX add uses `rollback_to()` for classes created after the previous list head. |
 | Retained by | `JavaObject.klass`, `JavaObject.represented_class`, `ArtClass.super`, `ArtField.declaring`, `ClassNode.klass`, Class mirrors. |
-| Address stable | The `ArtClass` object itself is not reallocated. Its **arrays** can be replaced: `fill_methods()`, `fill_statics()`, `fill_own_instance_fields()`, `flatten_instance_fields()`, `define_static_value()`, `class_linker_define_instance()`. |
+| Address stable | The `ArtClass` object itself is not reallocated. Its **arrays** can be replaced: `fill_methods()`, `fill_statics()`, `fill_own_instance_fields()`, `flatten_instance_fields()`, `define_static_value()`, `class_linker_define_instance()`, `link_interfaces()`. |
 | Pointer kind | Linker independently owns the class. Object and field pointers to the class are borrowed. |
 
 Descriptor lifetime is mixed:
@@ -117,7 +117,9 @@ Descriptor lifetime is mixed:
 
 `rollback_to()` frees class arrays and the class object storage, but does not free `descriptor_owned` strings and does not clear `class_object`. Rollback is a load-failure path, not a complete destructor.
 
-`ArtClass` does not store a `DexFile *`. The defining DEX is recoverable only through declared methods, and only if the class has methods.
+`ArtClass.dex` borrows the defining `DexFile`. It is `NULL` for stubs, arrays, primitives, and native framework stubs. The class does not own or close that DEX.
+
+`ArtClass.interfaces` stores the directly declared interface descriptors. The pointer array is owned by the class. Each descriptor is borrowed from the defining DEX. Stub upgrade in `on_dex_class()` sets both `dex` and `interfaces` on the existing `ArtClass`.
 
 ### 2.5 `ArtMethod`
 
@@ -261,8 +263,8 @@ ClassLinker
   owns ArtClass list and ClassNode buckets
 
 ArtClass
-  owns methods[], static_fields[], static_values[], instance field arrays
-  borrows descriptor / field names / nesting strings from DEX or literals
+  owns methods[], static_fields[], static_values[], instance field arrays, interfaces[]
+  borrows dex, descriptor / field names / nesting / interface strings from DEX or literals
   borrows super ArtClass
   borrows class_object JavaObject
 

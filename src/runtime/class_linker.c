@@ -30,9 +30,12 @@ enum {
  * and shares those same nodes. init_state is NONE, RUNNING while this
  * initialization is already on the stack, DONE, or FAILED. */
 struct ArtClass {
+    DexFile *dex;
     const char *descriptor;
     const char *superclass;
     ArtClass *super;
+    const char **interfaces;
+    uint32_t interface_count;
     ArtMethod **methods;
     uint32_t methods_count;
     ArtField **static_fields;
@@ -129,6 +132,11 @@ static void free_class_members(ArtClass *klass)
     klass->instance_fields = NULL;
     klass->instance_field_count = 0;
     klass->instances_flat = 0;
+    /* Interface descriptors are borrowed from the defining DEX. */
+    free(klass->interfaces);
+    klass->interfaces = NULL;
+    klass->interface_count = 0;
+    klass->dex = NULL;
     if (klass->descriptor_owned) {
         free((char *)klass->descriptor);
         klass->descriptor_owned = 0;
@@ -339,6 +347,24 @@ void class_linker_set_class_object(ArtClass *klass, JavaObject *object)
     if (klass != NULL) {
         klass->class_object = object;
     }
+}
+
+DexFile *class_linker_defining_dex(const ArtClass *klass)
+{
+    return klass != NULL ? klass->dex : NULL;
+}
+
+uint32_t class_linker_interface_count(const ArtClass *klass)
+{
+    return klass != NULL ? klass->interface_count : 0;
+}
+
+const char *class_linker_interface_at(const ArtClass *klass, uint32_t index)
+{
+    if (klass == NULL || index >= klass->interface_count) {
+        return NULL;
+    }
+    return klass->interfaces[index];
 }
 
 const char *class_linker_descriptor(const ArtClass *klass)
@@ -892,6 +918,63 @@ static int insert_class(ClassLinker *linker, ArtClass *klass)
     return 0;
 }
 
+struct InterfaceCollect {
+    const char **items;
+    uint32_t count;
+    uint32_t capacity;
+    int failed;
+};
+
+static int collect_interface(void *user, const char *iface)
+{
+    struct InterfaceCollect *collect = user;
+    const char **grown;
+    uint32_t capacity;
+
+    if (iface == NULL) {
+        collect->failed = 1;
+        return 1;
+    }
+    if (collect->count == collect->capacity) {
+        capacity = collect->capacity == 0 ? 4 : collect->capacity * 2;
+        grown = realloc(collect->items, capacity * sizeof(*grown));
+        if (grown == NULL) {
+            collect->failed = 1;
+            return 1;
+        }
+        collect->items = grown;
+        collect->capacity = capacity;
+    }
+    collect->items[collect->count++] = iface;
+    return 0;
+}
+
+static int link_interfaces(ArtClass *klass, DexFile *dex)
+{
+    struct InterfaceCollect collect;
+    int found;
+
+    if (klass == NULL) {
+        return -1;
+    }
+    free(klass->interfaces);
+    klass->interfaces = NULL;
+    klass->interface_count = 0;
+    klass->dex = dex;
+    if (dex == NULL || klass->descriptor == NULL) {
+        return 0;
+    }
+    memset(&collect, 0, sizeof(collect));
+    found = dex_file_visit_interfaces(dex, klass->descriptor, collect_interface, &collect);
+    if (found < 0 || collect.failed) {
+        free(collect.items);
+        return -1;
+    }
+    klass->interfaces = collect.items;
+    klass->interface_count = collect.count;
+    return 0;
+}
+
 static int fill_methods(ArtClass *klass, DexFile *dex, const struct DexDeclaredMethod *methods,
                         uint32_t method_count)
 {
@@ -923,9 +1006,11 @@ static ArtClass *create_class(ClassLinker *linker, const char *descriptor, const
     klass->descriptor = descriptor;
     klass->superclass = superclass;
     klass->kind = kind;
+    klass->dex = dex;
     if (fill_methods(klass, dex, methods, method_count) != 0 ||
         fill_statics(klass, statics, static_count) != 0 ||
-        fill_own_instance_fields(klass, instances, instance_count) != 0) {
+        fill_own_instance_fields(klass, instances, instance_count) != 0 ||
+        link_interfaces(klass, dex) != 0) {
         free_class_members(klass);
         free(klass);
         return NULL;
@@ -1119,7 +1204,8 @@ static int on_dex_class(void *user, const char *descriptor, const char *supercla
         existing->super_unknown = 0;
         if (fill_methods(existing, state->dex, methods, method_count) != 0 ||
             fill_statics(existing, statics, static_count) != 0 ||
-            fill_own_instance_fields(existing, instances, instance_count) != 0) {
+            fill_own_instance_fields(existing, instances, instance_count) != 0 ||
+            link_interfaces(existing, state->dex) != 0) {
             state->failed = 1;
             return -1;
         }

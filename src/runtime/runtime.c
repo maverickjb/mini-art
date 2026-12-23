@@ -309,39 +309,26 @@ static int is_constructor_name(const char *name)
     return name != NULL && (strcmp(name, "<init>") == 0 || strcmp(name, "<clinit>") == 0);
 }
 
-struct IfaceDefaultSearch {
-    Runtime *rt;
-    const char *name;
-    const char *proto;
-    ArtMethod *found;
-    int depth;
-};
-
 static ArtMethod *find_interface_default(Runtime *rt, const char *class_desc, const char *name,
                                          const char *proto, int depth);
 
-static int visit_interface_default(void *user, const char *iface)
+/* Look for a default method on iface, then on the interfaces it extends.
+ * A missing descriptor is not a match. */
+static ArtMethod *default_on_interface(Runtime *rt, const char *iface, const char *name,
+                                       const char *proto, int depth)
 {
-    struct IfaceDefaultSearch *search = user;
     ArtMethod *method;
 
-    if (search->found != NULL || iface == NULL || search->depth > 32) {
-        return search->found != NULL;
+    if (rt == NULL || iface == NULL || name == NULL || proto == NULL || depth > 32) {
+        return NULL;
     }
     /* Default methods live on the interface. Abstract declarations have no code. */
-    runtime_ensure_class(search->rt, iface);
-    method = find_code_method(search->rt, iface, search->name, search->proto);
+    runtime_ensure_class(rt, iface);
+    method = find_code_method(rt, iface, name, proto);
     if (method != NULL) {
-        search->found = method;
-        return 1;
+        return method;
     }
-    method = find_interface_default(search->rt, iface, search->name, search->proto,
-                                    search->depth + 1);
-    if (method != NULL) {
-        search->found = method;
-        return 1;
-    }
-    return 0;
+    return find_interface_default(rt, iface, name, proto, depth + 1);
 }
 
 /*
@@ -357,30 +344,26 @@ static ArtMethod *find_interface_default(Runtime *rt, const char *class_desc, co
         return NULL;
     }
     for (cursor = class_desc; cursor != NULL; cursor = super_of(rt, cursor)) {
-        struct IfaceDefaultSearch search;
-        size_t i;
+        ArtClass *klass;
+        uint32_t i;
+        uint32_t count;
 
-        search.rt = rt;
-        search.name = name;
-        search.proto = proto;
-        search.found = NULL;
-        search.depth = depth;
-        for (i = 0; i < rt->dex_count; i++) {
-            int found = dex_file_visit_interfaces(rt->dexes[i], cursor, visit_interface_default,
-                                                  &search);
+        klass = runtime_ensure_class(rt, cursor);
+        count = class_linker_interface_count(klass);
+        for (i = 0; i < count; i++) {
+            const char *iface = class_linker_interface_at(klass, i);
+            ArtMethod *method;
 
-            if (found < 0) {
-                return NULL;
+            if (iface == NULL) {
+                continue;
             }
-            if (search.found != NULL) {
-                return search.found;
-            }
-            if (found == 0) {
-                break;
+            method = default_on_interface(rt, iface, name, proto, depth);
+            if (method != NULL) {
+                return method;
             }
         }
         if (depth > 0) {
-            /* Interface super-walk is done by the visitor; do not climb Object. */
+            /* Parent interfaces are walked by default_on_interface; do not climb Object. */
             break;
         }
     }
@@ -608,31 +591,12 @@ const char *runtime_super_descriptor(Runtime *rt, const char *descriptor)
     return super_of(rt, descriptor);
 }
 
-struct IfaceMatch {
-    const Runtime *runtime;
-    const char *target;
-    int depth;
-    int found;
-};
-
-static int assignable_from(const Runtime *rt, const char *object_desc, const char *target, int depth);
-
-static int iface_matches(void *user, const char *iface)
-{
-    struct IfaceMatch *match = user;
-
-    if (assignable_from(match->runtime, iface, match->target, match->depth + 1)) {
-        match->found = 1;
-        return 1;
-    }
-    return 0;
-}
-
 /* A class is assignable to a type it equals, to an interface it implements, or to a type its superclass reaches. */
-static int assignable_from(const Runtime *rt, const char *object_desc, const char *target, int depth)
+static int assignable_from(Runtime *rt, const char *object_desc, const char *target, int depth)
 {
-    struct IfaceMatch match;
-    size_t i;
+    ArtClass *klass;
+    uint32_t i;
+    uint32_t count;
 
     if (object_desc == NULL || depth > 32) {
         return 0;
@@ -647,21 +611,11 @@ static int assignable_from(const Runtime *rt, const char *object_desc, const cha
         }
         return assignable_from(rt, object_desc + 1, target + 1, depth + 1);
     }
-    match.runtime = rt;
-    match.target = target;
-    match.depth = depth;
-    match.found = 0;
-    for (i = 0; i < rt->dex_count; i++) {
-        int found = dex_file_visit_interfaces(rt->dexes[i], object_desc, iface_matches, &match);
-
-        if (found < 0) {
-            return 0;
-        }
-        if (match.found) {
+    klass = runtime_ensure_class(rt, object_desc);
+    count = class_linker_interface_count(klass);
+    for (i = 0; i < count; i++) {
+        if (assignable_from(rt, class_linker_interface_at(klass, i), target, depth + 1)) {
             return 1;
-        }
-        if (found == 0) {
-            break;
         }
     }
     return assignable_from(rt, super_of(rt, object_desc), target, depth + 1);

@@ -12,6 +12,11 @@ JavaObject *class_linker_class_object(const ArtClass *klass);
 void class_linker_set_class_object(ArtClass *klass, JavaObject *object);
 ArtClass *class_linker_super(const ArtClass *klass);
 const char *class_linker_descriptor(const ArtClass *klass);
+/* Defining DEX, or NULL for stubs, arrays, and primitives. The class borrows it. */
+DexFile *class_linker_defining_dex(const ArtClass *klass);
+uint32_t class_linker_interface_count(const ArtClass *klass);
+/* Direct interface descriptor borrowed from the defining DEX. */
+const char *class_linker_interface_at(const ArtClass *klass, uint32_t index);
 /* InnerClass with a null name. A '$' in the descriptor is not enough. */
 int class_linker_is_anonymous(const ArtClass *klass);
 /* EnclosingClass annotation, or the class of EnclosingMethod. */
