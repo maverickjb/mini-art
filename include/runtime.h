@@ -123,9 +123,4 @@ int well_known_classes_init(Runtime *rt);
 size_t well_known_class_count(void);
 const char *well_known_class_descriptor(size_t index);
 
-size_t mirror_object_header_size(void);
-size_t mirror_class_size(void);
-size_t mirror_string_size(void);
-size_t mirror_array_size(void);
-
 #endif

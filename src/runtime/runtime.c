@@ -222,6 +222,7 @@ int runtime_load_dex(Runtime *rt, const uint8_t *bytes, size_t size)
     rt->dexes[rt->dex_count++] = dex;
     if (class_linker_add_dex(rt->linker, dex) != 0) {
         rt->dex_count--;
+        rt->dexes[rt->dex_count] = NULL;
         dex_file_close(dex);
         return -1;
     }

@@ -52,7 +52,7 @@ Defined in `src/runtime/runtime.c`.
 
 `runtime_destroy()` does **not** free `JavaObject`, `JavaArray`, field arrays, or `ObjectMonitor` instances. `Runtime.application` is a borrowed pointer to an unowned object.
 
-`runtime_load_dex()` failure after `class_linker_add_dex()` decrements `dex_count` and calls `dex_file_close()`, but leaves the closed pointer in `rt->dexes[dex_count]`. Destroy iterates only `i < dex_count`, so that slot is not closed a second time. The slot is still a dangling pointer until the next successful load overwrites it.
+`runtime_load_dex()` failure after `class_linker_add_dex()` decrements `dex_count`, clears `rt->dexes[dex_count]`, and calls `dex_file_close()`. Destroy iterates only `i < dex_count`. Stub classes upgraded during a failed load can still borrow strings from the closed DEX; that rollback path is unchanged.
 
 ### 2.2 `Heap` / `Block`
 
@@ -490,7 +490,7 @@ Also checked that `runtime_alloc` has no callers, that `thread_attach` is called
 
 ## 8. Unresolved ownership or lifetime questions
 
-1. After a failed `runtime_load_dex()`, is the closed `DexFile *` left in `rt->dexes[dex_count]` ever observed by a later walk that ignores `dex_count`? Destroy currently respects `dex_count`. Other code was not exhaustively proven to do so.
+1. After a failed `runtime_load_dex()`, upgraded stubs can still borrow strings from the closed DEX. Rollback currently restores newly created classes, not those upgraded stubs.
 
 2. If `on_dex_class()` upgrades a stub and a later class in the same DEX fails, `rollback_to()` keeps the upgraded class. Do any borrowed pointers or field layouts from that partial upgrade remain observable? The current CLI aborts the run after a failed load, which hides the issue rather than resolving it.
 
