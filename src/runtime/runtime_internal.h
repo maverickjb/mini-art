@@ -13,6 +13,22 @@ struct NativeEntry {
     struct NativeEntry *next;
 };
 
+enum { RESOLVE_CACHE_BUCKETS = 256 };
+
+/* Successful virtual or interface resolution for one receiver class and signature.
+ * name and proto are owned copies. method is borrowed from its declaring class. */
+struct ResolveCacheEntry {
+    ArtClass *receiver;
+    char *name;
+    char *proto;
+    ArtMethod *method;
+    struct ResolveCacheEntry *next;
+};
+
+struct ResolveCache {
+    struct ResolveCacheEntry *buckets[RESOLVE_CACHE_BUCKETS];
+};
+
 struct Runtime {
     ClassLinker *linker;
     Heap *heap;
@@ -22,6 +38,8 @@ struct Runtime {
     DexFile **dexes;
     size_t dex_count;
     struct NativeEntry *natives;
+    struct ResolveCache virtual_cache;
+    struct ResolveCache interface_cache;
     const char *(*res_string)(void *cookie, uint32_t res_id);
     int (*res_value)(void *cookie, uint32_t res_id, uint8_t *value_type, uint32_t *data);
     int (*res_style)(void *cookie, uint32_t style_id, uint32_t *parent,

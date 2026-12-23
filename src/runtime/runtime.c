@@ -7,9 +7,12 @@
 #include "java_object.h"
 
 #include <pthread.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+static void runtime_flush_method_caches(Runtime *rt);
 
 static const char *super_of(const Runtime *rt, const char *desc)
 {
@@ -75,6 +78,8 @@ static ArtMethod *find_code_method(Runtime *rt, const char *class_desc, const ch
         }
         declared = class_linker_install_dex_method(klass, rt->dexes[i], method_idx, 0,
                                                    code != NULL ? 1u : 0u);
+        /* Installing a declaration can change subclass and interface dispatch. */
+        runtime_flush_method_caches(rt);
         if (declared != NULL && declared->kind == METHOD_KIND_DEX && declared->code_off != 0) {
             return declared;
         }
@@ -131,6 +136,37 @@ int runtime_set_native_clinit(Runtime *rt, const char *descriptor, ArtClassInitF
     return class_linker_set_native_clinit(rt->linker, descriptor, fn);
 }
 
+static void resolve_cache_flush(struct ResolveCache *cache)
+{
+    size_t i;
+
+    if (cache == NULL) {
+        return;
+    }
+    for (i = 0; i < RESOLVE_CACHE_BUCKETS; i++) {
+        struct ResolveCacheEntry *entry = cache->buckets[i];
+
+        while (entry != NULL) {
+            struct ResolveCacheEntry *next = entry->next;
+
+            free(entry->name);
+            free(entry->proto);
+            free(entry);
+            entry = next;
+        }
+        cache->buckets[i] = NULL;
+    }
+}
+
+static void runtime_flush_method_caches(Runtime *rt)
+{
+    if (rt == NULL) {
+        return;
+    }
+    resolve_cache_flush(&rt->virtual_cache);
+    resolve_cache_flush(&rt->interface_cache);
+}
+
 void runtime_destroy(Runtime *rt)
 {
     size_t i;
@@ -154,6 +190,8 @@ void runtime_destroy(Runtime *rt)
     }
     heap_destroy(rt->heap);
     rt->heap = NULL;
+    /* Caches borrow ArtClass and ArtMethod pointers from the linker. */
+    runtime_flush_method_caches(rt);
     class_linker_destroy(rt->linker);
     rt->linker = NULL;
     for (i = 0; i < rt->dex_count; i++) {
@@ -187,6 +225,8 @@ int runtime_load_dex(Runtime *rt, const uint8_t *bytes, size_t size)
         dex_file_close(dex);
         return -1;
     }
+    /* Stub upgrades and newly linked methods can change earlier resolutions. */
+    runtime_flush_method_caches(rt);
     return 0;
 }
 
@@ -215,6 +255,8 @@ int runtime_register_native(Runtime *rt, const char *class_desc, const char *nam
     }
     entry->next = rt->natives;
     rt->natives = entry;
+    /* A newly registered native can replace a previously inherited target. */
+    runtime_flush_method_caches(rt);
     return 0;
 }
 
@@ -404,25 +446,107 @@ static ArtMethod *resolve_on_class(Runtime *rt, const char *class_desc, const ch
     return NULL;
 }
 
-ArtMethod *runtime_resolve_virtual(Runtime *rt, const char *class_desc, const char *name,
-                                   const char *proto)
+static unsigned resolve_hash(const ArtClass *receiver, const char *name, const char *proto)
 {
+    unsigned hash = (unsigned)((uintptr_t)receiver >> 4);
+
+    while (*name != '\0') {
+        hash = hash * 33u + (unsigned char)*name++;
+    }
+    while (*proto != '\0') {
+        hash = hash * 33u + (unsigned char)*proto++;
+    }
+    return hash;
+}
+
+static ArtMethod *resolve_cache_lookup(const struct ResolveCache *cache, ArtClass *receiver,
+                                       const char *name, const char *proto)
+{
+    struct ResolveCacheEntry *entry;
+
+    if (cache == NULL || receiver == NULL || name == NULL || proto == NULL) {
+        return NULL;
+    }
+    for (entry = cache->buckets[resolve_hash(receiver, name, proto) % RESOLVE_CACHE_BUCKETS];
+         entry != NULL; entry = entry->next) {
+        if (entry->receiver == receiver && strcmp(entry->name, name) == 0 &&
+            strcmp(entry->proto, proto) == 0) {
+            return entry->method;
+        }
+    }
+    return NULL;
+}
+
+static void resolve_cache_store(struct ResolveCache *cache, ArtClass *receiver, const char *name,
+                                const char *proto, ArtMethod *method)
+{
+    struct ResolveCacheEntry *entry;
+    unsigned bucket;
+
+    if (cache == NULL || receiver == NULL || name == NULL || proto == NULL || method == NULL) {
+        return;
+    }
+    if (resolve_cache_lookup(cache, receiver, name, proto) != NULL) {
+        return;
+    }
+    entry = calloc(1, sizeof(*entry));
+    if (entry == NULL) {
+        return;
+    }
+    entry->name = strdup(name);
+    entry->proto = strdup(proto);
+    if (entry->name == NULL || entry->proto == NULL) {
+        free(entry->name);
+        free(entry->proto);
+        free(entry);
+        return;
+    }
+    entry->receiver = receiver;
+    entry->method = method;
+    bucket = resolve_hash(receiver, name, proto) % RESOLVE_CACHE_BUCKETS;
+    entry->next = cache->buckets[bucket];
+    cache->buckets[bucket] = entry;
+}
+
+/* Cache key is the receiver class plus the requested signature. The current
+ * virtual and interface entry points resolve by that pair, so the same method
+ * reference from two DEX files shares one result. Failed lookups are not stored. */
+static ArtMethod *resolve_cached(Runtime *rt, struct ResolveCache *cache, const char *class_desc,
+                                 const char *name, const char *proto)
+{
+    ArtClass *receiver;
     ArtMethod *method;
 
-    if (rt == NULL || class_desc == NULL || name == NULL || proto == NULL) {
-        return NULL;
+    receiver = runtime_ensure_class(rt, class_desc);
+    method = resolve_cache_lookup(cache, receiver, name, proto);
+    if (method != NULL) {
+        return method;
     }
     method = resolve_on_class(rt, class_desc, name, proto);
     if (method == NULL) {
         fprintf(stderr, "unresolved %s->%s%s\n", class_desc, name, proto);
+        return NULL;
     }
+    resolve_cache_store(cache, receiver, name, proto, method);
     return method;
+}
+
+ArtMethod *runtime_resolve_virtual(Runtime *rt, const char *class_desc, const char *name,
+                                   const char *proto)
+{
+    if (rt == NULL || class_desc == NULL || name == NULL || proto == NULL) {
+        return NULL;
+    }
+    return resolve_cached(rt, &rt->virtual_cache, class_desc, name, proto);
 }
 
 ArtMethod *runtime_resolve_interface(Runtime *rt, const char *class_desc, const char *name,
                                      const char *proto)
 {
-    return runtime_resolve_virtual(rt, class_desc, name, proto);
+    if (rt == NULL || class_desc == NULL || name == NULL || proto == NULL) {
+        return NULL;
+    }
+    return resolve_cached(rt, &rt->interface_cache, class_desc, name, proto);
 }
 
 ArtMethod *runtime_resolve_super(Runtime *rt, const ArtMethod *caller, uint32_t method_idx)

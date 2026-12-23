@@ -149,7 +149,7 @@ Declared `name` / `proto` are borrowed from the DEX file. `next` is unused on de
 | Address stable | Each heap node keeps its address until runtime destroy. A **new** node is allocated on every uncached native resolve. |
 | Pointer kind | Runtime independently owns the node. Cache and frames borrow it. |
 
-`runtime_resolve_method()` caches the first result in `DexCache`. `runtime_resolve_virtual()`, `runtime_resolve_interface()`, and `runtime_resolve_super()` do not use that cache. For a native target they call `bind_native_method()` every time, so one Java method can have many live `ArtMethod` addresses.
+`runtime_resolve_method()` caches the first result in `DexCache`. `runtime_resolve_virtual()` and `runtime_resolve_interface()` cache successful results by receiver `ArtClass` and signature. `runtime_resolve_super()` does not use those caches. Cached `ArtMethod` pointers are borrowed from the declaring class. The caches are flushed when DEX loading, native registration, or late method installation can change a previous resolution.
 
 `find_code_method()` returns a declared method only when `code_off != 0`. Abstract or native declarations fall through to native binding.
 
