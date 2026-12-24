@@ -90,6 +90,29 @@ struct DexClassNesting {
 
 const struct DexClassNesting *dex_file_class_nesting(const DexFile *dex, const char *descriptor);
 
+/* One class_def decoded by class_def index. descriptor, superclass, field
+ * names/types, interface descriptors, and nesting strings are borrowed from
+ * the DEX. interfaces, statics, instances, and methods are owned by the
+ * caller until dex_file_class_def_free(). Does not create an ArtClass. */
+struct DexClassDef {
+    const char *descriptor;
+    const char *superclass;
+    const char **interfaces;
+    uint32_t interface_count;
+    struct DexField *statics;
+    uint32_t static_count;
+    struct DexField *instances;
+    uint32_t instance_count;
+    struct DexDeclaredMethod *methods;
+    uint32_t method_count;
+    const struct DexClassNesting *nesting;
+};
+
+/* Reads one class definition. class_idx is the class_def index.
+ * Returns 0 on success and -1 for invalid arguments or malformed data. */
+int dex_file_read_class_def(const DexFile *dex, uint32_t class_idx, struct DexClassDef *out);
+void dex_file_class_def_free(struct DexClassDef *def);
+
 int dex_file_visit_classes(const DexFile *dex,
                            int (*visit)(void *user, const char *descriptor, const char *superclass,
                                         const struct DexField *statics, uint32_t static_count,
