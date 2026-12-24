@@ -3,6 +3,7 @@
 #include "art_field.h"
 #include "art_method.h"
 #include "java_object.h"
+#include "runtime_internal.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -1175,15 +1176,9 @@ static int link_supers(ClassLinker *linker)
     return -1;
 }
 
-static void attach_nesting(ArtClass *klass, DexFile *dex)
+static void attach_nesting(ArtClass *klass, const struct DexClassNesting *nest)
 {
-    const struct DexClassNesting *nest;
-
-    if (klass == NULL || dex == NULL) {
-        return;
-    }
-    nest = dex_file_class_nesting(dex, klass->descriptor);
-    if (nest == NULL) {
+    if (klass == NULL || nest == NULL) {
         return;
     }
     klass->has_inner_class = nest->has_inner_class;
@@ -1198,7 +1193,8 @@ static void attach_nesting(ArtClass *klass, DexFile *dex)
 static int on_dex_class(void *user, const char *descriptor, const char *superclass,
                         const struct DexField *statics, uint32_t static_count,
                         const struct DexField *instances, uint32_t instance_count,
-                        const struct DexDeclaredMethod *methods, uint32_t method_count)
+                        const struct DexDeclaredMethod *methods, uint32_t method_count,
+                        const struct DexClassNesting *nesting)
 {
     struct LoadState *state = user;
     ArtClass *existing = class_linker_find(state->linker, descriptor);
@@ -1234,7 +1230,7 @@ static int on_dex_class(void *user, const char *descriptor, const char *supercla
             return -1;
         }
         existing->kind = CLASS_KIND_DEX;
-        attach_nesting(existing, state->dex);
+        attach_nesting(existing, nesting);
         return 0;
     }
     {
@@ -1245,7 +1241,7 @@ static int on_dex_class(void *user, const char *descriptor, const char *supercla
             state->failed = 1;
             return -1;
         }
-        attach_nesting(created, state->dex);
+        attach_nesting(created, nesting);
     }
     return 0;
 }
@@ -1330,4 +1326,112 @@ int class_linker_add_dex(ClassLinker *linker, DexFile *dex)
         }
     }
     return 0;
+}
+
+static int find_registered_class_def(const ClassLinker *linker, const char *descriptor,
+                                     DexFile **out_dex, uint32_t *out_idx)
+{
+    size_t i;
+
+    if (linker == NULL || linker->runtime == NULL || descriptor == NULL) {
+        return -1;
+    }
+    for (i = 0; i < linker->runtime->dex_count; i++) {
+        DexFile *dex = linker->runtime->dexes[i];
+        uint32_t class_idx = 0;
+        int found;
+
+        found = dex_file_find_class_def(dex, descriptor, &class_idx);
+        if (found < 0) {
+            return -1;
+        }
+        if (found == 0) {
+            if (out_dex != NULL) {
+                *out_dex = dex;
+            }
+            if (out_idx != NULL) {
+                *out_idx = class_idx;
+            }
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int upgrade_class_from_def(ArtClass *klass, DexFile *dex, const struct DexClassDef *def)
+{
+    uint32_t i;
+    char *owned;
+
+    if (klass == NULL || dex == NULL || def == NULL || def->descriptor == NULL) {
+        return -1;
+    }
+    owned = klass->descriptor_owned ? (char *)klass->descriptor : NULL;
+    klass->descriptor = def->descriptor;
+    klass->descriptor_owned = 0;
+    for (i = 0; i < klass->static_count; i++) {
+        if (klass->static_fields[i] != NULL) {
+            klass->static_fields[i]->owner = def->descriptor;
+        }
+    }
+    for (i = 0; i < klass->own_instance_count; i++) {
+        if (klass->own_instance_fields[i] != NULL) {
+            klass->own_instance_fields[i]->owner = def->descriptor;
+        }
+    }
+    free(owned);
+    klass->superclass = def->superclass;
+    klass->super = NULL;
+    klass->super_unknown = 0;
+    if (fill_methods(klass, dex, def->methods, def->method_count) != 0 ||
+        fill_statics(klass, def->statics, def->static_count) != 0 ||
+        fill_own_instance_fields(klass, def->instances, def->instance_count) != 0 ||
+        link_interfaces(klass, dex) != 0) {
+        return -1;
+    }
+    klass->kind = CLASS_KIND_DEX;
+    attach_nesting(klass, def->nesting);
+    return 0;
+}
+
+ArtClass *class_linker_load_class(ClassLinker *linker, const char *descriptor)
+{
+    ArtClass *klass;
+    DexFile *dex = NULL;
+    uint32_t class_idx = 0;
+    int found;
+    struct DexClassDef def;
+
+    if (linker == NULL || !descriptor_ok(descriptor)) {
+        return NULL;
+    }
+    if (primitive_descriptor(descriptor) || array_descriptor(descriptor)) {
+        return class_linker_ensure(linker, descriptor);
+    }
+    klass = class_linker_find(linker, descriptor);
+    if (klass != NULL && klass->load_state == CLASS_LOAD_LOADED) {
+        return klass;
+    }
+    if (klass != NULL && klass->kind == CLASS_KIND_DEX && klass->dex != NULL) {
+        return klass;
+    }
+    found = find_registered_class_def(linker, descriptor, &dex, &class_idx);
+    if (found != 0) {
+        return NULL;
+    }
+    if (dex_file_read_class_def(dex, class_idx, &def) != 0) {
+        return NULL;
+    }
+    if (klass == NULL) {
+        klass = create_class(linker, def.descriptor, def.superclass, dex, def.statics, def.static_count,
+                             def.instances, def.instance_count, def.methods, def.method_count,
+                             CLASS_KIND_DEX);
+        if (klass != NULL) {
+            attach_nesting(klass, def.nesting);
+        }
+    } else if (upgrade_class_from_def(klass, dex, &def) != 0) {
+        klass = NULL;
+    }
+    dex_file_class_def_free(&def);
+    return klass;
 }

@@ -119,7 +119,8 @@ int dex_file_visit_classes(const DexFile *dex,
                                         const struct DexField *instances,
                                         uint32_t instance_count,
                                         const struct DexDeclaredMethod *methods,
-                                        uint32_t method_count),
+                                        uint32_t method_count,
+                                        const struct DexClassNesting *nesting),
                            void *user);
 ArtField **dex_file_resolved_field(DexFile *dex, uint32_t field_idx);
 int dex_file_field_at(const DexFile *dex, uint32_t field_idx,

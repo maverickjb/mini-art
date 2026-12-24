@@ -1219,7 +1219,8 @@ int dex_file_visit_classes(const DexFile *dex,
                                         const struct DexField *instances,
                                         uint32_t instance_count,
                                         const struct DexDeclaredMethod *methods,
-                                        uint32_t method_count),
+                                        uint32_t method_count,
+                                        const struct DexClassNesting *nesting),
                            void *user)
 {
     uint32_t i;
@@ -1234,7 +1235,7 @@ int dex_file_visit_classes(const DexFile *dex,
             return -1;
         }
         if (visit(user, def.descriptor, def.superclass, def.statics, def.static_count, def.instances,
-                  def.instance_count, def.methods, def.method_count) != 0) {
+                  def.instance_count, def.methods, def.method_count, def.nesting) != 0) {
             dex_file_class_def_free(&def);
             return -1;
         }

@@ -123,6 +123,8 @@ Descriptor lifetime is mixed:
 
 `ArtClass.interfaces` stores the directly declared interface descriptors. The pointer array is owned by the class. Each descriptor is borrowed from the defining DEX. Stub upgrade in `on_dex_class()` sets both `dex` and `interfaces` on the existing `ArtClass`.
 
+`class_linker_load_class()` looks up the descriptor in `Runtime.dexes`, then creates a new `ArtClass` or upgrades an existing stub and installs that class's own methods, fields, interfaces, and nesting. It does not load the superclass or interfaces, and it does not mark the class `LOADED`.
+
 ### 2.5 `ArtMethod`
 
 Defined in `include/art_method.h`. There are two live populations.

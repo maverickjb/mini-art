@@ -19,6 +19,11 @@ typedef enum ClassLoadState {
 int class_linker_add_dex(ClassLinker *linker, DexFile *dex);
 ArtClass *class_linker_find(const ClassLinker *linker, const char *descriptor);
 ClassLoadState class_linker_load_state(const ArtClass *klass);
+/* Find the class in registered DEX files and install its own definition.
+ * Creates a new ArtClass or upgrades an existing stub. Does not load the
+ * superclass or interfaces, and does not mark the class LOADED.
+ * Primitive and array classes keep their special handling. */
+ArtClass *class_linker_load_class(ClassLinker *linker, const char *descriptor);
 /* Returns loaded metadata, or creates it for a primitive, an array of a resolved
  * element, java.lang.Object, java.lang.Class, or a known framework class. */
 ArtClass *class_linker_ensure(ClassLinker *linker, const char *descriptor);
