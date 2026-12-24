@@ -123,7 +123,7 @@ Descriptor lifetime is mixed:
 
 `ArtClass.interfaces` stores the directly declared interface descriptors. The pointer array is owned by the class. Each descriptor is borrowed from the defining DEX. `ArtClass.interface_classes` is allocated when those interfaces are resolved, and stores the matching loaded `ArtClass *` values. Stub upgrade in `on_dex_class()` sets both `dex` and `interfaces` on the existing `ArtClass`.
 
-`class_linker_load_class()` looks up the descriptor in `Runtime.dexes`, creates or upgrades one `ArtClass`, then recursively loads the superclass and direct interfaces. It marks the class `LOADED` only after those dependencies succeed. Field, parameter, and return types are not loaded.
+`class_linker_load_class()` looks up the descriptor in `Runtime.dexes`, creates or upgrades one `ArtClass`, then recursively loads the superclass and direct interfaces. It marks the class `LOADED` only after those dependencies succeed. Field, parameter, and return types are not loaded. A missing descriptor creates no `ArtClass`. A found definition that fails to load stays in the linker as `CLASS_LOAD_ERROR` and is not returned as a loaded class. A later load of that class fails immediately.
 
 ### 2.5 `ArtMethod`
 

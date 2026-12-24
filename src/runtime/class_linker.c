@@ -1439,6 +1439,30 @@ static ArtClass *fail_class_load(ArtClass *klass)
     return NULL;
 }
 
+/* Keep a failed class in the linker. Callers may already hold the pointer. */
+static ArtClass *record_class_load_error(ClassLinker *linker, ArtClass *klass,
+                                         const char *descriptor)
+{
+    char *owned;
+
+    if (klass == NULL && linker != NULL && descriptor != NULL) {
+        klass = class_linker_find(linker, descriptor);
+    }
+    if (klass == NULL && linker != NULL && descriptor != NULL) {
+        owned = strdup(descriptor);
+        if (owned == NULL) {
+            return NULL;
+        }
+        klass = create_class(linker, owned, NULL, NULL, NULL, 0, NULL, 0, NULL, 0, CLASS_KIND_STUB);
+        if (klass == NULL) {
+            free(owned);
+            return NULL;
+        }
+        klass->descriptor_owned = 1;
+    }
+    return fail_class_load(klass);
+}
+
 static int load_class_dependencies(ClassLinker *linker, ArtClass *klass)
 {
     uint32_t i;
@@ -1491,17 +1515,22 @@ ArtClass *class_linker_load_class(ClassLinker *linker, const char *descriptor)
         if (klass->load_state == CLASS_LOAD_LOADED) {
             return klass;
         }
+        /* A load already on the stack is a cycle. A previous failure stays failed. */
         if (klass->load_state == CLASS_LOAD_LOADING || klass->load_state == CLASS_LOAD_ERROR) {
             return NULL;
         }
     }
     if (klass == NULL || klass->kind != CLASS_KIND_DEX || klass->dex == NULL) {
         found = find_registered_class_def(linker, descriptor, &dex, &class_idx);
-        if (found != 0) {
+        if (found > 0) {
+            /* Descriptor is absent from every registered DEX. Leave any stub UNLOADED. */
             return NULL;
         }
+        if (found < 0) {
+            return record_class_load_error(linker, klass, descriptor);
+        }
         if (dex_file_read_class_def(dex, class_idx, &def) != 0) {
-            return fail_class_load(klass);
+            return record_class_load_error(linker, klass, descriptor);
         }
         if (klass == NULL) {
             klass = create_class(linker, def.descriptor, def.superclass, dex, def.statics,
@@ -1509,7 +1538,7 @@ ArtClass *class_linker_load_class(ClassLinker *linker, const char *descriptor)
                                  def.method_count, CLASS_KIND_DEX);
             if (klass == NULL) {
                 dex_file_class_def_free(&def);
-                return NULL;
+                return record_class_load_error(linker, NULL, descriptor);
             }
             attach_nesting(klass, def.nesting);
         } else if (upgrade_class_from_def(klass, dex, &def) != 0) {

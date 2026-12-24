@@ -21,8 +21,10 @@ ArtClass *class_linker_find(const ClassLinker *linker, const char *descriptor);
 ClassLoadState class_linker_load_state(const ArtClass *klass);
 /* Load one class from the Runtime's registered DEX files. Recursively loads
  * the superclass and direct interfaces, then marks LOADED. Field, parameter,
- * and return types are not loaded. NULL when the definition is missing or
- * the load fails. Primitive and array classes keep their special handling. */
+ * and return types are not loaded. Returns a LOADED class, or NULL.
+ * Missing descriptor: no ArtClass is created. Found but failed: the ArtClass
+ * stays in the linker as CLASS_LOAD_ERROR. A previous ERROR fails immediately.
+ * Primitive and array classes keep their special handling. */
 ArtClass *class_linker_load_class(ClassLinker *linker, const char *descriptor);
 /* Returns loaded metadata, or creates it for a primitive, an array of a resolved
  * element, java.lang.Object, java.lang.Class, or a known framework class. */
