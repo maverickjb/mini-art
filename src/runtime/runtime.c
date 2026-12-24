@@ -201,10 +201,57 @@ void runtime_destroy(Runtime *rt)
     free(rt);
 }
 
+int runtime_register_dex(Runtime *rt, DexFile *dex)
+{
+    DexFile **grown;
+    size_t i;
+
+    if (rt == NULL || dex == NULL) {
+        return -1;
+    }
+    for (i = 0; i < rt->dex_count; i++) {
+        if (rt->dexes[i] == dex) {
+            return -1;
+        }
+    }
+    grown = realloc(rt->dexes, (rt->dex_count + 1) * sizeof(*grown));
+    if (grown == NULL) {
+        return -1;
+    }
+    rt->dexes = grown;
+    rt->dexes[rt->dex_count++] = dex;
+    return 0;
+}
+
+size_t runtime_dex_count(const Runtime *rt)
+{
+    return rt != NULL ? rt->dex_count : 0;
+}
+
+DexFile *runtime_dex_at(Runtime *rt, size_t index)
+{
+    if (rt == NULL || index >= rt->dex_count) {
+        return NULL;
+    }
+    return rt->dexes[index];
+}
+
+static void runtime_drop_last_dex(Runtime *rt)
+{
+    DexFile *dex;
+
+    if (rt == NULL || rt->dex_count == 0) {
+        return;
+    }
+    rt->dex_count--;
+    dex = rt->dexes[rt->dex_count];
+    rt->dexes[rt->dex_count] = NULL;
+    dex_file_close(dex);
+}
+
 int runtime_load_dex(Runtime *rt, const uint8_t *bytes, size_t size)
 {
     DexFile *dex;
-    DexFile **grown;
 
     if (rt == NULL) {
         return -1;
@@ -213,17 +260,12 @@ int runtime_load_dex(Runtime *rt, const uint8_t *bytes, size_t size)
     if (dex == NULL) {
         return -1;
     }
-    grown = realloc(rt->dexes, (rt->dex_count + 1) * sizeof(*grown));
-    if (grown == NULL) {
+    if (runtime_register_dex(rt, dex) != 0) {
         dex_file_close(dex);
         return -1;
     }
-    rt->dexes = grown;
-    rt->dexes[rt->dex_count++] = dex;
     if (class_linker_add_dex(rt->linker, dex) != 0) {
-        rt->dex_count--;
-        rt->dexes[rt->dex_count] = NULL;
-        dex_file_close(dex);
+        runtime_drop_last_dex(rt);
         return -1;
     }
     /* Stub upgrades and newly linked methods can change earlier resolutions. */

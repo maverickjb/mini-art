@@ -17,6 +17,10 @@ void dex_file_close(DexFile *dex);
 
 size_t dex_file_class_count(const DexFile *dex);
 const char *dex_file_class_descriptor(const DexFile *dex, uint32_t class_idx);
+/* Finds the class definition for descriptor. class_idx is the class_def index.
+ * Returns 0 when found, 1 when the descriptor is absent, and -1 for invalid
+ * arguments or malformed class-def data. Does not allocate or modify the DEX. */
+int dex_file_find_class_def(const DexFile *dex, const char *descriptor, uint32_t *class_idx);
 
 const CodeItem *dex_file_code_item(const DexFile *dex, uint32_t method_idx);
 /* Visits the catch handlers whose try covers pc. type_desc is NULL for a catch-all.

@@ -35,6 +35,14 @@ int runtime_define_static_object(Runtime *rt, const char *descriptor, const char
                                  const char *type, void *value);
 int runtime_set_native_clinit(Runtime *rt, const char *descriptor, ArtClassInitFn fn);
 
+/* Register an opened DEX. On success the Runtime owns dex and closes it later.
+ * Registration does not create, upgrade, or link ArtClass objects.
+ * On failure the caller still owns dex. */
+int runtime_register_dex(Runtime *rt, DexFile *dex);
+size_t runtime_dex_count(const Runtime *rt);
+/* Borrowed registered DEX, or NULL when index is out of range. */
+DexFile *runtime_dex_at(Runtime *rt, size_t index);
+/* Open, register, then eagerly load every class in the DEX. */
 int runtime_load_dex(Runtime *rt, const uint8_t *bytes, size_t size);
 int runtime_register_native(Runtime *rt, const char *class_desc, const char *name,
                             const char *proto, ArtNativeFn fn);

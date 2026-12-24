@@ -47,12 +47,12 @@ Defined in `src/runtime/runtime.c`.
 | Owner | `main()` in `src/main.c`. |
 | Freed | `runtime_destroy()` frees heap methods, native entries, the linker, each `DexFile`, the thread, the heap, and the `Runtime`. |
 | Retained by | `ClassLinker.runtime`, every `InterpreterFrame.runtime`, `LoadedApk.runtime`, framework natives, `ThreadLaunch.rt`. |
-| Address stable | Yes. The `Runtime` object is never reallocated. `rt->dexes` itself can move on `realloc` in `runtime_load_dex()`. |
+| Address stable | Yes. The `Runtime` object is never reallocated. `rt->dexes` itself can move on `realloc` in `runtime_register_dex()`. |
 | Pointer kind | Independently owned by `main()`. Child pointers listed above are borrowed. |
 
 `runtime_destroy()` does **not** free `JavaObject`, `JavaArray`, field arrays, or `ObjectMonitor` instances. `Runtime.application` is a borrowed pointer to an unowned object.
 
-`runtime_load_dex()` failure after `class_linker_add_dex()` decrements `dex_count`, clears `rt->dexes[dex_count]`, and calls `dex_file_close()`. Destroy iterates only `i < dex_count`. Stub classes upgraded during a failed load can still borrow strings from the closed DEX; that rollback path is unchanged.
+`runtime_register_dex()` stores an opened `DexFile` in `rt->dexes` and does not create classes. `runtime_load_dex()` registers first, then calls `class_linker_add_dex()`. If eager loading fails, the Runtime drops the last registered DEX, clears that slot, and closes it. Destroy iterates only `i < dex_count`. Stub classes upgraded during a failed load can still borrow strings from the closed DEX; that rollback path is unchanged.
 
 ### 2.2 `Heap` / `Block`
 
@@ -76,8 +76,8 @@ No caller in the tree uses `runtime_alloc()`. Java objects, arrays, field arrays
 | Question | Current implementation |
 | --- | --- |
 | Allocated | `dex_file_open()` copies the input bytes, builds proto strings, code tables, field-value tables, nesting, and the cache. |
-| Owner | `Runtime.dexes[]` after a successful `runtime_load_dex()`. |
-| Freed | `dex_file_close()` from `runtime_destroy()`, or from the `runtime_load_dex()` failure paths. |
+| Owner | `Runtime.dexes[]` after a successful `runtime_register_dex()`. `runtime_load_dex()` opens the DEX, registers it, then eagerly loads classes. |
+| Freed | `dex_file_close()` from `runtime_destroy()`, or from the `runtime_load_dex()` failure paths. After registration succeeds, the Runtime owns the DEX. |
 | Retained by | `Runtime.dexes`, `ArtMethod.dex` for declared methods, `LoadState.dex` during class load, interpreter code fetch, `DexCache` slots. |
 | Address stable | `DexFile` yes until close. `bytes`, `protos[i]`, `code[method_idx]`, and cache arrays stay at their open-time addresses until close. `CodeItem.insns` points into `bytes`. |
 | Pointer kind | `Runtime` independently owns each `DexFile`. `ArtMethod.dex` and interpreter `insns` are borrowed. Cache slots are cached pointers to `ArtMethod` / `ArtField`, not owned by the DEX file. |

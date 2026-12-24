@@ -778,6 +778,29 @@ const char *dex_file_class_descriptor(const DexFile *dex, uint32_t class_idx)
     return type_descriptor(dex, type_idx);
 }
 
+int dex_file_find_class_def(const DexFile *dex, const char *descriptor, uint32_t *class_idx)
+{
+    uint32_t i;
+
+    if (dex == NULL || descriptor == NULL) {
+        return -1;
+    }
+    for (i = 0; i < dex->class_defs_size; i++) {
+        const char *candidate = dex_file_class_descriptor(dex, i);
+
+        if (candidate == NULL) {
+            return -1;
+        }
+        if (strcmp(candidate, descriptor) == 0) {
+            if (class_idx != NULL) {
+                *class_idx = i;
+            }
+            return 0;
+        }
+    }
+    return 1;
+}
+
 const CodeItem *dex_file_code_item(const DexFile *dex, uint32_t method_idx)
 {
     if (dex == NULL || method_idx >= dex->method_ids_size || dex->code_off == NULL ||
