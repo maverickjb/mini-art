@@ -19,10 +19,10 @@ typedef enum ClassLoadState {
 int class_linker_add_dex(ClassLinker *linker, DexFile *dex);
 ArtClass *class_linker_find(const ClassLinker *linker, const char *descriptor);
 ClassLoadState class_linker_load_state(const ArtClass *klass);
-/* Find the class in registered DEX files and install its own definition.
- * Creates a new ArtClass or upgrades an existing stub. Does not load the
- * superclass or interfaces, and does not mark the class LOADED.
- * Primitive and array classes keep their special handling. */
+/* Load one class from the Runtime's registered DEX files. Recursively loads
+ * the superclass and direct interfaces, then marks LOADED. Field, parameter,
+ * and return types are not loaded. NULL when the definition is missing or
+ * the load fails. Primitive and array classes keep their special handling. */
 ArtClass *class_linker_load_class(ClassLinker *linker, const char *descriptor);
 /* Returns loaded metadata, or creates it for a primitive, an array of a resolved
  * element, java.lang.Object, java.lang.Class, or a known framework class. */
@@ -36,6 +36,8 @@ DexFile *class_linker_defining_dex(const ArtClass *klass);
 uint32_t class_linker_interface_count(const ArtClass *klass);
 /* Direct interface descriptor borrowed from the defining DEX. */
 const char *class_linker_interface_at(const ArtClass *klass, uint32_t index);
+/* Loaded direct interface, or NULL when that interface is not resolved yet. */
+ArtClass *class_linker_interface_class_at(const ArtClass *klass, uint32_t index);
 /* InnerClass with a null name. A '$' in the descriptor is not enough. */
 int class_linker_is_anonymous(const ArtClass *klass);
 /* EnclosingClass annotation, or the class of EnclosingMethod. */

@@ -121,9 +121,9 @@ Descriptor lifetime is mixed:
 
 `ArtClass.load_state` records whether the class definition is installed. It is independent of `init_state`. Stubs start `UNLOADED`. Primitive and array classes start `LOADED`. Eager `class_linker_add_dex()` marks DEX classes from that file `LOADED` after super linking succeeds.
 
-`ArtClass.interfaces` stores the directly declared interface descriptors. The pointer array is owned by the class. Each descriptor is borrowed from the defining DEX. Stub upgrade in `on_dex_class()` sets both `dex` and `interfaces` on the existing `ArtClass`.
+`ArtClass.interfaces` stores the directly declared interface descriptors. The pointer array is owned by the class. Each descriptor is borrowed from the defining DEX. `ArtClass.interface_classes` is allocated when those interfaces are resolved, and stores the matching loaded `ArtClass *` values. Stub upgrade in `on_dex_class()` sets both `dex` and `interfaces` on the existing `ArtClass`.
 
-`class_linker_load_class()` looks up the descriptor in `Runtime.dexes`, then creates a new `ArtClass` or upgrades an existing stub and installs that class's own methods, fields, interfaces, and nesting. It does not load the superclass or interfaces, and it does not mark the class `LOADED`.
+`class_linker_load_class()` looks up the descriptor in `Runtime.dexes`, creates or upgrades one `ArtClass`, then recursively loads the superclass and direct interfaces. It marks the class `LOADED` only after those dependencies succeed. Field, parameter, and return types are not loaded.
 
 ### 2.5 `ArtMethod`
 
@@ -267,9 +267,9 @@ ClassLinker
   owns ArtClass list and ClassNode buckets
 
 ArtClass
-  owns methods[], static_fields[], static_values[], instance field arrays, interfaces[]
+  owns methods[], static_fields[], static_values[], instance field arrays, interfaces[], interface_classes[]
   borrows dex, descriptor / field names / nesting / interface strings from DEX or literals
-  borrows super ArtClass
+  borrows super ArtClass and interface ArtClass pointers
   borrows class_object JavaObject
 
 ArtMethod (declared)
