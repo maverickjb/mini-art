@@ -119,6 +119,8 @@ Descriptor lifetime is mixed:
 
 `ArtClass.dex` borrows the defining `DexFile`. It is `NULL` for stubs, arrays, primitives, and native framework stubs. The class does not own or close that DEX.
 
+`ArtClass.load_state` records whether the class definition is installed. It is independent of `init_state`. Stubs start `UNLOADED`. Primitive and array classes start `LOADED`. Eager `class_linker_add_dex()` marks DEX classes from that file `LOADED` after super linking succeeds.
+
 `ArtClass.interfaces` stores the directly declared interface descriptors. The pointer array is owned by the class. Each descriptor is borrowed from the defining DEX. Stub upgrade in `on_dex_class()` sets both `dex` and `interfaces` on the existing `ArtClass`.
 
 ### 2.5 `ArtMethod`

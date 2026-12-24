@@ -28,7 +28,8 @@ enum {
  * static_values[i]. own_instance_fields are this class's DEX instance fields;
  * instance_fields is the flattened layout for objects (super fields then own)
  * and shares those same nodes. init_state is NONE, RUNNING while this
- * initialization is already on the stack, DONE, or FAILED. */
+ * initialization is already on the stack, DONE, or FAILED. load_state is
+ * UNLOADED, LOADING, LOADED, or ERROR and is independent of init_state. */
 struct ArtClass {
     DexFile *dex;
     const char *descriptor;
@@ -48,6 +49,7 @@ struct ArtClass {
     uint32_t instance_field_count;
     int instances_flat;
     int init_state;
+    ClassLoadState load_state;
     ArtClassInitFn native_clinit;
     int kind;
     int super_unknown;
@@ -245,6 +247,14 @@ ArtClass *class_linker_find(const ClassLinker *linker, const char *descriptor)
     return NULL;
 }
 
+ClassLoadState class_linker_load_state(const ArtClass *klass)
+{
+    if (klass == NULL) {
+        return CLASS_LOAD_UNLOADED;
+    }
+    return klass->load_state;
+}
+
 static ArtClass *create_class(ClassLinker *linker, const char *descriptor, const char *superclass,
                               DexFile *dex, const struct DexField *statics,
                               uint32_t static_count, const struct DexField *instances,
@@ -275,6 +285,11 @@ static int primitive_descriptor(const char *descriptor)
     return descriptor[1] == '\0' && strchr("BCDFIJSZV", descriptor[0]) != NULL;
 }
 
+static int array_descriptor(const char *descriptor)
+{
+    return descriptor != NULL && descriptor[0] == '[';
+}
+
 ArtClass *class_linker_ensure(ClassLinker *linker, const char *descriptor)
 {
     ArtClass *klass;
@@ -297,7 +312,7 @@ ArtClass *class_linker_ensure(ClassLinker *linker, const char *descriptor)
     }
     if (primitive_descriptor(descriptor) || strcmp(descriptor, "Ljava/lang/Object;") == 0) {
         super_name = NULL;
-    } else if (descriptor[0] == '[') {
+    } else if (array_descriptor(descriptor)) {
         if (class_linker_ensure(linker, descriptor + 1) == NULL) {
             return NULL;
         }
@@ -1007,6 +1022,15 @@ static ArtClass *create_class(ClassLinker *linker, const char *descriptor, const
     klass->superclass = superclass;
     klass->kind = kind;
     klass->dex = dex;
+    /* Primitive and array classes are complete when created. Stubs and newly
+     * defined DEX classes stay UNLOADED until eager load finishes linking. */
+    if (primitive_descriptor(descriptor)) {
+        klass->load_state = CLASS_LOAD_LOADED;
+    } else if (array_descriptor(descriptor)) {
+        klass->load_state = CLASS_LOAD_LOADED;
+    } else {
+        klass->load_state = CLASS_LOAD_UNLOADED;
+    }
     if (fill_methods(klass, dex, methods, method_count) != 0 ||
         fill_statics(klass, statics, static_count) != 0 ||
         fill_own_instance_fields(klass, instances, instance_count) != 0 ||
@@ -1295,6 +1319,15 @@ int class_linker_add_dex(ClassLinker *linker, DexFile *dex)
         link_supers(linker) != 0) {
         rollback_to(linker, previous_head);
         return -1;
+    }
+    {
+        ArtClass *klass;
+
+        for (klass = linker->all; klass != NULL; klass = klass->next) {
+            if (klass->kind == CLASS_KIND_DEX && klass->dex == dex) {
+                klass->load_state = CLASS_LOAD_LOADED;
+            }
+        }
     }
     return 0;
 }

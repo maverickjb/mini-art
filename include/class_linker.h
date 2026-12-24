@@ -3,8 +3,22 @@
 
 #include "runtime.h"
 
+/* Class definition load state. Separate from init_state, which tracks <clinit>.
+ * UNLOADED: stub or DEX class whose definition is not installed yet.
+ * LOADING: load of this class is in progress.
+ * LOADED: definition is installed and required supers/interfaces are resolved.
+ * ERROR: load of this class failed.
+ * Primitive and array classes start LOADED and skip ordinary DEX loading. */
+typedef enum ClassLoadState {
+    CLASS_LOAD_UNLOADED = 0,
+    CLASS_LOAD_LOADING = 1,
+    CLASS_LOAD_LOADED = 2,
+    CLASS_LOAD_ERROR = 3
+} ClassLoadState;
+
 int class_linker_add_dex(ClassLinker *linker, DexFile *dex);
 ArtClass *class_linker_find(const ClassLinker *linker, const char *descriptor);
+ClassLoadState class_linker_load_state(const ArtClass *klass);
 /* Returns loaded metadata, or creates it for a primitive, an array of a resolved
  * element, java.lang.Object, java.lang.Class, or a known framework class. */
 ArtClass *class_linker_ensure(ClassLinker *linker, const char *descriptor);
