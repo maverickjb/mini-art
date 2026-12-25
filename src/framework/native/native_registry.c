@@ -21,33 +21,6 @@ int native_bind(Runtime *rt, const struct NativeBinding *rows, size_t count)
     return 0;
 }
 
-static int native_enum_init(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
-{
-    JValue name;
-    JValue ordinal;
-    char *encoded = NULL;
-    const char *text;
-
-    (void)rt;
-    (void)result;
-    if (argc < 3 || !java_object_check(args[0].l) || !java_object_check(args[1].l)) {
-        return -1;
-    }
-    memset(&name, 0, sizeof(name));
-    name.l = args[1].l;
-    memset(&ordinal, 0, sizeof(ordinal));
-    ordinal.i = args[2].i;
-    if (java_object_set_field(args[0].l, NULL, "name", name) != 0 ||
-        java_object_set_field(args[0].l, NULL, "ordinal", ordinal) != 0) {
-        return -1;
-    }
-    encoded = java_string_utf8(args[1].l);
-    text = encoded != NULL ? encoded : "";
-    fprintf(stderr, "Enum.<init> %s %d\n", text, args[2].i);
-    free(encoded);
-    return 0;
-}
-
 static int enum_ordinal_value(JavaObject *object, int32_t *ordinal)
 {
     JValue stored;
@@ -60,20 +33,6 @@ static int enum_ordinal_value(JavaObject *object, int32_t *ordinal)
         return -1;
     }
     *ordinal = stored.i;
-    return 0;
-}
-
-static int native_enum_ordinal(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
-{
-    int32_t ordinal;
-
-    (void)rt;
-    if (argc < 1 || result == NULL || enum_ordinal_value(args[0].l, &ordinal) != 0) {
-        return -1;
-    }
-    memset(result, 0, sizeof(*result));
-    result->i = ordinal;
-    fprintf(stderr, "Enum.ordinal %d\n", ordinal);
     return 0;
 }
 
@@ -180,24 +139,6 @@ static int native_time_unit_convert(Runtime *rt, const JValue *args, uint32_t ar
         free(from);
         free(to);
     }
-    return 0;
-}
-
-static int native_exception_init(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
-{
-    char *encoded = NULL;
-    const char *message;
-
-    (void)result;
-    if (argc < 2 || !java_object_check(args[0].l)) {
-        return -1;
-    }
-    if (java_object_check(args[1].l)) {
-        encoded = java_string_utf8(args[1].l);
-    }
-    message = encoded != NULL ? encoded : "";
-    java_string_set_value(rt, args[0].l, message);
-    free(encoded);
     return 0;
 }
 
@@ -1031,12 +972,9 @@ int native_register_framework(Runtime *rt)
          native_class_enclosing_member},
         {"Ljava/lang/Class;", "getEnclosingConstructorNative", "()Ljava/lang/reflect/Constructor;",
          native_class_enclosing_member},
-        {"Ljava/lang/Enum;", "<init>", "(Ljava/lang/String;I)V", native_enum_init},
-        {"Ljava/lang/Enum;", "ordinal", "()I", native_enum_ordinal},
         {"Ljava/lang/Enum;", "compareTo", "(Ljava/lang/Enum;)I", native_enum_compare_to},
         {"Ljava/util/concurrent/TimeUnit;", "convert", "(JLjava/util/concurrent/TimeUnit;)J",
          native_time_unit_convert},
-        {"Ljava/lang/RuntimeException;", "<init>", "(Ljava/lang/String;)V", native_exception_init},
     };
 
     if (native_bind(rt, core, sizeof(core) / sizeof(core[0])) != 0 || define_time_units(rt) != 0 ||

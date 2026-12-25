@@ -4,7 +4,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <strings.h>
 
 JavaObject *native_new_string(Runtime *rt, const char *text)
 {
@@ -320,44 +319,6 @@ static int native_string_to_string(Runtime *rt, const JValue *args, uint32_t arg
     return 0;
 }
 
-static int native_builder_init(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
-{
-    (void)result;
-    if (argc < 1 || !java_object_check(args[0].l)) {
-        return -1;
-    }
-    java_string_set_value(rt, args[0].l, "");
-    return 0;
-}
-
-static int native_builder_init_capacity(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
-{
-    (void)result;
-    if (argc < 2 || !java_object_check(args[0].l) || args[1].i < 0) {
-        return -1;
-    }
-    java_string_set_value(rt, args[0].l, "");
-    fprintf(stderr, "StringBuilder.<init> capacity %d\n", args[1].i);
-    return 0;
-}
-
-static int native_builder_init_string(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
-{
-    char *encoded = NULL;
-    const char *text;
-
-    (void)result;
-    if (argc < 2 || !java_object_check(args[0].l) || !java_object_check(args[1].l)) {
-        return -1;
-    }
-    encoded = java_string_utf8(args[1].l);
-    text = encoded != NULL ? encoded : "";
-    java_string_set_value(rt, args[0].l, text);
-    fprintf(stderr, "StringBuilder.<init> %s\n", text);
-    free(encoded);
-    return 0;
-}
-
 static int native_builder_append_text(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     char *encoded = NULL;
@@ -568,79 +529,6 @@ static int native_long_bits_to_double(Runtime *rt, const JValue *args, uint32_t 
     return 0;
 }
 
-static int native_parse_boolean(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
-{
-    char *encoded = NULL;
-    const char *text;
-
-    (void)rt;
-    if (argc < 1 || result == NULL) {
-        return -1;
-    }
-    if (java_object_check(args[0].l)) {
-        encoded = java_string_utf8(args[0].l);
-    }
-    text = encoded != NULL ? encoded : "";
-    result->i = strcasecmp(text, "true") == 0;
-    free(encoded);
-    return 0;
-}
-
-static JavaObject *boolean_instance(Runtime *rt, int value)
-{
-    static JavaObject *cached[2];
-    JavaObject *object;
-    JValue stored;
-
-    value = value != 0;
-    if (cached[value] != NULL) {
-        return cached[value];
-    }
-    object = java_object_new(rt, "Ljava/lang/Boolean;");
-    if (object == NULL) {
-        return NULL;
-    }
-    memset(&stored, 0, sizeof(stored));
-    stored.i = value;
-    if (java_object_set_field(object, NULL, "value", stored) != 0) {
-        return NULL;
-    }
-    cached[value] = object;
-    return object;
-}
-
-static int native_boolean_value_of(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
-{
-    JavaObject *object;
-
-    if (argc < 1 || result == NULL) {
-        return -1;
-    }
-    object = boolean_instance(rt, args[0].i);
-    if (object == NULL) {
-        return -1;
-    }
-    fprintf(stderr, "Boolean.valueOf %s\n", args[0].i != 0 ? "true" : "false");
-    result->l = object;
-    return 0;
-}
-
-static int native_boolean_boolean_value(Runtime *rt, const JValue *args, uint32_t argc,
-                                         JValue *result)
-{
-    JValue stored;
-
-    (void)rt;
-    if (argc < 1 || result == NULL || !java_object_check(args[0].l)) {
-        return -1;
-    }
-    memset(&stored, 0, sizeof(stored));
-    java_object_get_field(args[0].l, NULL, "value", &stored);
-    result->i = stored.i != 0;
-    fprintf(stderr, "Boolean.booleanValue %s\n", result->i != 0 ? "true" : "false");
-    return 0;
-}
-
 int native_register_string(Runtime *rt)
 {
     static const struct NativeBinding rows[] = {
@@ -649,9 +537,6 @@ int native_register_string(Runtime *rt)
         {"Ljava/lang/String;", "fastSubstring", "(II)Ljava/lang/String;", native_string_fast_substring},
         {"Ljava/lang/String;", "doReplace", "(CC)Ljava/lang/String;", native_string_do_replace},
         {"Ljava/lang/CharSequence;", "toString", "()Ljava/lang/String;", native_string_to_string},
-        {"Ljava/lang/StringBuilder;", "<init>", "()V", native_builder_init},
-        {"Ljava/lang/StringBuilder;", "<init>", "(I)V", native_builder_init_capacity},
-        {"Ljava/lang/StringBuilder;", "<init>", "(Ljava/lang/String;)V", native_builder_init_string},
         {"Ljava/lang/StringBuilder;", "append", "(Ljava/lang/String;)Ljava/lang/StringBuilder;",
          native_builder_append_text},
         {"Ljava/lang/StringBuilder;", "append", "(Ljava/lang/Object;)Ljava/lang/StringBuilder;",
@@ -672,9 +557,6 @@ int native_register_string(Runtime *rt)
         {"Ljava/lang/Float;", "parseFloat", "(Ljava/lang/String;)F", native_parse_float},
         {"Ljava/lang/Float;", "floatToIntBits", "(F)I", native_float_to_int_bits},
         {"Ljava/lang/Float;", "intBitsToFloat", "(I)F", native_int_bits_to_float},
-        {"Ljava/lang/Boolean;", "parseBoolean", "(Ljava/lang/String;)Z", native_parse_boolean},
-        {"Ljava/lang/Boolean;", "valueOf", "(Z)Ljava/lang/Boolean;", native_boolean_value_of},
-        {"Ljava/lang/Boolean;", "booleanValue", "()Z", native_boolean_boolean_value},
     };
 
     return native_bind(rt, rows, sizeof(rows) / sizeof(rows[0]));

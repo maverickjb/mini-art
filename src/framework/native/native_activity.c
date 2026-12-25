@@ -31,16 +31,6 @@ int native_return_void(Runtime *rt, const JValue *args, uint32_t argc, JValue *r
     return 0;
 }
 
-static int native_typed_value_init(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
-{
-    (void)rt;
-    (void)args;
-    (void)argc;
-    (void)result;
-    fprintf(stderr, "TypedValue.<init>\n");
-    return 0;
-}
-
 static int native_request_window_feature(Runtime *rt, const JValue *args, uint32_t argc,
                                           JValue *result)
 {
@@ -136,27 +126,6 @@ static const char *intent_component_name(JavaObject *intent)
         return NULL;
     }
     return class_linker_descriptor(java_object_represented_class(stored.l));
-}
-
-static int native_intent_init_class(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
-{
-    JValue stored;
-    const char *component;
-
-    (void)rt;
-    (void)result;
-    if (argc < 3 || !java_object_check(args[0].l) || !java_object_check(args[1].l) ||
-        !java_object_check(args[2].l)) {
-        return -1;
-    }
-    memset(&stored, 0, sizeof(stored));
-    stored.l = args[2].l;
-    if (java_object_set_field(args[0].l, NULL, "component", stored) != 0) {
-        return -1;
-    }
-    component = class_linker_descriptor(java_object_represented_class(args[2].l));
-    fprintf(stderr, "Intent.<init> %s\n", component != NULL ? component : "?");
-    return 0;
 }
 
 static int native_intent_to_string(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
@@ -829,42 +798,6 @@ static int native_get_package_name(Runtime *rt, const JValue *args, uint32_t arg
     return 0;
 }
 
-static int native_get_resources(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
-{
-    JavaObject *resources;
-    JValue stored;
-
-    if (argc < 1 || result == NULL || !java_object_check(args[0].l)) {
-        return -1;
-    }
-    memset(&stored, 0, sizeof(stored));
-    java_object_get_field(args[0].l, NULL, "resources", &stored);
-    if (!java_object_check(stored.l)) {
-        resources = java_object_new(rt, "Landroid/content/res/Resources;");
-        if (resources == NULL) {
-            return -1;
-        }
-        stored.l = resources;
-        if (java_object_set_field(args[0].l, NULL, "resources", stored) != 0) {
-            return -1;
-        }
-    }
-    fprintf(stderr, "getResources\n");
-    result->l = stored.l;
-    return 0;
-}
-
-static int native_view_get_resources(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
-{
-    int status;
-
-    status = native_get_resources(rt, args, argc, result);
-    if (status == 0) {
-        fprintf(stderr, "View.getResources\n");
-    }
-    return status;
-}
-
 static int native_resources_get_configuration(Runtime *rt, const JValue *args, uint32_t argc,
                                               JValue *result)
 {
@@ -997,139 +930,6 @@ static int native_log_println(Runtime *rt, const JValue *args, uint32_t argc, JV
     free(tag);
     free(msg);
     result->i = 0;
-    return 0;
-}
-
-/* Resolve resource id to Res_value, following one reference hop. */
-static int resources_lookup_value(Runtime *rt, uint32_t res_id, uint8_t *value_type, uint32_t *data)
-{
-    if (runtime_resource_value(rt, res_id, value_type, data) != 0) {
-        return -1;
-    }
-    if (*value_type == 0x01) {
-        uint8_t inner_type = 0;
-        uint32_t inner = 0;
-
-        if (runtime_resource_value(rt, *data, &inner_type, &inner) != 0) {
-            return -1;
-        }
-        *value_type = inner_type;
-        *data = inner;
-    }
-    return 0;
-}
-
-/* Res_value TYPE_DIMENSION complex → float (density 1; matches TypedValue.complexToFloat). */
-static float resources_complex_to_float(uint32_t data)
-{
-    int32_t mantissa = ((int32_t)data) >> 8;
-    int radix = (data >> 4) & 0x3;
-
-    switch (radix) {
-    case 1:
-        return (float)mantissa / 128.0f;
-    case 2:
-        return (float)mantissa / 32768.0f;
-    case 3:
-        return (float)mantissa / 8388608.0f;
-    default:
-        return (float)mantissa;
-    }
-}
-
-static int32_t resources_complex_to_px(uint32_t data)
-{
-    float value = resources_complex_to_float(data);
-
-    if (value > 0.0f && value < 1.0f) {
-        return 1;
-    }
-    return (int32_t)value;
-}
-
-/* Resolve @color / color resource id to ARGB (same Res_value path as inflate). */
-static int native_resources_get_color(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
-{
-    uint8_t value_type = 0;
-    uint32_t data = 0;
-
-    if (argc < 2 || result == NULL || !java_object_check(args[0].l)) {
-        return -1;
-    }
-    if (resources_lookup_value(rt, (uint32_t)args[1].i, &value_type, &data) != 0) {
-        fprintf(stderr, "Resources.getColor %#x missing\n", (unsigned)args[1].i);
-        return -1;
-    }
-    fprintf(stderr, "Resources.getColor %#x -> type=%#x data=%#x\n", (unsigned)args[1].i,
-            value_type, (unsigned)data);
-    memset(result, 0, sizeof(*result));
-    result->i = (int32_t)data;
-    return 0;
-}
-
-static int native_resources_get_dimension(Runtime *rt, const JValue *args, uint32_t argc,
-                                         JValue *result)
-{
-    uint8_t value_type = 0;
-    uint32_t data = 0;
-
-    if (argc < 2 || result == NULL || !java_object_check(args[0].l)) {
-        return -1;
-    }
-    if (resources_lookup_value(rt, (uint32_t)args[1].i, &value_type, &data) != 0) {
-        fprintf(stderr, "Resources.getDimension %#x missing\n", (unsigned)args[1].i);
-        return -1;
-    }
-    memset(result, 0, sizeof(*result));
-    if (value_type == 0x05) {
-        result->f = resources_complex_to_float(data);
-    } else if (value_type == 0x04) {
-        union {
-            uint32_t u;
-            float f;
-        } bits;
-        bits.u = data;
-        result->f = bits.f;
-    } else {
-        result->f = (float)(int32_t)data;
-    }
-    fprintf(stderr, "Resources.getDimension %#x -> %g (type=%#x)\n", (unsigned)args[1].i,
-            (double)result->f, value_type);
-    return 0;
-}
-
-static int native_resources_get_dimension_pixel_size(Runtime *rt, const JValue *args, uint32_t argc,
-                                                    JValue *result)
-{
-    uint8_t value_type = 0;
-    uint32_t data = 0;
-
-    if (argc < 2 || result == NULL || !java_object_check(args[0].l)) {
-        return -1;
-    }
-    if (resources_lookup_value(rt, (uint32_t)args[1].i, &value_type, &data) != 0) {
-        fprintf(stderr, "Resources.getDimensionPixelSize %#x missing\n", (unsigned)args[1].i);
-        return -1;
-    }
-    memset(result, 0, sizeof(*result));
-    if (value_type == 0x05) {
-        result->i = resources_complex_to_px(data);
-    } else if (value_type == 0x04) {
-        union {
-            uint32_t u;
-            float f;
-        } bits;
-        bits.u = data;
-        if (bits.f > 0.0f && bits.f < 1.0f) {
-            result->i = 1;
-        } else {
-            result->i = (int32_t)bits.f;
-        }
-    } else {
-        result->i = (int32_t)data;
-    }
-    fprintf(stderr, "Resources.getDimensionPixelSize %#x -> %d (type=%#x)\n",
-            (unsigned)args[1].i, result->i, value_type);
     return 0;
 }
 
@@ -1330,14 +1130,10 @@ static int native_set_title_resource(Runtime *rt, const JValue *args, uint32_t a
 int native_register_activity(Runtime *rt)
 {
     static const struct NativeBinding rows[] = {
-        {"Landroid/app/Activity;", "<init>", "()V", native_return_void},
-        {"Landroid/util/TypedValue;", "<init>", "()V", native_typed_value_init},
         {"Landroid/app/Activity;", "onCreate", "(Landroid/os/Bundle;)V", native_return_void},
         {"Landroid/app/Activity;", "requestWindowFeature", "(I)Z", native_request_window_feature},
         {"Landroid/app/Activity;", "getWindow", "()Landroid/view/Window;", native_get_window},
         {"Landroid/app/Activity;", "getIntent", "()Landroid/content/Intent;", native_get_intent},
-        {"Landroid/content/Intent;", "<init>", "(Landroid/content/Context;Ljava/lang/Class;)V",
-         native_intent_init_class},
         {"Landroid/content/Intent;", "toString", "()Ljava/lang/String;", native_intent_to_string},
         {"Landroid/content/Intent;", "getData", "()Landroid/net/Uri;", native_intent_get_data},
         {"Landroid/content/Intent;", "getType", "()Ljava/lang/String;", native_intent_get_type},
@@ -1363,7 +1159,6 @@ int native_register_activity(Runtime *rt)
          native_window_set_navigation_bar_color},
         {"Landroid/view/Window;", "peekDecorView", "()Landroid/view/View;", native_peek_decor_view},
         {"Landroid/view/Window;", "installDecor", "()Landroid/view/View;", native_get_decor_view},
-        {"Landroid/view/Window;", "getDecorView", "()Landroid/view/View;", native_get_decor_view},
         {"Landroid/app/Activity;", "finish", "()V", native_activity_finish},
         {"Landroid/app/Activity;", "setTitle", "(Ljava/lang/CharSequence;)V", native_set_title},
         {"Landroid/app/Activity;", "setTitle", "(I)V", native_set_title_resource},
@@ -1373,16 +1168,8 @@ int native_register_activity(Runtime *rt)
          native_get_application_context},
         {"Landroid/content/Context;", "getPackageName", "()Ljava/lang/String;",
          native_get_package_name},
-        {"Landroid/content/Context;", "getResources", "()Landroid/content/res/Resources;",
-         native_get_resources},
-        {"Landroid/view/View;", "getResources", "()Landroid/content/res/Resources;",
-         native_view_get_resources},
         {"Landroid/content/res/Resources;", "getString", "(I)Ljava/lang/String;",
          native_resources_get_string},
-        {"Landroid/content/res/Resources;", "getColor", "(I)I", native_resources_get_color},
-        {"Landroid/content/res/Resources;", "getDimension", "(I)F", native_resources_get_dimension},
-        {"Landroid/content/res/Resources;", "getDimensionPixelSize", "(I)I",
-         native_resources_get_dimension_pixel_size},
         {"Landroid/content/res/Resources;", "getApkValue", "(ILandroid/util/TypedValue;)Z",
          native_resources_get_apk_value},
         {"Landroid/util/Log;", "println", "(Ljava/lang/String;Ljava/lang/String;)I",

@@ -138,17 +138,6 @@ static int native_toast_show(Runtime *rt, const JValue *args, uint32_t argc, JVa
     return 0;
 }
 
-static int native_surface_view_init(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
-{
-    (void)rt;
-    (void)result;
-    if (argc < 2 || !java_object_check(args[0].l)) {
-        return -1;
-    }
-    fprintf(stderr, "SurfaceView.<init>\n");
-    return 0;
-}
-
 static int native_surface_view_get_holder(Runtime *rt, const JValue *args, uint32_t argc,
                                           JValue *result)
 {
@@ -544,52 +533,6 @@ static int native_motion_get_action(Runtime *rt, const JValue *args, uint32_t ar
     return 0;
 }
 
-static int native_view_set_focusable(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
-{
-    (void)rt;
-    (void)result;
-    if (argc < 2 || !java_object_check(args[0].l)) {
-        return -1;
-    }
-    fprintf(stderr, "View.setFocusable %d\n", args[1].i != 0);
-    return 0;
-}
-
-static int native_view_get_system_ui_visibility(Runtime *rt, const JValue *args, uint32_t argc,
-                                                JValue *result)
-{
-    JValue stored;
-
-    (void)rt;
-    if (argc < 1 || result == NULL || !java_object_check(args[0].l)) {
-        return -1;
-    }
-    memset(&stored, 0, sizeof(stored));
-    java_object_get_field(args[0].l, NULL, "systemUiVisibility", &stored);
-    result->i = stored.i;
-    fprintf(stderr, "View.getSystemUiVisibility %#x\n", result->i);
-    return 0;
-}
-
-static int native_view_set_system_ui_visibility(Runtime *rt, const JValue *args, uint32_t argc,
-                                                JValue *result)
-{
-    JValue stored;
-
-    (void)rt;
-    (void)result;
-    if (argc < 2 || !java_object_check(args[0].l)) {
-        return -1;
-    }
-    memset(&stored, 0, sizeof(stored));
-    stored.i = args[1].i;
-    if (java_object_set_field(args[0].l, NULL, "systemUiVisibility", stored) != 0) {
-        return -1;
-    }
-    fprintf(stderr, "View.setSystemUiVisibility %#x\n", args[1].i);
-    return 0;
-}
-
 static int native_surface_holder_add_callback(Runtime *rt, const JValue *args, uint32_t argc,
                                               JValue *result)
 {
@@ -610,17 +553,6 @@ static int native_surface_holder_add_callback(Runtime *rt, const JValue *args, u
     callback_class = java_object_class(args[1].l);
     fprintf(stderr, "SurfaceHolder.addCallback %s\n",
             callback_class != NULL ? callback_class : "?");
-    return 0;
-}
-
-static int native_paint_init(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
-{
-    (void)rt;
-    (void)result;
-    if (argc < 2 || !java_object_check(args[0].l)) {
-        return -1;
-    }
-    fprintf(stderr, "Paint.<init> %#x\n", (unsigned)args[1].i);
     return 0;
 }
 
@@ -704,24 +636,6 @@ static int native_paint_set_stroke_width(Runtime *rt, const JValue *args, uint32
         return -1;
     }
     fprintf(stderr, "Paint.setStrokeWidth %g\n", args[1].f);
-    return 0;
-}
-
-static int native_paint_set_text_size(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
-{
-    JValue field;
-
-    (void)rt;
-    (void)result;
-    if (argc < 2 || !java_object_check(args[0].l)) {
-        return -1;
-    }
-    memset(&field, 0, sizeof(field));
-    field.f = args[1].f;
-    if (java_object_set_field(args[0].l, NULL, "textSize", field) != 0) {
-        return -1;
-    }
-    fprintf(stderr, "Paint.setTextSize %g\n", args[1].f);
     return 0;
 }
 
@@ -1009,8 +923,6 @@ int native_register_widget(Runtime *rt)
         {"Landroid/widget/Toast;", "show", "()V", native_toast_show},
         {"Landroid/graphics/Color;", "argb", "(IIII)I", native_color_argb},
         {"Landroid/graphics/Color;", "rgb", "(III)I", native_color_rgb},
-        {"Landroid/view/SurfaceView;", "<init>", "(Landroid/content/Context;)V",
-         native_surface_view_init},
         {"Landroid/view/SurfaceView;", "getHolder", "()Landroid/view/SurfaceHolder;",
          native_surface_view_get_holder},
         {"Landroid/view/SurfaceHolder;", "addCallback", "(Landroid/view/SurfaceHolder$Callback;)V",
@@ -1035,10 +947,6 @@ int native_register_widget(Runtime *rt)
         {"Landroid/view/MotionEvent;", "getX", "()F", native_motion_get_x},
         {"Landroid/view/MotionEvent;", "getY", "()F", native_motion_get_y},
         {"Landroid/view/MotionEvent;", "getAction", "()I", native_motion_get_action},
-        {"Landroid/view/View;", "setFocusable", "(Z)V", native_view_set_focusable},
-        {"Landroid/view/View;", "getSystemUiVisibility", "()I", native_view_get_system_ui_visibility},
-        {"Landroid/view/View;", "setSystemUiVisibility", "(I)V", native_view_set_system_ui_visibility},
-        {"Landroid/graphics/Paint;", "<init>", "(I)V", native_paint_init},
         {"Landroid/graphics/Paint;", "setShader", "(Landroid/graphics/Shader;)Landroid/graphics/Shader;",
          native_paint_set_shader},
         {"Landroid/graphics/Paint;", "setTextAlign", "(Landroid/graphics/Paint$Align;)V",
@@ -1046,7 +954,6 @@ int native_register_widget(Runtime *rt)
         {"Landroid/graphics/Paint;", "setStyle", "(Landroid/graphics/Paint$Style;)V",
          native_paint_set_style},
         {"Landroid/graphics/Paint;", "setStrokeWidth", "(F)V", native_paint_set_stroke_width},
-        {"Landroid/graphics/Paint;", "setTextSize", "(F)V", native_paint_set_text_size},
         {"Landroid/graphics/Paint;", "setColor", "(I)V", native_paint_set_color},
         {"Landroid/graphics/Paint;", "setAlpha", "(I)V", native_paint_set_alpha},
         {"Landroid/graphics/Paint;", "setTypeface",
