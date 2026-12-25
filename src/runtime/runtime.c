@@ -1,65 +1,40 @@
 #include "runtime.h"
+#include "runtime_internal.h"
 
 #include "art_field.h"
 #include "art_method.h"
 #include "class_linker.h"
 #include "java_object.h"
 
+#include <pthread.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-struct NativeEntry {
-    char *class_desc;
-    char *name;
-    char *proto;
-    ArtNativeFn fn;
-    struct NativeEntry *next;
-};
+static void runtime_flush_method_caches(Runtime *rt);
 
-struct Runtime {
-    ClassLinker *linker;
-    Heap *heap;
-    ArtThread *thread;
-    DexFile **dexes;
-    size_t dex_count;
-    struct ArtMethod *methods;
-    struct NativeEntry *natives;
-    const char *(*res_string)(void *cookie, uint32_t res_id);
-    int (*res_value)(void *cookie, uint32_t res_id, uint8_t *value_type, uint32_t *data);
-    int (*res_style)(void *cookie, uint32_t style_id, uint32_t *parent,
-                     const ResourceStyleEntry **entries, size_t *count);
-    void *res_cookie;
-    JavaObject *application;
-};
-
-static const char *super_of(const Runtime *rt, const char *desc)
+static const char *super_of(Runtime *rt, const char *desc)
 {
-    ArtClass *klass = class_linker_find(rt->linker, desc);
-    ArtClass *super = class_linker_super(klass);
+    ArtClass *klass;
+    ArtClass *super;
 
+    if (rt == NULL || desc == NULL) {
+        return NULL;
+    }
+    klass = runtime_ensure_class(rt, desc);
+    super = class_linker_super(klass);
     if (super != NULL) {
         return class_linker_descriptor(super);
     }
-    if (klass != NULL || desc == NULL || strcmp(desc, "Ljava/lang/Object;") == 0) {
+    if (klass != NULL || strcmp(desc, "Ljava/lang/Object;") == 0) {
         return NULL;
     }
-    /* Stub / unloaded reference types default to Object until DEX links them. */
+    /* Missing reference types still default to Object for resolve walks. */
     if (desc[0] == 'L' || desc[0] == '[') {
         return "Ljava/lang/Object;";
     }
     return NULL;
-}
-
-static ArtMethod *new_method(Runtime *rt)
-{
-    ArtMethod *method = calloc(1, sizeof(*method));
-    if (method == NULL) {
-        return NULL;
-    }
-    method->next = rt->methods;
-    rt->methods = method;
-    return method;
 }
 
 static ArtNativeFn find_native(const Runtime *rt, const char *class_desc, const char *name,
@@ -79,31 +54,38 @@ static ArtNativeFn find_native(const Runtime *rt, const char *class_desc, const 
 static ArtMethod *find_code_method(Runtime *rt, const char *class_desc, const char *name,
                                    const char *proto)
 {
-    ArtClass *klass = class_linker_find(rt->linker, class_desc);
-    ArtMethod *declared = class_linker_find_declared(klass, name, proto);
+    ArtClass *klass = runtime_ensure_class(rt, class_desc);
+    ArtMethod *declared;
     size_t i;
 
     /* A declaration with no DEX body is native or abstract. The registered
-     * native was already considered. Keep walking for a real body. */
-    if (klass != NULL) {
-        if (declared != NULL && declared->code_off != 0) {
-            return declared;
-        }
+     * native is bound later. Keep walking for a real body. */
+    declared = class_linker_find_declared(klass, name, proto);
+    if (declared != NULL && declared->kind == METHOD_KIND_DEX && declared->code_off != 0) {
+        return declared;
+    }
+    if (klass != NULL && declared != NULL) {
         return NULL;
     }
     for (i = 0; i < rt->dex_count; i++) {
         uint32_t method_idx;
-        ArtMethod *method;
+        const CodeItem *code;
+
         if (dex_file_find_method(rt->dexes[i], class_desc, name, proto, &method_idx) != 0) {
             continue;
         }
-        method = new_method(rt);
-        if (method == NULL) {
+        code = dex_file_code_item(rt->dexes[i], method_idx);
+        if (klass == NULL) {
             return NULL;
         }
-        method->dex = rt->dexes[i];
-        method->method_idx = method_idx;
-        return method;
+        declared = class_linker_install_dex_method(klass, rt->dexes[i], method_idx, 0,
+                                                   code != NULL ? 1u : 0u);
+        /* Installing a declaration can change subclass and interface dispatch. */
+        runtime_flush_method_caches(rt);
+        if (declared != NULL && declared->kind == METHOD_KIND_DEX && declared->code_off != 0) {
+            return declared;
+        }
+        return NULL;
     }
     return NULL;
 }
@@ -116,9 +98,13 @@ Runtime *runtime_create(void)
     }
 
     rt->heap = heap_create();
-    rt->thread = thread_attach();
+    if (pthread_mutex_init(&rt->threads_lock, NULL) != 0) {
+        runtime_destroy(rt);
+        return NULL;
+    }
+    rt->threads_lock_ready = 1;
     rt->linker = class_linker_create(rt);
-    if (rt->heap == NULL || rt->thread == NULL || rt->linker == NULL ||
+    if (rt->heap == NULL || art_thread_attach(rt) == NULL || rt->linker == NULL ||
         well_known_classes_init(rt) != 0) {
         runtime_destroy(rt);
         return NULL;
@@ -152,17 +138,43 @@ int runtime_set_native_clinit(Runtime *rt, const char *descriptor, ArtClassInitF
     return class_linker_set_native_clinit(rt->linker, descriptor, fn);
 }
 
+static void resolve_cache_flush(struct ResolveCache *cache)
+{
+    size_t i;
+
+    if (cache == NULL) {
+        return;
+    }
+    for (i = 0; i < RESOLVE_CACHE_BUCKETS; i++) {
+        struct ResolveCacheEntry *entry = cache->buckets[i];
+
+        while (entry != NULL) {
+            struct ResolveCacheEntry *next = entry->next;
+
+            free(entry->name);
+            free(entry->proto);
+            free(entry);
+            entry = next;
+        }
+        cache->buckets[i] = NULL;
+    }
+}
+
+static void runtime_flush_method_caches(Runtime *rt)
+{
+    if (rt == NULL) {
+        return;
+    }
+    resolve_cache_flush(&rt->virtual_cache);
+    resolve_cache_flush(&rt->interface_cache);
+}
+
 void runtime_destroy(Runtime *rt)
 {
     size_t i;
 
     if (rt == NULL) {
         return;
-    }
-    while (rt->methods != NULL) {
-        ArtMethod *next = rt->methods->next;
-        free(rt->methods);
-        rt->methods = next;
     }
     while (rt->natives != NULL) {
         struct NativeEntry *next = rt->natives->next;
@@ -172,21 +184,63 @@ void runtime_destroy(Runtime *rt)
         free(rt->natives);
         rt->natives = next;
     }
+    /* Stop Java threads before destroying monitors and managed objects. */
+    runtime_detach_all_threads(rt);
+    if (rt->threads_lock_ready) {
+        pthread_mutex_destroy(&rt->threads_lock);
+        rt->threads_lock_ready = 0;
+    }
+    heap_destroy(rt->heap);
+    rt->heap = NULL;
+    /* Caches borrow ArtClass and ArtMethod pointers from the linker. */
+    runtime_flush_method_caches(rt);
     class_linker_destroy(rt->linker);
     rt->linker = NULL;
     for (i = 0; i < rt->dex_count; i++) {
         dex_file_close(rt->dexes[i]);
     }
     free(rt->dexes);
-    thread_detach(rt->thread);
-    heap_destroy(rt->heap);
     free(rt);
+}
+
+int runtime_register_dex(Runtime *rt, DexFile *dex)
+{
+    DexFile **grown;
+    size_t i;
+
+    if (rt == NULL || dex == NULL) {
+        return -1;
+    }
+    for (i = 0; i < rt->dex_count; i++) {
+        if (rt->dexes[i] == dex) {
+            return -1;
+        }
+    }
+    grown = realloc(rt->dexes, (rt->dex_count + 1) * sizeof(*grown));
+    if (grown == NULL) {
+        return -1;
+    }
+    rt->dexes = grown;
+    rt->dexes[rt->dex_count++] = dex;
+    return 0;
+}
+
+size_t runtime_dex_count(const Runtime *rt)
+{
+    return rt != NULL ? rt->dex_count : 0;
+}
+
+DexFile *runtime_dex_at(Runtime *rt, size_t index)
+{
+    if (rt == NULL || index >= rt->dex_count) {
+        return NULL;
+    }
+    return rt->dexes[index];
 }
 
 int runtime_load_dex(Runtime *rt, const uint8_t *bytes, size_t size)
 {
     DexFile *dex;
-    DexFile **grown;
 
     if (rt == NULL) {
         return -1;
@@ -195,15 +249,7 @@ int runtime_load_dex(Runtime *rt, const uint8_t *bytes, size_t size)
     if (dex == NULL) {
         return -1;
     }
-    grown = realloc(rt->dexes, (rt->dex_count + 1) * sizeof(*grown));
-    if (grown == NULL) {
-        dex_file_close(dex);
-        return -1;
-    }
-    rt->dexes = grown;
-    rt->dexes[rt->dex_count++] = dex;
-    if (class_linker_add_dex(rt->linker, dex) != 0) {
-        rt->dex_count--;
+    if (runtime_register_dex(rt, dex) != 0) {
         dex_file_close(dex);
         return -1;
     }
@@ -235,6 +281,8 @@ int runtime_register_native(Runtime *rt, const char *class_desc, const char *nam
     }
     entry->next = rt->natives;
     rt->natives = entry;
+    /* A newly registered native can replace a previously inherited target. */
+    runtime_flush_method_caches(rt);
     return 0;
 }
 
@@ -276,12 +324,12 @@ void runtime_set_resource_style(Runtime *rt,
     }
 }
 
-void *runtime_alloc(Runtime *rt, size_t size)
+Heap *runtime_heap(Runtime *rt)
 {
     if (rt == NULL) {
         return NULL;
     }
-    return heap_alloc(rt->heap, size);
+    return rt->heap;
 }
 
 const char *runtime_resource_string(const Runtime *rt, uint32_t res_id)
@@ -318,16 +366,10 @@ ArtMethod *runtime_find_method(Runtime *rt, const char *class_desc, const char *
     return find_code_method(rt, class_desc, name, proto);
 }
 
-static ArtMethod *bind_native_method(Runtime *rt, ArtNativeFn fn)
+static ArtMethod *bind_native_method(Runtime *rt, const char *class_desc, const char *name,
+                                     const char *proto, ArtNativeFn fn)
 {
-    ArtMethod *method = new_method(rt);
-
-    if (method == NULL) {
-        return NULL;
-    }
-    method->is_native = 1;
-    method->fn = fn;
-    return method;
+    return class_linker_bind_native(rt->linker, class_desc, name, proto, fn);
 }
 
 static int is_constructor_name(const char *name)
@@ -335,39 +377,26 @@ static int is_constructor_name(const char *name)
     return name != NULL && (strcmp(name, "<init>") == 0 || strcmp(name, "<clinit>") == 0);
 }
 
-struct IfaceDefaultSearch {
-    Runtime *rt;
-    const char *name;
-    const char *proto;
-    ArtMethod *found;
-    int depth;
-};
-
 static ArtMethod *find_interface_default(Runtime *rt, const char *class_desc, const char *name,
                                          const char *proto, int depth);
 
-static int visit_interface_default(void *user, const char *iface)
+/* Look for a default method on iface, then on the interfaces it extends.
+ * A missing descriptor is not a match. */
+static ArtMethod *default_on_interface(Runtime *rt, const char *iface, const char *name,
+                                       const char *proto, int depth)
 {
-    struct IfaceDefaultSearch *search = user;
     ArtMethod *method;
 
-    if (search->found != NULL || iface == NULL || search->depth > 32) {
-        return search->found != NULL;
+    if (rt == NULL || iface == NULL || name == NULL || proto == NULL || depth > 32) {
+        return NULL;
     }
     /* Default methods live on the interface. Abstract declarations have no code. */
-    runtime_ensure_class(search->rt, iface);
-    method = find_code_method(search->rt, iface, search->name, search->proto);
+    runtime_ensure_class(rt, iface);
+    method = find_code_method(rt, iface, name, proto);
     if (method != NULL) {
-        search->found = method;
-        return 1;
+        return method;
     }
-    method = find_interface_default(search->rt, iface, search->name, search->proto,
-                                    search->depth + 1);
-    if (method != NULL) {
-        search->found = method;
-        return 1;
-    }
-    return 0;
+    return find_interface_default(rt, iface, name, proto, depth + 1);
 }
 
 /*
@@ -383,30 +412,26 @@ static ArtMethod *find_interface_default(Runtime *rt, const char *class_desc, co
         return NULL;
     }
     for (cursor = class_desc; cursor != NULL; cursor = super_of(rt, cursor)) {
-        struct IfaceDefaultSearch search;
-        size_t i;
+        ArtClass *klass;
+        uint32_t i;
+        uint32_t count;
 
-        search.rt = rt;
-        search.name = name;
-        search.proto = proto;
-        search.found = NULL;
-        search.depth = depth;
-        for (i = 0; i < rt->dex_count; i++) {
-            int found = dex_file_visit_interfaces(rt->dexes[i], cursor, visit_interface_default,
-                                                  &search);
+        klass = runtime_ensure_class(rt, cursor);
+        count = class_linker_interface_count(klass);
+        for (i = 0; i < count; i++) {
+            const char *iface = class_linker_interface_at(klass, i);
+            ArtMethod *method;
 
-            if (found < 0) {
-                return NULL;
+            if (iface == NULL) {
+                continue;
             }
-            if (search.found != NULL) {
-                return search.found;
-            }
-            if (found == 0) {
-                break;
+            method = default_on_interface(rt, iface, name, proto, depth);
+            if (method != NULL) {
+                return method;
             }
         }
         if (depth > 0) {
-            /* Interface super-walk is done by the visitor; do not climb Object. */
+            /* Parent interfaces are walked by default_on_interface; do not climb Object. */
             break;
         }
     }
@@ -434,7 +459,7 @@ static ArtMethod *resolve_on_class(Runtime *rt, const char *class_desc, const ch
         }
         fn = find_native(rt, cursor, name, proto);
         if (fn != NULL) {
-            return bind_native_method(rt, fn);
+            return bind_native_method(rt, cursor, name, proto, fn);
         }
         if (constructors) {
             return NULL;
@@ -447,25 +472,107 @@ static ArtMethod *resolve_on_class(Runtime *rt, const char *class_desc, const ch
     return NULL;
 }
 
-ArtMethod *runtime_resolve_virtual(Runtime *rt, const char *class_desc, const char *name,
-                                   const char *proto)
+static unsigned resolve_hash(const ArtClass *receiver, const char *name, const char *proto)
 {
+    unsigned hash = (unsigned)((uintptr_t)receiver >> 4);
+
+    while (*name != '\0') {
+        hash = hash * 33u + (unsigned char)*name++;
+    }
+    while (*proto != '\0') {
+        hash = hash * 33u + (unsigned char)*proto++;
+    }
+    return hash;
+}
+
+static ArtMethod *resolve_cache_lookup(const struct ResolveCache *cache, ArtClass *receiver,
+                                       const char *name, const char *proto)
+{
+    struct ResolveCacheEntry *entry;
+
+    if (cache == NULL || receiver == NULL || name == NULL || proto == NULL) {
+        return NULL;
+    }
+    for (entry = cache->buckets[resolve_hash(receiver, name, proto) % RESOLVE_CACHE_BUCKETS];
+         entry != NULL; entry = entry->next) {
+        if (entry->receiver == receiver && strcmp(entry->name, name) == 0 &&
+            strcmp(entry->proto, proto) == 0) {
+            return entry->method;
+        }
+    }
+    return NULL;
+}
+
+static void resolve_cache_store(struct ResolveCache *cache, ArtClass *receiver, const char *name,
+                                const char *proto, ArtMethod *method)
+{
+    struct ResolveCacheEntry *entry;
+    unsigned bucket;
+
+    if (cache == NULL || receiver == NULL || name == NULL || proto == NULL || method == NULL) {
+        return;
+    }
+    if (resolve_cache_lookup(cache, receiver, name, proto) != NULL) {
+        return;
+    }
+    entry = calloc(1, sizeof(*entry));
+    if (entry == NULL) {
+        return;
+    }
+    entry->name = strdup(name);
+    entry->proto = strdup(proto);
+    if (entry->name == NULL || entry->proto == NULL) {
+        free(entry->name);
+        free(entry->proto);
+        free(entry);
+        return;
+    }
+    entry->receiver = receiver;
+    entry->method = method;
+    bucket = resolve_hash(receiver, name, proto) % RESOLVE_CACHE_BUCKETS;
+    entry->next = cache->buckets[bucket];
+    cache->buckets[bucket] = entry;
+}
+
+/* Cache key is the receiver class plus the requested signature. The current
+ * virtual and interface entry points resolve by that pair, so the same method
+ * reference from two DEX files shares one result. Failed lookups are not stored. */
+static ArtMethod *resolve_cached(Runtime *rt, struct ResolveCache *cache, const char *class_desc,
+                                 const char *name, const char *proto)
+{
+    ArtClass *receiver;
     ArtMethod *method;
 
-    if (rt == NULL || class_desc == NULL || name == NULL || proto == NULL) {
-        return NULL;
+    receiver = runtime_ensure_class(rt, class_desc);
+    method = resolve_cache_lookup(cache, receiver, name, proto);
+    if (method != NULL) {
+        return method;
     }
     method = resolve_on_class(rt, class_desc, name, proto);
     if (method == NULL) {
         fprintf(stderr, "unresolved %s->%s%s\n", class_desc, name, proto);
+        return NULL;
     }
+    resolve_cache_store(cache, receiver, name, proto, method);
     return method;
+}
+
+ArtMethod *runtime_resolve_virtual(Runtime *rt, const char *class_desc, const char *name,
+                                   const char *proto)
+{
+    if (rt == NULL || class_desc == NULL || name == NULL || proto == NULL) {
+        return NULL;
+    }
+    return resolve_cached(rt, &rt->virtual_cache, class_desc, name, proto);
 }
 
 ArtMethod *runtime_resolve_interface(Runtime *rt, const char *class_desc, const char *name,
                                      const char *proto)
 {
-    return runtime_resolve_virtual(rt, class_desc, name, proto);
+    if (rt == NULL || class_desc == NULL || name == NULL || proto == NULL) {
+        return NULL;
+    }
+    return resolve_cached(rt, &rt->interface_cache, class_desc, name, proto);
 }
 
 ArtMethod *runtime_resolve_super(Runtime *rt, const ArtMethod *caller, uint32_t method_idx)
@@ -482,8 +589,12 @@ ArtMethod *runtime_resolve_super(Runtime *rt, const ArtMethod *caller, uint32_t 
         return NULL;
     }
     dex = art_method_dex(caller);
-    if (dex_file_method_at(dex, art_method_id(caller), &caller_class, NULL, NULL) != 0 ||
-        dex_file_method_at(dex, method_idx, &ref_class, &name, &proto) != 0) {
+    caller_class = class_linker_descriptor(art_method_declaring(caller));
+    if (caller_class == NULL &&
+        dex_file_method_at(dex, art_method_id(caller), &caller_class, NULL, NULL) != 0) {
+        return NULL;
+    }
+    if (dex_file_method_at(dex, method_idx, &ref_class, &name, &proto) != 0) {
         return NULL;
     }
     super = super_of(rt, caller_class);
@@ -554,7 +665,7 @@ ArtField *runtime_resolve_field(Runtime *rt, DexFile *dex, uint32_t field_idx)
     if (dex_file_field_at(dex, field_idx, &class_desc, &name, NULL) != 0) {
         return NULL;
     }
-    klass = class_linker_find(rt->linker, class_desc);
+    klass = runtime_ensure_class(rt, class_desc);
     if (klass == NULL) {
         fprintf(stderr, "unresolved field %s->%s\n", class_desc, name);
         return NULL;
@@ -584,6 +695,7 @@ static int ensure_initialized(Runtime *rt, ArtClass *klass)
 {
     ArtClass *super;
     ArtMethod *clinit;
+    ArtClassInitFn native_clinit;
     int begin;
     int status;
 
@@ -602,15 +714,16 @@ static int ensure_initialized(Runtime *rt, ArtClass *klass)
     if (begin != 0) {
         return begin < 0 ? -1 : 0;
     }
-    if (class_linker_native_clinit(klass) != NULL) {
-        if (class_linker_native_clinit(klass)(rt, klass) != 0) {
+    native_clinit = class_linker_native_clinit(klass);
+    if (native_clinit != NULL) {
+        if (native_clinit(rt, klass) != 0) {
             fprintf(stderr, "failed to initialize %s\n", class_linker_descriptor(klass));
             class_linker_finish_init(klass, 0);
             return -1;
         }
     } else {
         clinit = class_linker_find_declared(klass, "<clinit>", "()V");
-        if (clinit != NULL && clinit->code_off != 0) {
+        if (clinit != NULL && clinit->kind == METHOD_KIND_DEX && clinit->code_off != 0) {
             if (interpreter_invoke(rt, clinit, NULL, NULL) != 0) {
                 fprintf(stderr, "failed to initialize %s\n", class_linker_descriptor(klass));
                 class_linker_finish_init(klass, 0);
@@ -630,31 +743,12 @@ const char *runtime_super_descriptor(Runtime *rt, const char *descriptor)
     return super_of(rt, descriptor);
 }
 
-struct IfaceMatch {
-    const Runtime *runtime;
-    const char *target;
-    int depth;
-    int found;
-};
-
-static int assignable_from(const Runtime *rt, const char *object_desc, const char *target, int depth);
-
-static int iface_matches(void *user, const char *iface)
-{
-    struct IfaceMatch *match = user;
-
-    if (assignable_from(match->runtime, iface, match->target, match->depth + 1)) {
-        match->found = 1;
-        return 1;
-    }
-    return 0;
-}
-
 /* A class is assignable to a type it equals, to an interface it implements, or to a type its superclass reaches. */
-static int assignable_from(const Runtime *rt, const char *object_desc, const char *target, int depth)
+static int assignable_from(Runtime *rt, const char *object_desc, const char *target, int depth)
 {
-    struct IfaceMatch match;
-    size_t i;
+    ArtClass *klass;
+    uint32_t i;
+    uint32_t count;
 
     if (object_desc == NULL || depth > 32) {
         return 0;
@@ -669,21 +763,11 @@ static int assignable_from(const Runtime *rt, const char *object_desc, const cha
         }
         return assignable_from(rt, object_desc + 1, target + 1, depth + 1);
     }
-    match.runtime = rt;
-    match.target = target;
-    match.depth = depth;
-    match.found = 0;
-    for (i = 0; i < rt->dex_count; i++) {
-        int found = dex_file_visit_interfaces(rt->dexes[i], object_desc, iface_matches, &match);
-
-        if (found < 0) {
-            return 0;
-        }
-        if (match.found) {
+    klass = runtime_ensure_class(rt, object_desc);
+    count = class_linker_interface_count(klass);
+    for (i = 0; i < count; i++) {
+        if (assignable_from(rt, class_linker_interface_at(klass, i), target, depth + 1)) {
             return 1;
-        }
-        if (found == 0) {
-            break;
         }
     }
     return assignable_from(rt, super_of(rt, object_desc), target, depth + 1);
@@ -706,10 +790,21 @@ int runtime_is_assignable(Runtime *rt, const char *object_desc, const char *targ
 
 ArtClass *runtime_ensure_class(Runtime *rt, const char *descriptor)
 {
+    ArtClass *klass;
+    ClassLoadState before;
+
     if (rt == NULL || descriptor == NULL) {
         return NULL;
     }
-    return class_linker_ensure(rt->linker, descriptor);
+    klass = class_linker_find(rt->linker, descriptor);
+    before = class_linker_load_state(klass);
+    klass = class_linker_ensure(rt->linker, descriptor);
+    /* Loading a definition can replace stub methods that earlier resolves cached. */
+    if (klass != NULL && before != CLASS_LOAD_LOADED &&
+        class_linker_load_state(klass) == CLASS_LOAD_LOADED) {
+        runtime_flush_method_caches(rt);
+    }
+    return klass;
 }
 
 JavaObject *runtime_class_object_for(Runtime *rt, ArtClass *klass)
@@ -755,9 +850,9 @@ int runtime_initialize_class(Runtime *rt, const char *descriptor)
     if (rt == NULL || descriptor == NULL) {
         return -1;
     }
-    klass = class_linker_find(rt->linker, descriptor);
+    klass = runtime_ensure_class(rt, descriptor);
     if (klass == NULL) {
-        return 0;
+        return -1;
     }
     return ensure_initialized(rt, klass);
 }
@@ -806,20 +901,35 @@ int runtime_set_static(Runtime *rt, DexFile *dex, uint32_t field_idx, int kind, 
     return static_access(rt, dex, field_idx, kind, &value, 1);
 }
 
+static ArtThread *current_thread_for(Runtime *rt)
+{
+    ArtThread *self = art_thread_current();
+
+    if (rt == NULL) {
+        return NULL;
+    }
+    if (self == NULL) {
+        return art_thread_attach(rt);
+    }
+    if (art_thread_runtime(self) != rt) {
+        return NULL;
+    }
+    return self;
+}
+
 void runtime_set_pending_exception(Runtime *rt, JavaObject *exception)
 {
-    if (rt == NULL) {
-        return;
-    }
-    thread_set_exception(rt->thread, exception);
+    art_thread_set_pending_exception(current_thread_for(rt), exception);
 }
 
 JavaObject *runtime_pending_exception(const Runtime *rt)
 {
-    if (rt == NULL) {
+    ArtThread *self = art_thread_current();
+
+    if (rt == NULL || self == NULL || art_thread_runtime(self) != rt) {
         return NULL;
     }
-    return thread_exception(rt->thread);
+    return art_thread_pending_exception(self);
 }
 
 static int invoke_application(Runtime *rt, JavaObject *application, const char *name, const char *proto)
@@ -873,22 +983,46 @@ int runtime_invoke(Runtime *rt, ArtMethod *method, JValue *args, JValue *result)
 {
     int rc;
     JavaObject *exception;
+    ArtThread *self;
 
     if (rt == NULL || method == NULL) {
         return -1;
     }
+    self = current_thread_for(rt);
+    if (self == NULL) {
+        return -1;
+    }
     rc = interpreter_invoke(rt, method, args, result);
-    exception = runtime_pending_exception(rt);
+    exception = art_thread_pending_exception(self);
     if (rc != 0 && exception != NULL) {
         fprintf(stderr, "uncaught %s\n", java_object_class(exception));
-        runtime_set_pending_exception(rt, NULL);
+        art_thread_set_pending_exception(self, NULL);
     }
     return rc;
 }
 
+int art_method_is_abstract(const ArtMethod *method)
+{
+    return method != NULL && method->kind == METHOD_KIND_ABSTRACT;
+}
+
+ArtClass *art_method_declaring(const ArtMethod *method)
+{
+    if (method == NULL) {
+        return NULL;
+    }
+    return method->declaring;
+}
+
 int art_method_is_native(const ArtMethod *method)
 {
-    return method != NULL && method->is_native;
+    if (method == NULL || method->code_off != 0 || method->kind == METHOD_KIND_ABSTRACT) {
+        return 0;
+    }
+    /* Invoke as C when a body-less method has a binding, a native declaration,
+     * or a host origin. An unbound ACC_NATIVE method is still native. */
+    return method->native_fn != NULL || method->kind == METHOD_KIND_NATIVE ||
+           method->kind == METHOD_KIND_RUNTIME;
 }
 
 DexFile *art_method_dex(const ArtMethod *method)
@@ -912,5 +1046,5 @@ ArtNativeFn art_method_native(const ArtMethod *method)
     if (method == NULL) {
         return NULL;
     }
-    return method->fn;
+    return method->native_fn;
 }

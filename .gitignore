@@ -3,6 +3,9 @@ out/
 build-arm/
 tests/apk/
 .vscode/
+tests/
+
+!/tests/apk/
 
 *.o
 *.d

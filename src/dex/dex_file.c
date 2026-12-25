@@ -778,6 +778,29 @@ const char *dex_file_class_descriptor(const DexFile *dex, uint32_t class_idx)
     return type_descriptor(dex, type_idx);
 }
 
+int dex_file_find_class_def(const DexFile *dex, const char *descriptor, uint32_t *class_idx)
+{
+    uint32_t i;
+
+    if (dex == NULL || descriptor == NULL) {
+        return -1;
+    }
+    for (i = 0; i < dex->class_defs_size; i++) {
+        const char *candidate = dex_file_class_descriptor(dex, i);
+
+        if (candidate == NULL) {
+            return -1;
+        }
+        if (strcmp(candidate, descriptor) == 0) {
+            if (class_idx != NULL) {
+                *class_idx = i;
+            }
+            return 0;
+        }
+    }
+    return 1;
+}
+
 const CodeItem *dex_file_code_item(const DexFile *dex, uint32_t method_idx)
 {
     if (dex == NULL || method_idx >= dex->method_ids_size || dex->code_off == NULL ||
@@ -961,222 +984,263 @@ const struct DexClassNesting *dex_file_class_nesting(const DexFile *dex, const c
     return NULL;
 }
 
+static int field_kind_from_type(const char *field_type)
+{
+    if (field_type[0] == 'L' || field_type[0] == '[') {
+        return ART_FIELD_OBJECT;
+    }
+    if (field_type[0] == 'J' || field_type[0] == 'D') {
+        return ART_FIELD_WIDE;
+    }
+    return ART_FIELD_INT;
+}
+
+static int grow_items(void **items, uint32_t *cap, uint32_t count, size_t elem_size)
+{
+    uint32_t grown_cap;
+    void *grown;
+
+    if (count < *cap) {
+        return 0;
+    }
+    grown_cap = *cap == 0 ? 8 : *cap * 2;
+    grown = realloc(*items, grown_cap * elem_size);
+    if (grown == NULL) {
+        return -1;
+    }
+    *items = grown;
+    *cap = grown_cap;
+    return 0;
+}
+
+static int read_class_interfaces(const DexFile *dex, uint32_t class_def_off, struct DexClassDef *out)
+{
+    uint32_t ifaces_off;
+    uint32_t count;
+    uint32_t i;
+
+    if (read_u32(dex, class_def_off + 12, &ifaces_off) != 0) {
+        return -1;
+    }
+    if (ifaces_off == 0) {
+        return 0;
+    }
+    if (ifaces_off > dex->size || dex->size - ifaces_off < 4 ||
+        read_u32(dex, ifaces_off, &count) != 0) {
+        return -1;
+    }
+    if ((uint64_t)count * 2 > dex->size - ifaces_off - 4) {
+        return -1;
+    }
+    if (count == 0) {
+        return 0;
+    }
+    out->interfaces = calloc(count, sizeof(*out->interfaces));
+    if (out->interfaces == NULL) {
+        return -1;
+    }
+    out->interface_count = count;
+    for (i = 0; i < count; i++) {
+        uint16_t iface_idx;
+        const char *iface;
+
+        if (read_u16(dex, ifaces_off + 4 + i * 2, &iface_idx) != 0) {
+            return -1;
+        }
+        iface = type_descriptor(dex, iface_idx);
+        if (iface == NULL) {
+            return -1;
+        }
+        out->interfaces[i] = iface;
+    }
+    return 0;
+}
+
+static int read_class_members(const DexFile *dex, uint32_t class_data_off, struct DexClassDef *out)
+{
+    size_t cursor = class_data_off;
+    uint32_t static_fields;
+    uint32_t instance_fields;
+    uint32_t direct_methods;
+    uint32_t virtual_methods;
+    uint32_t field_idx = 0;
+    uint32_t method_idx = 0;
+    uint32_t static_cap = 0;
+    uint32_t instance_cap = 0;
+    uint32_t method_cap = 0;
+    uint32_t field;
+    uint32_t method;
+
+    if (read_uleb(dex, &cursor, &static_fields) != 0 ||
+        read_uleb(dex, &cursor, &instance_fields) != 0 ||
+        read_uleb(dex, &cursor, &direct_methods) != 0 ||
+        read_uleb(dex, &cursor, &virtual_methods) != 0) {
+        return -1;
+    }
+    for (field = 0; field < static_fields; field++) {
+        uint32_t diff;
+        uint32_t access;
+        const char *field_name = NULL;
+        const char *field_type = NULL;
+
+        if (read_uleb(dex, &cursor, &diff) != 0 || read_uleb(dex, &cursor, &access) != 0) {
+            return -1;
+        }
+        field_idx += diff;
+        if (field_idx >= dex->field_ids_size ||
+            dex_file_field_at(dex, field_idx, NULL, &field_name, &field_type) != 0) {
+            return -1;
+        }
+        if (grow_items((void **)&out->statics, &static_cap, out->static_count,
+                       sizeof(*out->statics)) != 0) {
+            return -1;
+        }
+        memset(&out->statics[out->static_count], 0, sizeof(out->statics[out->static_count]));
+        out->statics[out->static_count].name = field_name;
+        out->statics[out->static_count].type = field_type;
+        out->statics[out->static_count].access_flags = access;
+        out->statics[out->static_count].kind = field_kind_from_type(field_type);
+        if (dex->field_has_value != NULL && dex->field_has_value[field_idx]) {
+            out->statics[out->static_count].value = dex->field_value[field_idx];
+        }
+        out->static_count++;
+    }
+    field_idx = 0;
+    for (field = 0; field < instance_fields; field++) {
+        uint32_t diff;
+        uint32_t access;
+        const char *field_name = NULL;
+        const char *field_type = NULL;
+
+        if (read_uleb(dex, &cursor, &diff) != 0 || read_uleb(dex, &cursor, &access) != 0) {
+            return -1;
+        }
+        field_idx += diff;
+        if (field_idx >= dex->field_ids_size ||
+            dex_file_field_at(dex, field_idx, NULL, &field_name, &field_type) != 0) {
+            return -1;
+        }
+        if (grow_items((void **)&out->instances, &instance_cap, out->instance_count,
+                       sizeof(*out->instances)) != 0) {
+            return -1;
+        }
+        memset(&out->instances[out->instance_count], 0, sizeof(out->instances[out->instance_count]));
+        out->instances[out->instance_count].name = field_name;
+        out->instances[out->instance_count].type = field_type;
+        out->instances[out->instance_count].access_flags = access;
+        out->instances[out->instance_count].kind = field_kind_from_type(field_type);
+        out->instance_count++;
+    }
+    for (method = 0; method < direct_methods + virtual_methods; method++) {
+        uint32_t diff;
+        uint32_t access;
+        uint32_t code_off;
+
+        if (method == direct_methods) {
+            method_idx = 0;
+        }
+        if (read_uleb(dex, &cursor, &diff) != 0 || read_uleb(dex, &cursor, &access) != 0 ||
+            read_uleb(dex, &cursor, &code_off) != 0) {
+            return -1;
+        }
+        method_idx += diff;
+        if (method_idx >= dex->method_ids_size) {
+            return -1;
+        }
+        if (grow_items((void **)&out->methods, &method_cap, out->method_count,
+                       sizeof(*out->methods)) != 0) {
+            return -1;
+        }
+        out->methods[out->method_count].method_idx = method_idx;
+        out->methods[out->method_count].access_flags = access;
+        out->methods[out->method_count].code_off = code_off;
+        out->method_count++;
+    }
+    return 0;
+}
+
+void dex_file_class_def_free(struct DexClassDef *def)
+{
+    if (def == NULL) {
+        return;
+    }
+    free(def->interfaces);
+    free(def->statics);
+    free(def->instances);
+    free(def->methods);
+    memset(def, 0, sizeof(*def));
+}
+
+int dex_file_read_class_def(const DexFile *dex, uint32_t class_idx, struct DexClassDef *out)
+{
+    uint32_t class_def_off;
+    uint32_t type_idx;
+    uint32_t super_idx;
+    uint32_t class_data_off;
+
+    if (out != NULL) {
+        memset(out, 0, sizeof(*out));
+    }
+    if (dex == NULL || out == NULL || class_idx >= dex->class_defs_size) {
+        return -1;
+    }
+    class_def_off = dex->class_defs_off + class_idx * 32;
+    if (read_u32(dex, class_def_off, &type_idx) != 0 ||
+        read_u32(dex, class_def_off + 8, &super_idx) != 0 ||
+        read_u32(dex, class_def_off + 24, &class_data_off) != 0) {
+        return -1;
+    }
+    out->descriptor = type_descriptor(dex, type_idx);
+    if (out->descriptor == NULL) {
+        dex_file_class_def_free(out);
+        return -1;
+    }
+    if (super_idx != 0xffffffffu) {
+        out->superclass = type_descriptor(dex, super_idx);
+        if (out->superclass == NULL) {
+            dex_file_class_def_free(out);
+            return -1;
+        }
+    }
+    if (read_class_interfaces(dex, class_def_off, out) != 0 ||
+        (class_data_off != 0 && read_class_members(dex, class_data_off, out) != 0)) {
+        dex_file_class_def_free(out);
+        return -1;
+    }
+    if (dex->nesting != NULL) {
+        out->nesting = &dex->nesting[class_idx];
+    }
+    return 0;
+}
+
 int dex_file_visit_classes(const DexFile *dex,
                            int (*visit)(void *user, const char *descriptor, const char *superclass,
                                         const struct DexField *statics, uint32_t static_count,
                                         const struct DexField *instances,
                                         uint32_t instance_count,
                                         const struct DexDeclaredMethod *methods,
-                                        uint32_t method_count),
+                                        uint32_t method_count,
+                                        const struct DexClassNesting *nesting),
                            void *user)
 {
     uint32_t i;
-    struct DexDeclaredMethod *methods = NULL;
-    uint32_t method_cap = 0;
-    struct DexField *statics = NULL;
-    uint32_t static_cap = 0;
-    struct DexField *instances = NULL;
-    uint32_t instance_cap = 0;
 
     if (dex == NULL || visit == NULL) {
         return -1;
     }
     for (i = 0; i < dex->class_defs_size; i++) {
-        uint32_t class_def_off = dex->class_defs_off + i * 32;
-        uint32_t class_idx;
-        uint32_t super_idx;
-        uint32_t class_data_off;
-        const char *descriptor;
-        const char *superclass;
-        uint32_t method_count = 0;
-        uint32_t static_count = 0;
-        uint32_t instance_count = 0;
-        uint32_t field_idx = 0;
-        size_t cursor;
-        uint32_t static_fields;
-        uint32_t instance_fields;
-        uint32_t direct_methods;
-        uint32_t virtual_methods;
-        uint32_t field;
-        uint32_t method_idx = 0;
-        uint32_t method;
+        struct DexClassDef def;
 
-        if (read_u32(dex, class_def_off, &class_idx) != 0 ||
-            read_u32(dex, class_def_off + 8, &super_idx) != 0 ||
-            read_u32(dex, class_def_off + 24, &class_data_off) != 0) {
-            free(methods);
-            free(statics);
-            free(instances);
+        if (dex_file_read_class_def(dex, i, &def) != 0) {
             return -1;
         }
-        descriptor = type_descriptor(dex, class_idx);
-        if (descriptor == NULL) {
-            free(methods);
-            free(statics);
-            free(instances);
+        if (visit(user, def.descriptor, def.superclass, def.statics, def.static_count, def.instances,
+                  def.instance_count, def.methods, def.method_count, def.nesting) != 0) {
+            dex_file_class_def_free(&def);
             return -1;
         }
-        superclass = super_idx == 0xffffffffu ? NULL : type_descriptor(dex, super_idx);
-        if (super_idx != 0xffffffffu && superclass == NULL) {
-            free(methods);
-            free(statics);
-            free(instances);
-            return -1;
-        }
-        if (class_data_off != 0) {
-            cursor = class_data_off;
-            if (read_uleb(dex, &cursor, &static_fields) != 0 ||
-                read_uleb(dex, &cursor, &instance_fields) != 0 ||
-                read_uleb(dex, &cursor, &direct_methods) != 0 ||
-                read_uleb(dex, &cursor, &virtual_methods) != 0) {
-                free(methods);
-                free(statics);
-                free(instances);
-                return -1;
-            }
-            for (field = 0; field < static_fields; field++) {
-                uint32_t diff;
-                uint32_t access;
-                const char *field_name = NULL;
-                const char *field_type = NULL;
-                if (read_uleb(dex, &cursor, &diff) != 0 || read_uleb(dex, &cursor, &access) != 0) {
-                    free(methods);
-                    free(statics);
-                    free(instances);
-                    return -1;
-                }
-                field_idx += diff;
-                if (field_idx >= dex->field_ids_size ||
-                    dex_file_field_at(dex, field_idx, NULL, &field_name, &field_type) != 0) {
-                    free(methods);
-                    free(statics);
-                    free(instances);
-                    return -1;
-                }
-                if (static_count == static_cap) {
-                    uint32_t grown_cap = static_cap == 0 ? 8 : static_cap * 2;
-                    struct DexField *grown = realloc(statics, grown_cap * sizeof(*grown));
-                    if (grown == NULL) {
-                        free(methods);
-                        free(statics);
-                        free(instances);
-                        return -1;
-                    }
-                    statics = grown;
-                    static_cap = grown_cap;
-                }
-                memset(&statics[static_count], 0, sizeof(statics[static_count]));
-                statics[static_count].name = field_name;
-                statics[static_count].type = field_type;
-                statics[static_count].access_flags = access;
-                if (field_type[0] == 'L' || field_type[0] == '[') {
-                    statics[static_count].kind = ART_FIELD_OBJECT;
-                } else if (field_type[0] == 'J' || field_type[0] == 'D') {
-                    statics[static_count].kind = ART_FIELD_WIDE;
-                } else {
-                    statics[static_count].kind = ART_FIELD_INT;
-                }
-                if (dex->field_has_value != NULL && dex->field_has_value[field_idx]) {
-                    statics[static_count].value = dex->field_value[field_idx];
-                }
-                static_count++;
-            }
-            field_idx = 0;
-            for (field = 0; field < instance_fields; field++) {
-                uint32_t diff;
-                uint32_t access;
-                const char *field_name = NULL;
-                const char *field_type = NULL;
-                if (read_uleb(dex, &cursor, &diff) != 0 || read_uleb(dex, &cursor, &access) != 0) {
-                    free(methods);
-                    free(statics);
-                    free(instances);
-                    return -1;
-                }
-                field_idx += diff;
-                if (field_idx >= dex->field_ids_size ||
-                    dex_file_field_at(dex, field_idx, NULL, &field_name, &field_type) != 0) {
-                    free(methods);
-                    free(statics);
-                    free(instances);
-                    return -1;
-                }
-                if (instance_count == instance_cap) {
-                    uint32_t grown_cap = instance_cap == 0 ? 8 : instance_cap * 2;
-                    struct DexField *grown = realloc(instances, grown_cap * sizeof(*grown));
-                    if (grown == NULL) {
-                        free(methods);
-                        free(statics);
-                        free(instances);
-                        return -1;
-                    }
-                    instances = grown;
-                    instance_cap = grown_cap;
-                }
-                memset(&instances[instance_count], 0, sizeof(instances[instance_count]));
-                instances[instance_count].name = field_name;
-                instances[instance_count].type = field_type;
-                instances[instance_count].access_flags = access;
-                if (field_type[0] == 'L' || field_type[0] == '[') {
-                    instances[instance_count].kind = ART_FIELD_OBJECT;
-                } else if (field_type[0] == 'J' || field_type[0] == 'D') {
-                    instances[instance_count].kind = ART_FIELD_WIDE;
-                } else {
-                    instances[instance_count].kind = ART_FIELD_INT;
-                }
-                instance_count++;
-            }
-            for (method = 0; method < direct_methods + virtual_methods; method++) {
-                uint32_t diff;
-                uint32_t access;
-                uint32_t code_off;
-                if (method == direct_methods) {
-                    method_idx = 0;
-                }
-                if (read_uleb(dex, &cursor, &diff) != 0 || read_uleb(dex, &cursor, &access) != 0 ||
-                    read_uleb(dex, &cursor, &code_off) != 0) {
-                    free(methods);
-                    free(statics);
-                    free(instances);
-                    return -1;
-                }
-                method_idx += diff;
-                if (method_idx >= dex->method_ids_size) {
-                    free(methods);
-                    free(statics);
-                    free(instances);
-                    return -1;
-                }
-                if (method_count == method_cap) {
-                    uint32_t grown_cap = method_cap == 0 ? 8 : method_cap * 2;
-                    struct DexDeclaredMethod *grown =
-                        realloc(methods, grown_cap * sizeof(*grown));
-                    if (grown == NULL) {
-                        free(methods);
-                        free(statics);
-                        free(instances);
-                        return -1;
-                    }
-                    methods = grown;
-                    method_cap = grown_cap;
-                }
-                methods[method_count].method_idx = method_idx;
-                methods[method_count].access_flags = access;
-                methods[method_count].code_off = code_off;
-                method_count++;
-            }
-        }
-        if (visit(user, descriptor, superclass, statics, static_count, instances, instance_count,
-                  methods, method_count) != 0) {
-            free(methods);
-            free(statics);
-            free(instances);
-            return -1;
-        }
+        dex_file_class_def_free(&def);
     }
-    free(methods);
-    free(statics);
-    free(instances);
     return 0;
 }
 
