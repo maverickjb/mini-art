@@ -14,18 +14,23 @@
 
 static void runtime_flush_method_caches(Runtime *rt);
 
-static const char *super_of(const Runtime *rt, const char *desc)
+static const char *super_of(Runtime *rt, const char *desc)
 {
-    ArtClass *klass = class_linker_find(rt->linker, desc);
-    ArtClass *super = class_linker_super(klass);
+    ArtClass *klass;
+    ArtClass *super;
 
+    if (rt == NULL || desc == NULL) {
+        return NULL;
+    }
+    klass = runtime_ensure_class(rt, desc);
+    super = class_linker_super(klass);
     if (super != NULL) {
         return class_linker_descriptor(super);
     }
-    if (klass != NULL || desc == NULL || strcmp(desc, "Ljava/lang/Object;") == 0) {
+    if (klass != NULL || strcmp(desc, "Ljava/lang/Object;") == 0) {
         return NULL;
     }
-    /* Stub / unloaded reference types default to Object until DEX links them. */
+    /* Missing reference types still default to Object for resolve walks. */
     if (desc[0] == 'L' || desc[0] == '[') {
         return "Ljava/lang/Object;";
     }
@@ -49,15 +54,12 @@ static ArtNativeFn find_native(const Runtime *rt, const char *class_desc, const 
 static ArtMethod *find_code_method(Runtime *rt, const char *class_desc, const char *name,
                                    const char *proto)
 {
-    ArtClass *klass = class_linker_find(rt->linker, class_desc);
+    ArtClass *klass = runtime_ensure_class(rt, class_desc);
     ArtMethod *declared;
     size_t i;
 
     /* A declaration with no DEX body is native or abstract. The registered
      * native is bound later. Keep walking for a real body. */
-    if (klass == NULL) {
-        klass = class_linker_ensure(rt->linker, class_desc);
-    }
     declared = class_linker_find_declared(klass, name, proto);
     if (declared != NULL && declared->kind == METHOD_KIND_DEX && declared->code_off != 0) {
         return declared;
@@ -236,19 +238,6 @@ DexFile *runtime_dex_at(Runtime *rt, size_t index)
     return rt->dexes[index];
 }
 
-static void runtime_drop_last_dex(Runtime *rt)
-{
-    DexFile *dex;
-
-    if (rt == NULL || rt->dex_count == 0) {
-        return;
-    }
-    rt->dex_count--;
-    dex = rt->dexes[rt->dex_count];
-    rt->dexes[rt->dex_count] = NULL;
-    dex_file_close(dex);
-}
-
 int runtime_load_dex(Runtime *rt, const uint8_t *bytes, size_t size)
 {
     DexFile *dex;
@@ -264,12 +253,6 @@ int runtime_load_dex(Runtime *rt, const uint8_t *bytes, size_t size)
         dex_file_close(dex);
         return -1;
     }
-    if (class_linker_add_dex(rt->linker, dex) != 0) {
-        runtime_drop_last_dex(rt);
-        return -1;
-    }
-    /* Stub upgrades and newly linked methods can change earlier resolutions. */
-    runtime_flush_method_caches(rt);
     return 0;
 }
 
@@ -682,7 +665,7 @@ ArtField *runtime_resolve_field(Runtime *rt, DexFile *dex, uint32_t field_idx)
     if (dex_file_field_at(dex, field_idx, &class_desc, &name, NULL) != 0) {
         return NULL;
     }
-    klass = class_linker_find(rt->linker, class_desc);
+    klass = runtime_ensure_class(rt, class_desc);
     if (klass == NULL) {
         fprintf(stderr, "unresolved field %s->%s\n", class_desc, name);
         return NULL;
@@ -712,6 +695,7 @@ static int ensure_initialized(Runtime *rt, ArtClass *klass)
 {
     ArtClass *super;
     ArtMethod *clinit;
+    ArtClassInitFn native_clinit;
     int begin;
     int status;
 
@@ -730,8 +714,9 @@ static int ensure_initialized(Runtime *rt, ArtClass *klass)
     if (begin != 0) {
         return begin < 0 ? -1 : 0;
     }
-    if (class_linker_native_clinit(klass) != NULL) {
-        if (class_linker_native_clinit(klass)(rt, klass) != 0) {
+    native_clinit = class_linker_native_clinit(klass);
+    if (native_clinit != NULL) {
+        if (native_clinit(rt, klass) != 0) {
             fprintf(stderr, "failed to initialize %s\n", class_linker_descriptor(klass));
             class_linker_finish_init(klass, 0);
             return -1;
@@ -805,10 +790,21 @@ int runtime_is_assignable(Runtime *rt, const char *object_desc, const char *targ
 
 ArtClass *runtime_ensure_class(Runtime *rt, const char *descriptor)
 {
+    ArtClass *klass;
+    ClassLoadState before;
+
     if (rt == NULL || descriptor == NULL) {
         return NULL;
     }
-    return class_linker_ensure(rt->linker, descriptor);
+    klass = class_linker_find(rt->linker, descriptor);
+    before = class_linker_load_state(klass);
+    klass = class_linker_ensure(rt->linker, descriptor);
+    /* Loading a definition can replace stub methods that earlier resolves cached. */
+    if (klass != NULL && before != CLASS_LOAD_LOADED &&
+        class_linker_load_state(klass) == CLASS_LOAD_LOADED) {
+        runtime_flush_method_caches(rt);
+    }
+    return klass;
 }
 
 JavaObject *runtime_class_object_for(Runtime *rt, ArtClass *klass)
@@ -854,9 +850,9 @@ int runtime_initialize_class(Runtime *rt, const char *descriptor)
     if (rt == NULL || descriptor == NULL) {
         return -1;
     }
-    klass = class_linker_find(rt->linker, descriptor);
+    klass = runtime_ensure_class(rt, descriptor);
     if (klass == NULL) {
-        return 0;
+        return -1;
     }
     return ensure_initialized(rt, klass);
 }

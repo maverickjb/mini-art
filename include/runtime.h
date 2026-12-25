@@ -42,7 +42,7 @@ int runtime_register_dex(Runtime *rt, DexFile *dex);
 size_t runtime_dex_count(const Runtime *rt);
 /* Borrowed registered DEX, or NULL when index is out of range. */
 DexFile *runtime_dex_at(Runtime *rt, size_t index);
-/* Open, register, then eagerly load every class in the DEX. */
+/* Open and register a DEX. Classes are loaded later by ensure/resolve. */
 int runtime_load_dex(Runtime *rt, const uint8_t *bytes, size_t size);
 int runtime_register_native(Runtime *rt, const char *class_desc, const char *name,
                             const char *proto, ArtNativeFn fn);
@@ -66,13 +66,16 @@ ArtMethod *runtime_find_method(Runtime *rt, const char *class_desc,
                                const char *name, const char *proto);
 ArtMethod *runtime_resolve_method(Runtime *rt, DexFile *dex, uint32_t method_idx);
 ArtField *runtime_resolve_field(Runtime *rt, DexFile *dex, uint32_t field_idx);
+/* Load the class if needed, then run <clinit>. Returns -1 when the class
+ * cannot be loaded or initialization fails. */
 int runtime_initialize_class(Runtime *rt, const char *descriptor);
 const char *runtime_super_descriptor(Runtime *rt, const char *descriptor);
 int runtime_is_assignable(Runtime *rt, const char *object_desc, const char *target);
 JavaObject *runtime_class_object(Runtime *rt, const char *descriptor);
 /* Class mirror for this ArtClass. Creates Ljava/lang/Class; once. */
 JavaObject *runtime_class_object_for(Runtime *rt, ArtClass *klass);
-/* Loaded class, or a new stub. NULL when the descriptor is not a class. */
+/* Loaded class when a DEX definition exists, otherwise a stub.
+ * NULL when the descriptor is invalid or a previous load failed. */
 ArtClass *runtime_ensure_class(Runtime *rt, const char *descriptor);
 int runtime_get_static(Runtime *rt, DexFile *dex, uint32_t field_idx, int kind, JValue *out);
 int runtime_set_static(Runtime *rt, DexFile *dex, uint32_t field_idx, int kind, JValue value);

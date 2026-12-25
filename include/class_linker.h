@@ -16,7 +16,6 @@ typedef enum ClassLoadState {
     CLASS_LOAD_ERROR = 3
 } ClassLoadState;
 
-int class_linker_add_dex(ClassLinker *linker, DexFile *dex);
 ArtClass *class_linker_find(const ClassLinker *linker, const char *descriptor);
 ClassLoadState class_linker_load_state(const ArtClass *klass);
 /* Load one class from the Runtime's registered DEX files. Recursively loads
@@ -24,10 +23,12 @@ ClassLoadState class_linker_load_state(const ArtClass *klass);
  * and return types are not loaded. Returns a LOADED class, or NULL.
  * Missing descriptor: no ArtClass is created. Found but failed: the ArtClass
  * stays in the linker as CLASS_LOAD_ERROR. A previous ERROR fails immediately.
- * Primitive and array classes keep their special handling. */
+ * A missing super or interface definition is stubbed so incomplete DEX files
+ * can still link. Primitive and array classes keep their special handling. */
 ArtClass *class_linker_load_class(ClassLinker *linker, const char *descriptor);
-/* Returns loaded metadata, or creates it for a primitive, an array of a resolved
- * element, java.lang.Object, java.lang.Class, or a known framework class. */
+/* Load the class when a registered DEX defines it. Otherwise return a stub.
+ * Primitive and array classes keep their special handling. A previous
+ * CLASS_LOAD_ERROR or an in-progress LOADING class returns NULL. */
 ArtClass *class_linker_ensure(ClassLinker *linker, const char *descriptor);
 JavaObject *class_linker_class_object(const ArtClass *klass);
 void class_linker_set_class_object(ArtClass *klass, JavaObject *object);

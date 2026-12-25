@@ -78,12 +78,6 @@ struct ClassLinker {
     struct ClassNode *buckets[CLASS_BUCKETS];
 };
 
-struct LoadState {
-    ClassLinker *linker;
-    DexFile *dex;
-    int failed;
-};
-
 static void free_method_node(ArtMethod *method)
 {
     if (method == NULL) {
@@ -294,18 +288,18 @@ static int array_descriptor(const char *descriptor)
     return descriptor != NULL && descriptor[0] == '[';
 }
 
-ArtClass *class_linker_ensure(ClassLinker *linker, const char *descriptor)
+static ArtClass *ensure_stub_class(ClassLinker *linker, const char *descriptor)
 {
     ArtClass *klass;
     ArtClass *parent;
     const char *super_name;
     char *owned;
 
-    if (linker == NULL || !descriptor_ok(descriptor)) {
-        return NULL;
-    }
     klass = class_linker_find(linker, descriptor);
     if (klass != NULL) {
+        if (klass->load_state == CLASS_LOAD_ERROR || klass->load_state == CLASS_LOAD_LOADING) {
+            return NULL;
+        }
         if (klass->super == NULL && klass->superclass != NULL) {
             parent = class_linker_ensure(linker, klass->superclass);
             if (parent != NULL) {
@@ -322,7 +316,7 @@ ArtClass *class_linker_ensure(ClassLinker *linker, const char *descriptor)
         }
         super_name = "Ljava/lang/Object;";
     } else {
-        /* Stubs default to Object; real supers come from framework.dex after load. */
+        /* Stubs default to Object; real supers come from a registered DEX definition. */
         super_name = "Ljava/lang/Object;";
     }
     owned = strdup(descriptor);
@@ -343,6 +337,31 @@ ArtClass *class_linker_ensure(ClassLinker *linker, const char *descriptor)
         klass->super = parent;
     }
     return klass;
+}
+
+ArtClass *class_linker_ensure(ClassLinker *linker, const char *descriptor)
+{
+    ArtClass *loaded;
+    ArtClass *klass;
+
+    if (linker == NULL || !descriptor_ok(descriptor)) {
+        return NULL;
+    }
+    /* Primitive and array classes are complete without a DEX definition. */
+    if (primitive_descriptor(descriptor) || array_descriptor(descriptor)) {
+        return ensure_stub_class(linker, descriptor);
+    }
+    loaded = class_linker_load_class(linker, descriptor);
+    if (loaded != NULL) {
+        return loaded;
+    }
+    klass = class_linker_find(linker, descriptor);
+    if (klass != NULL &&
+        (klass->load_state == CLASS_LOAD_ERROR || klass->load_state == CLASS_LOAD_LOADING)) {
+        return NULL;
+    }
+    /* No registered definition: keep a stub for host and unresolved types. */
+    return ensure_stub_class(linker, descriptor);
 }
 
 ArtClass *class_linker_super(const ArtClass *klass)
@@ -1049,7 +1068,7 @@ static ArtClass *create_class(ClassLinker *linker, const char *descriptor, const
     klass->kind = kind;
     klass->dex = dex;
     /* Primitive and array classes are complete when created. Stubs and newly
-     * defined DEX classes stay UNLOADED until eager load finishes linking. */
+     * defined DEX classes stay UNLOADED until load_class finishes linking. */
     if (primitive_descriptor(descriptor)) {
         klass->load_state = CLASS_LOAD_LOADED;
     } else if (array_descriptor(descriptor)) {
@@ -1083,23 +1102,21 @@ static int define_static_value(ClassLinker *linker, const char *descriptor, cons
     if (linker == NULL || descriptor == NULL || name == NULL || type == NULL) {
         return -1;
     }
-    klass = class_linker_find(linker, descriptor);
+    klass = class_linker_ensure(linker, descriptor);
     if (klass == NULL) {
-        klass = create_class(linker, descriptor, "Ljava/lang/Object;", NULL, NULL, 0, NULL, 0, NULL, 0,
-                             CLASS_KIND_STUB);
-        if (klass == NULL) {
-            return -1;
-        }
+        return -1;
     }
     for (i = 0; i < klass->static_count; i++) {
         field = klass->static_fields[i];
-        if (field != NULL && field->name != NULL && strcmp(field->name, name) == 0) {
-            if (field->kind != kind) {
-                return -1;
-            }
-            klass->static_values[i] = value;
-            return 0;
+        if (field == NULL || field->name == NULL || strcmp(field->name, name) != 0) {
+            continue;
         }
+        /* A DEX field is identified by class, name, and type. */
+        if (field->type == NULL || strcmp(field->type, type) != 0 || field->kind != kind) {
+            return -1;
+        }
+        klass->static_values[i] = value;
+        return 0;
     }
     field = new_field_node(klass, klass->descriptor, name, type, 0, klass->static_count, kind);
     if (field == NULL) {
@@ -1132,75 +1149,6 @@ int class_linker_define_static_object(ClassLinker *linker, const char *descripto
     return define_static_value(linker, descriptor, name, type, ART_FIELD_OBJECT, stored);
 }
 
-static int hierarchy_cycle(const ClassLinker *linker)
-{
-    const ArtClass *klass;
-
-    for (klass = linker->all; klass != NULL; klass = klass->next) {
-        const ArtClass *slow = klass;
-        const ArtClass *fast = klass->super;
-
-        while (fast != NULL && fast->super != NULL) {
-            if (slow == fast) {
-                return 1;
-            }
-            slow = slow->super;
-            fast = fast->super->super;
-        }
-    }
-    return 0;
-}
-
-static int link_supers(ClassLinker *linker)
-{
-    int guard;
-
-    for (guard = 0; guard < 64; guard++) {
-        ArtClass *klass;
-        int progress = 0;
-
-        for (klass = linker->all; klass != NULL; klass = klass->next) {
-            ArtClass *parent;
-            const char *parent_name;
-
-            if (klass->super != NULL || klass->superclass == NULL) {
-                continue;
-            }
-            parent = class_linker_find(linker, klass->superclass);
-            if (parent == NULL) {
-                parent_name = (strcmp(klass->superclass, "Ljava/lang/Object;") == 0)
-                                  ? NULL
-                                  : "Ljava/lang/Object;";
-                parent = create_class(linker, klass->superclass, parent_name, NULL, NULL, 0, NULL, 0,
-                                      NULL, 0, CLASS_KIND_STUB);
-                if (parent == NULL) {
-                    return -1;
-                }
-                progress = 1;
-            }
-            if (parent != klass) {
-                klass->super = parent;
-                progress = 1;
-            }
-        }
-        if (!progress) {
-            for (klass = linker->all; klass != NULL; klass = klass->next) {
-                if (klass->super_unknown) {
-                    continue;
-                }
-                if (klass->superclass != NULL && klass->super == NULL) {
-                    return -1;
-                }
-            }
-            if (hierarchy_cycle(linker)) {
-                return -1;
-            }
-            return 0;
-        }
-    }
-    return -1;
-}
-
 static void attach_nesting(ArtClass *klass, const struct DexClassNesting *nest)
 {
     if (klass == NULL || nest == NULL) {
@@ -1213,156 +1161,6 @@ static void attach_nesting(ArtClass *klass, const struct DexClassNesting *nest)
     klass->enclosing_method_class = nest->method_class;
     klass->enclosing_method_name = nest->method_name;
     klass->enclosing_method_proto = nest->method_proto;
-}
-
-static int on_dex_class(void *user, const char *descriptor, const char *superclass,
-                        const struct DexField *statics, uint32_t static_count,
-                        const struct DexField *instances, uint32_t instance_count,
-                        const struct DexDeclaredMethod *methods, uint32_t method_count,
-                        const struct DexClassNesting *nesting)
-{
-    struct LoadState *state = user;
-    ArtClass *existing = class_linker_find(state->linker, descriptor);
-
-    if (existing != NULL && existing->kind == CLASS_KIND_DEX) {
-        return 0;
-    }
-    if (existing != NULL) {
-        uint32_t i;
-        char *owned = existing->descriptor_owned ? (char *)existing->descriptor : NULL;
-
-        existing->descriptor = descriptor;
-        existing->descriptor_owned = 0;
-        for (i = 0; i < existing->static_count; i++) {
-            if (existing->static_fields[i] != NULL) {
-                existing->static_fields[i]->owner = descriptor;
-            }
-        }
-        for (i = 0; i < existing->own_instance_count; i++) {
-            if (existing->own_instance_fields[i] != NULL) {
-                existing->own_instance_fields[i]->owner = descriptor;
-            }
-        }
-        free(owned);
-        existing->superclass = superclass;
-        existing->super = NULL;
-        existing->super_unknown = 0;
-        if (fill_methods(existing, state->dex, methods, method_count) != 0 ||
-            fill_statics(existing, statics, static_count) != 0 ||
-            fill_own_instance_fields(existing, instances, instance_count) != 0 ||
-            link_interfaces(existing, state->dex) != 0) {
-            state->failed = 1;
-            return -1;
-        }
-        existing->kind = CLASS_KIND_DEX;
-        attach_nesting(existing, nesting);
-        return 0;
-    }
-    {
-        ArtClass *created =
-            create_class(state->linker, descriptor, superclass, state->dex, statics, static_count,
-                         instances, instance_count, methods, method_count, CLASS_KIND_DEX);
-        if (created == NULL) {
-            state->failed = 1;
-            return -1;
-        }
-        attach_nesting(created, nesting);
-    }
-    return 0;
-}
-
-static int class_is_live(const ArtClass *all, const ArtClass *klass)
-{
-    const ArtClass *cursor;
-
-    for (cursor = all; cursor != NULL; cursor = cursor->next) {
-        if (cursor == klass) {
-            return 1;
-        }
-    }
-    return 0;
-}
-
-static void rollback_to(ClassLinker *linker, ArtClass *previous_head)
-{
-    ArtClass *doomed = NULL;
-    ArtClass *kept;
-    size_t i;
-
-    while (linker->all != previous_head) {
-        ArtClass *klass = linker->all;
-        linker->all = klass->next;
-        klass->next = doomed;
-        doomed = klass;
-    }
-    for (kept = linker->all; kept != NULL; kept = kept->next) {
-        ArtClass *dead;
-        for (dead = doomed; dead != NULL; dead = dead->next) {
-            if (kept->super == dead) {
-                kept->super = NULL;
-            }
-        }
-    }
-    while (doomed != NULL) {
-        ArtClass *next = doomed->next;
-
-        free_class_members(doomed);
-        free(doomed);
-        doomed = next;
-    }
-    for (i = 0; i < CLASS_BUCKETS; i++) {
-        struct ClassNode **link = &linker->buckets[i];
-        while (*link != NULL) {
-            if (!class_is_live(linker->all, (*link)->klass)) {
-                struct ClassNode *dead = *link;
-                *link = dead->next;
-                free(dead);
-            } else {
-                link = &(*link)->next;
-            }
-        }
-    }
-}
-
-int class_linker_add_dex(ClassLinker *linker, DexFile *dex)
-{
-    struct LoadState state;
-    ArtClass *previous_head;
-
-    if (linker == NULL || dex == NULL) {
-        return -1;
-    }
-    previous_head = linker->all;
-    state.linker = linker;
-    state.dex = dex;
-    state.failed = 0;
-    if (dex_file_visit_classes(dex, on_dex_class, &state) != 0 || state.failed ||
-        link_supers(linker) != 0) {
-        rollback_to(linker, previous_head);
-        return -1;
-    }
-    {
-        ArtClass *klass;
-
-        for (klass = linker->all; klass != NULL; klass = klass->next) {
-            uint32_t i;
-
-            if (klass->interface_count > 0) {
-                if (alloc_interface_classes(klass) != 0) {
-                    rollback_to(linker, previous_head);
-                    return -1;
-                }
-                for (i = 0; i < klass->interface_count; i++) {
-                    klass->interface_classes[i] =
-                        class_linker_find(linker, klass->interfaces[i]);
-                }
-            }
-            if (klass->kind == CLASS_KIND_DEX && klass->dex == dex) {
-                klass->load_state = CLASS_LOAD_LOADED;
-            }
-        }
-    }
-    return 0;
 }
 
 static int find_registered_class_def(const ClassLinker *linker, const char *descriptor,
@@ -1472,7 +1270,7 @@ static int load_class_dependencies(ClassLinker *linker, ArtClass *klass)
         return -1;
     }
     if (klass->superclass != NULL) {
-        parent = class_linker_load_class(linker, klass->superclass);
+        parent = class_linker_ensure(linker, klass->superclass);
         if (parent == NULL || parent == klass) {
             return -1;
         }
@@ -1487,7 +1285,7 @@ static int load_class_dependencies(ClassLinker *linker, ArtClass *klass)
         if (klass->interfaces[i] == NULL) {
             return -1;
         }
-        iface = class_linker_load_class(linker, klass->interfaces[i]);
+        iface = class_linker_ensure(linker, klass->interfaces[i]);
         if (iface == NULL || iface == klass) {
             return -1;
         }

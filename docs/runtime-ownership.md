@@ -52,7 +52,7 @@ Defined in `src/runtime/runtime.c`.
 
 `runtime_destroy()` does **not** free `JavaObject`, `JavaArray`, field arrays, or `ObjectMonitor` instances. `Runtime.application` is a borrowed pointer to an unowned object.
 
-`runtime_register_dex()` stores an opened `DexFile` in `rt->dexes` and does not create classes. `runtime_load_dex()` registers first, then calls `class_linker_add_dex()`. If eager loading fails, the Runtime drops the last registered DEX, clears that slot, and closes it. Destroy iterates only `i < dex_count`. Stub classes upgraded during a failed load can still borrow strings from the closed DEX; that rollback path is unchanged.
+`runtime_register_dex()` stores an opened `DexFile` in `rt->dexes` and does not create classes. `runtime_load_dex()` opens the bytes and registers that DEX. Classes are created later by `class_linker_load_class()` or `class_linker_ensure()`. Destroy iterates only `i < dex_count`.
 
 ### 2.2 `Heap` / `Block`
 
@@ -76,9 +76,9 @@ No caller in the tree uses `runtime_alloc()`. Java objects, arrays, field arrays
 | Question | Current implementation |
 | --- | --- |
 | Allocated | `dex_file_open()` copies the input bytes, builds proto strings, code tables, field-value tables, nesting, and the cache. |
-| Owner | `Runtime.dexes[]` after a successful `runtime_register_dex()`. `runtime_load_dex()` opens the DEX, registers it, then eagerly loads classes. |
+| Owner | `Runtime.dexes[]` after a successful `runtime_register_dex()`. `runtime_load_dex()` opens the DEX and registers it. |
 | Freed | `dex_file_close()` from `runtime_destroy()`, or from the `runtime_load_dex()` failure paths. After registration succeeds, the Runtime owns the DEX. |
-| Retained by | `Runtime.dexes`, `ArtMethod.dex` for declared methods, `LoadState.dex` during class load, interpreter code fetch, `DexCache` slots. |
+| Retained by | `Runtime.dexes`, `ArtMethod.dex` for declared methods, `ArtClass.dex` for loaded DEX classes, interpreter code fetch, `DexCache` slots. |
 | Address stable | `DexFile` yes until close. `bytes`, `protos[i]`, `code[method_idx]`, and cache arrays stay at their open-time addresses until close. `CodeItem.insns` points into `bytes`. |
 | Pointer kind | `Runtime` independently owns each `DexFile`. `ArtMethod.dex` and interpreter `insns` are borrowed. Cache slots are cached pointers to `ArtMethod` / `ArtField`, not owned by the DEX file. |
 
@@ -100,9 +100,9 @@ Defined in `src/runtime/class_linker.c`.
 
 | Question | Current implementation |
 | --- | --- |
-| Allocated | `create_class()` `calloc`s the class. DEX load uses `on_dex_class()`. Stubs use `class_linker_ensure()`. `define_static_value()` can also create a stub. |
+| Allocated | `create_class()` `calloc`s the class. DEX load uses `class_linker_load_class()`. Stubs use `class_linker_ensure()`. `define_static_value()` can also create a stub. |
 | Owner | `ClassLinker`, through `linker->all` and the descriptor buckets. |
-| Freed | `class_linker_destroy()` frees method/field arrays, the interface pointer array, owned stub descriptors, and the class. Failed DEX add uses `rollback_to()` for classes created after the previous list head. |
+| Freed | `class_linker_destroy()` frees method/field arrays, the interface pointer array, owned stub descriptors, and the class. A failed class load leaves the `ArtClass` in the linker as `CLASS_LOAD_ERROR`. |
 | Retained by | `JavaObject.klass`, `JavaObject.represented_class`, `ArtClass.super`, `ArtField.declaring`, `ClassNode.klass`, Class mirrors. |
 | Address stable | The `ArtClass` object itself is not reallocated. Its **arrays** can be replaced: `fill_methods()`, `fill_statics()`, `fill_own_instance_fields()`, `flatten_instance_fields()`, `define_static_value()`, `class_linker_define_instance()`, `link_interfaces()`. |
 | Pointer kind | Linker independently owns the class. Object and field pointers to the class are borrowed. |
@@ -111,19 +111,17 @@ Descriptor lifetime is mixed:
 
 - Stub descriptors are `strdup`'d and marked `descriptor_owned`.
 - DEX descriptors are borrowed from `DexFile.bytes`.
-- Stub upgrade in `on_dex_class()` frees an owned descriptor, then stores the DEX descriptor pointer. Existing `JavaObject.klass` pointers remain valid because the `ArtClass` object is reused.
+- Stub upgrade in `upgrade_class_from_def()` frees an owned descriptor, then stores the DEX descriptor pointer. Existing `JavaObject.klass` pointers remain valid because the `ArtClass` object is reused.
 
 `class_linker_destroy()` does not free `class_object`. That Class mirror is an unowned `JavaObject`.
 
-`rollback_to()` frees class arrays and the class object storage, but does not free `descriptor_owned` strings and does not clear `class_object`. Rollback is a load-failure path, not a complete destructor.
-
 `ArtClass.dex` borrows the defining `DexFile`. It is `NULL` for stubs, arrays, primitives, and native framework stubs. The class does not own or close that DEX.
 
-`ArtClass.load_state` records whether the class definition is installed. It is independent of `init_state`. Stubs start `UNLOADED`. Primitive and array classes start `LOADED`. Eager `class_linker_add_dex()` marks DEX classes from that file `LOADED` after super linking succeeds.
+`ArtClass.load_state` records whether the class definition is installed. It is independent of `init_state`. Stubs start `UNLOADED`. Primitive and array classes start `LOADED`. `class_linker_load_class()` marks a DEX class `LOADED` after its superclass and direct interfaces are resolved.
 
-`ArtClass.interfaces` stores the directly declared interface descriptors. The pointer array is owned by the class. Each descriptor is borrowed from the defining DEX. `ArtClass.interface_classes` is allocated when those interfaces are resolved, and stores the matching loaded `ArtClass *` values. Stub upgrade in `on_dex_class()` sets both `dex` and `interfaces` on the existing `ArtClass`.
+`ArtClass.interfaces` stores the directly declared interface descriptors. The pointer array is owned by the class. Each descriptor is borrowed from the defining DEX. `ArtClass.interface_classes` is allocated when those interfaces are resolved, and stores the matching loaded `ArtClass *` values. Stub upgrade in `upgrade_class_from_def()` sets both `dex` and `interfaces` on the existing `ArtClass`.
 
-`class_linker_load_class()` looks up the descriptor in `Runtime.dexes`, creates or upgrades one `ArtClass`, then recursively loads the superclass and direct interfaces. It marks the class `LOADED` only after those dependencies succeed. Field, parameter, and return types are not loaded. A missing descriptor creates no `ArtClass`. A found definition that fails to load stays in the linker as `CLASS_LOAD_ERROR` and is not returned as a loaded class. A later load of that class fails immediately.
+`class_linker_load_class()` looks up the descriptor in `Runtime.dexes`, creates or upgrades one `ArtClass`, then recursively loads the superclass and direct interfaces. It marks the class `LOADED` only after those dependencies succeed. Field, parameter, and return types are not loaded. A missing descriptor creates no `ArtClass`. A found definition that fails to load stays in the linker as `CLASS_LOAD_ERROR` and is not returned as a loaded class. A later load of that class fails immediately. A missing super or interface definition is stubbed so incomplete DEX files can still link. `class_linker_ensure()`, method/field resolve, and class initialization call `load_class()` when they need a definition.
 
 ### 2.5 `ArtMethod`
 
@@ -467,7 +465,7 @@ Heap and threads:
 
 Classes, methods, fields:
 
-- `src/runtime/class_linker.c`: `class_linker_create`, `class_linker_destroy`, `class_linker_find`, `class_linker_ensure`, `fill_methods`, `create_class`, `fill_statics`, `fill_own_instance_fields`, `flatten_instance_fields`, `class_linker_find_instance`, `class_linker_define_instance`, `class_linker_static_value`, `define_static_value`, `insert_class`, `on_dex_class`, `rollback_to`, `class_linker_add_dex`, `attach_nesting`
+- `src/runtime/class_linker.c`: `class_linker_create`, `class_linker_destroy`, `class_linker_find`, `class_linker_ensure`, `class_linker_load_class`, `fill_methods`, `create_class`, `fill_statics`, `fill_own_instance_fields`, `flatten_instance_fields`, `class_linker_find_instance`, `class_linker_define_instance`, `class_linker_static_value`, `define_static_value`, `insert_class`, `upgrade_class_from_def`, `attach_nesting`
 - `include/class_linker.h`
 - `include/art_method.h`
 - `include/art_field.h`
@@ -494,20 +492,16 @@ Also checked that `runtime_alloc` has no callers, that `thread_attach` is called
 
 ## 8. Unresolved ownership or lifetime questions
 
-1. After a failed `runtime_load_dex()`, upgraded stubs can still borrow strings from the closed DEX. Rollback currently restores newly created classes, not those upgraded stubs.
+1. `define_static_value()` loads the class when a DEX definition exists, then writes the static value. A later `fill_statics()` still overwrites an existing field's stored value with the DEX encoded initializer.
 
-2. If `on_dex_class()` upgrades a stub and a later class in the same DEX fails, `rollback_to()` keeps the upgraded class. Do any borrowed pointers or field layouts from that partial upgrade remain observable? The current CLI aborts the run after a failed load, which hides the issue rather than resolving it.
+2. Objects allocated against a stub class keep the stub's field count. If that stub is later upgraded to a DEX class with instance fields, do any such objects already exist? `android_compat_init()` now loads String through `ensure` after framework DEX registration. Other early stub allocations were not fully enumerated.
 
-3. `define_static_value()` can append to `static_fields` after framework load. Has any `DexCache` slot already been filled for `Landroid/os/Build$VERSION;` or `Landroid/os/Build;` before that append? Startup order makes this unlikely, but the source does not forbid it.
+3. `ThreadPeer` is stored in a Java field as a raw native pointer. Who frees that peer and its mutex/condvar? `native_thread.c` frees a peer only on some setup-failure paths. Successful peers appear to follow the same unowned-object lifetime as `JavaObject`.
 
-4. Objects allocated against a stub class keep the stub's field count. If that stub is later upgraded to a DEX class with instance fields, do any such objects already exist? `android_compat_init()` creates a String after framework DEX load, which avoids the String case. Other early `runtime_ensure_class()` callers were not fully enumerated.
+4. `System.loadLibrary` maps a `NativeLib` and drops the pointer after successful `JNI_OnLoad`. The mapping then survives only because nothing unmaps it. That native-resource lifetime is outside the core structures above, but it is the same class of missing owner.
 
-5. `ThreadPeer` is stored in a Java field as a raw native pointer. Who frees that peer and its mutex/condvar? `native_thread.c` frees a peer only on some setup-failure paths. Successful peers appear to follow the same unowned-object lifetime as `JavaObject`.
+5. JNI `jobject` values in the framework stub are raw `JavaObject *` pointers. There is no local or global reference table. That is acceptable only while objects are never freed or moved.
 
-6. `System.loadLibrary` maps a `NativeLib` and drops the pointer after successful `JNI_OnLoad`. The mapping then survives only because nothing unmaps it. That native-resource lifetime is outside the core structures above, but it is the same class of missing owner.
-
-7. JNI `jobject` values in the framework stub are raw `JavaObject *` pointers. There is no local or global reference table. That is acceptable only while objects are never freed or moved.
-
-8. `class_linker_destroy()` leaves Class mirrors allocated. After destroy, those objects still point at freed `ArtClass` storage. The current process exits immediately after destroy, so this is a teardown leak rather than a live dangling use. A future reusable runtime cannot keep that behavior.
+6. `class_linker_destroy()` leaves Class mirrors allocated. After destroy, those objects still point at freed `ArtClass` storage. The current process exits immediately after destroy, so this is a teardown leak rather than a live dangling use. A future reusable runtime cannot keep that behavior.
 
 These questions should be answered before Commit 2 changes method allocation, and before any later commit frees managed objects.
