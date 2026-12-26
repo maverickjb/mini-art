@@ -6,7 +6,7 @@
 #include <string.h>
 #include <time.h>
 
-static int native_current_time_millis(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+int native_current_time_millis(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     struct timespec ts;
 
@@ -21,7 +21,7 @@ static int native_current_time_millis(Runtime *rt, const JValue *args, uint32_t 
     return 0;
 }
 
-static int native_nano_time(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+int native_nano_time(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     struct timespec ts;
 
@@ -35,7 +35,7 @@ static int native_nano_time(Runtime *rt, const JValue *args, uint32_t argc, JVal
     return 0;
 }
 
-static int native_uptime_millis(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+int native_uptime_millis(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     struct timespec ts;
 
@@ -158,11 +158,6 @@ int native_vmstack_get_calling_class_loader(Runtime *rt, const JValue *args, uin
 
 int native_register_system(Runtime *rt)
 {
-    static const struct NativeBinding rows[] = {
-        {"Ljava/lang/System;", "currentTimeMillis", "()J", native_current_time_millis},
-        {"Ljava/lang/System;", "nanoTime", "()J", native_nano_time},
-        {"Landroid/os/SystemClock;", "uptimeMillis", "()J", native_uptime_millis},
-    };
-
-    return native_bind(rt, rows, sizeof(rows) / sizeof(rows[0]));
+    (void)rt;
+    return 0;
 }

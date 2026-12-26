@@ -339,8 +339,8 @@ void native_layout_content(Runtime *rt, JavaObject *root)
     }
 }
 
-static int native_view_root_dispatch_mirror(Runtime *rt, const JValue *args, uint32_t argc,
-                                            JValue *result)
+int native_view_root_dispatch_mirror(Runtime *rt, const JValue *args, uint32_t argc,
+                                     JValue *result)
 {
     JavaObject *root;
 
@@ -391,7 +391,7 @@ static int native_set_content_view_object(Runtime *rt, const JValue *args, uint3
     return 0;
 }
 
-static int native_view_invalidate(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+int native_view_invalidate(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     (void)rt;
     (void)result;
@@ -554,9 +554,6 @@ int native_register_content(Runtime *rt)
         {"Landroid/view/Window;", "setContentView", "(Landroid/view/View;)V",
          native_window_set_content_view_object},
         {"Landroid/view/Window;", "setContentView", "(I)V", native_window_set_content_view},
-        {"Landroid/view/View;", "invalidate", "()V", native_view_invalidate},
-        {"Landroid/view/ViewRootImpl;", "dispatchMirror", "(Landroid/view/View;)V",
-         native_view_root_dispatch_mirror},
     };
 
     return native_bind(rt, rows, sizeof(rows) / sizeof(rows[0]));

@@ -944,7 +944,7 @@ int native_register_framework(Runtime *rt)
          native_time_unit_convert},
     };
 
-    if (native_register_runtime(rt) != 0 ||
+    if (native_register_runtime(rt) != 0 || native_register_platform(rt) != 0 ||
         native_bind(rt, core, sizeof(core) / sizeof(core[0])) != 0 || define_time_units(rt) != 0 ||
         native_register_random(rt) != 0 || native_register_system(rt) != 0 ||
         native_register_thread(rt) != 0 || native_register_activity(rt) != 0 ||

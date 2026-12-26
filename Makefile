@@ -65,6 +65,7 @@ SRCS := \
 	src/framework/loaded_apk.c \
 	src/framework/native/native_registry.c \
 	src/framework/native/native_runtime.c \
+	src/framework/native/native_platform.c \
 	src/framework/native/native_random.c \
 	src/framework/native/native_system.c \
 	src/framework/native/native_thread.c \

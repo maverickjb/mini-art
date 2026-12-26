@@ -19,6 +19,7 @@ int native_return_void(Runtime *rt, const JValue *args, uint32_t argc, JValue *r
 JavaObject *native_new_string(Runtime *rt, const char *text);
 
 int native_register_runtime(Runtime *rt);
+int native_register_platform(Runtime *rt);
 int native_register_random(Runtime *rt);
 int native_register_system(Runtime *rt);
 int native_register_thread(Runtime *rt);
@@ -61,6 +62,37 @@ int native_array_new_instance(Runtime *rt, const JValue *args, uint32_t argc, JV
 int native_vmstack_get_calling_class_loader(Runtime *rt, const JValue *args, uint32_t argc,
                                             JValue *result);
 int native_weak_reference_get(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+
+/* Current Platform Native implementations. Registration lives in native_platform.c. */
+int native_current_time_millis(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_nano_time(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_uptime_millis(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_thread_start(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_thread_join(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_thread_sleep(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_current_thread(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_log_println(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_math_sin(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_math_cos(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_math_tan(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_math_sqrt(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_math_log(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_math_log10(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_math_pow(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_math_hypot(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_toast_show(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_surface_holder_lock_canvas(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_surface_holder_unlock_canvas(Runtime *rt, const JValue *args, uint32_t argc,
+                                        JValue *result);
+int native_canvas_draw_rect(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_canvas_draw_round_rect(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_canvas_draw_line(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_canvas_draw_text(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_paint_measure_text(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_paint_measure_text_height(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_paint_get_font_metrics(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_view_invalidate(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_view_root_dispatch_mirror(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
 const Apk *native_activity_apk(void);
 JavaObject *native_activity_current(void);
 int view_group_attach(Runtime *rt, JavaObject *parent, JavaObject *view, int attach,

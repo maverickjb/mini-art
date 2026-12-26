@@ -90,7 +90,7 @@ static int native_toast_make_char_sequence(Runtime *rt, const JValue *args, uint
     return toast_new(rt, args[1].l, args[2].i, result);
 }
 
-static int native_toast_show(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+int native_toast_show(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     JavaObject *toast;
     JValue stored;
@@ -196,8 +196,8 @@ static int native_surface_holder_get_surface(Runtime *rt, const JValue *args, ui
     return 0;
 }
 
-static int native_surface_holder_lock_canvas(Runtime *rt, const JValue *args, uint32_t argc,
-                                             JValue *result)
+int native_surface_holder_lock_canvas(Runtime *rt, const JValue *args, uint32_t argc,
+                                      JValue *result)
 {
     JavaObject *holder;
     JavaObject *canvas;
@@ -237,8 +237,8 @@ static int native_surface_holder_lock_canvas(Runtime *rt, const JValue *args, ui
     return 0;
 }
 
-static int native_surface_holder_unlock_canvas(Runtime *rt, const JValue *args, uint32_t argc,
-                                               JValue *result)
+int native_surface_holder_unlock_canvas(Runtime *rt, const JValue *args, uint32_t argc,
+                                        JValue *result)
 {
     (void)rt;
     (void)result;
@@ -325,7 +325,7 @@ static uint32_t paint_argb(JavaObject *paint, uint32_t *second)
     return color;
 }
 
-static int native_canvas_draw_rect(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+int native_canvas_draw_rect(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     JValue field;
 
@@ -365,8 +365,8 @@ static int native_canvas_draw_rect(Runtime *rt, const JValue *args, uint32_t arg
     return 0;
 }
 
-static int native_canvas_draw_round_rect(Runtime *rt, const JValue *args, uint32_t argc,
-                                        JValue *result)
+int native_canvas_draw_round_rect(Runtime *rt, const JValue *args, uint32_t argc,
+                                  JValue *result)
 {
     JValue edge;
     float left;
@@ -408,7 +408,7 @@ static int native_canvas_draw_round_rect(Runtime *rt, const JValue *args, uint32
     return 0;
 }
 
-static int native_canvas_draw_line(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+int native_canvas_draw_line(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     JValue field;
     float stroke = 1.0f;
@@ -430,7 +430,7 @@ static int native_canvas_draw_line(Runtime *rt, const JValue *args, uint32_t arg
     return 0;
 }
 
-static int native_canvas_draw_text(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+int native_canvas_draw_text(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     JValue field;
     char *encoded = NULL;
@@ -691,7 +691,7 @@ static float paint_text_size(JavaObject *paint)
     return field.f;
 }
 
-static int native_paint_measure_text(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+int native_paint_measure_text(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     char *encoded;
     int width = 0;
@@ -711,8 +711,8 @@ static int native_paint_measure_text(Runtime *rt, const JValue *args, uint32_t a
     return 0;
 }
 
-static int native_paint_measure_text_height(Runtime *rt, const JValue *args, uint32_t argc,
-                                            JValue *result)
+int native_paint_measure_text_height(Runtime *rt, const JValue *args, uint32_t argc,
+                                     JValue *result)
 {
     char *encoded;
     int width = 0;
@@ -732,8 +732,8 @@ static int native_paint_measure_text_height(Runtime *rt, const JValue *args, uin
     return 0;
 }
 
-static int native_paint_get_font_metrics(Runtime *rt, const JValue *args, uint32_t argc,
-                                         JValue *result)
+int native_paint_get_font_metrics(Runtime *rt, const JValue *args, uint32_t argc,
+                                  JValue *result)
 {
     float ascent = 0.0f;
     float descent = 0.0f;
@@ -920,7 +920,6 @@ int native_register_widget(Runtime *rt)
         {"Landroid/widget/Toast;", "makeText",
          "(Landroid/content/Context;Ljava/lang/CharSequence;I)Landroid/widget/Toast;",
          native_toast_make_char_sequence},
-        {"Landroid/widget/Toast;", "show", "()V", native_toast_show},
         {"Landroid/graphics/Color;", "argb", "(IIII)I", native_color_argb},
         {"Landroid/graphics/Color;", "rgb", "(III)I", native_color_rgb},
         {"Landroid/view/SurfaceView;", "getHolder", "()Landroid/view/SurfaceHolder;",
@@ -929,20 +928,8 @@ int native_register_widget(Runtime *rt)
          native_surface_holder_add_callback},
         {"Landroid/view/SurfaceHolder;", "getSurface", "()Landroid/view/Surface;",
          native_surface_holder_get_surface},
-        {"Landroid/view/SurfaceHolder;", "lockCanvas", "()Landroid/graphics/Canvas;",
-         native_surface_holder_lock_canvas},
-        {"Landroid/view/SurfaceHolder;", "unlockCanvasAndPost", "(Landroid/graphics/Canvas;)V",
-         native_surface_holder_unlock_canvas},
         {"Landroid/graphics/Canvas;", "getWidth", "()I", native_canvas_get_width},
         {"Landroid/graphics/Canvas;", "getHeight", "()I", native_canvas_get_height},
-        {"Landroid/graphics/Canvas;", "drawRect", "(FFFFLandroid/graphics/Paint;)V",
-         native_canvas_draw_rect},
-        {"Landroid/graphics/Canvas;", "drawRoundRect",
-         "(Landroid/graphics/RectF;FFLandroid/graphics/Paint;)V", native_canvas_draw_round_rect},
-        {"Landroid/graphics/Canvas;", "drawLine", "(FFFFLandroid/graphics/Paint;)V",
-         native_canvas_draw_line},
-        {"Landroid/graphics/Canvas;", "drawText", "(Ljava/lang/String;FFLandroid/graphics/Paint;)V",
-         native_canvas_draw_text},
         {"Landroid/view/Surface;", "isValid", "()Z", native_surface_is_valid},
         {"Landroid/view/MotionEvent;", "getX", "()F", native_motion_get_x},
         {"Landroid/view/MotionEvent;", "getY", "()F", native_motion_get_y},
@@ -958,12 +945,6 @@ int native_register_widget(Runtime *rt)
         {"Landroid/graphics/Paint;", "setAlpha", "(I)V", native_paint_set_alpha},
         {"Landroid/graphics/Paint;", "setTypeface",
          "(Landroid/graphics/Typeface;)Landroid/graphics/Typeface;", native_paint_set_typeface},
-        {"Landroid/graphics/Paint;", "measureTextNative", "(Ljava/lang/String;I)F",
-         native_paint_measure_text},
-        {"Landroid/graphics/Paint;", "measureTextHeightNative", "(Ljava/lang/String;I)F",
-         native_paint_measure_text_height},
-        {"Landroid/graphics/Paint;", "getFontMetricsNative",
-         "(Landroid/graphics/Paint$FontMetrics;)F", native_paint_get_font_metrics},
         {"Landroid/graphics/LinearGradient;", "<init>",
          "(FFFFIILandroid/graphics/Shader$TileMode;)V", native_linear_gradient_init},
         {"Landroid/graphics/RectF;", "<init>", "()V", native_rectf_init},

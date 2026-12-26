@@ -105,7 +105,7 @@ static int native_thread_init_runnable(Runtime *rt, const JValue *args, uint32_t
     return 0;
 }
 
-static int native_thread_start(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+int native_thread_start(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     JavaObject *thread;
     JavaObject *runnable;
@@ -158,7 +158,7 @@ static int native_thread_start(Runtime *rt, const JValue *args, uint32_t argc, J
     return 0;
 }
 
-static int native_thread_join(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+int native_thread_join(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     struct ThreadPeer *peer;
 
@@ -180,7 +180,7 @@ static int native_thread_join(Runtime *rt, const JValue *args, uint32_t argc, JV
     return 0;
 }
 
-static int native_thread_sleep(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+int native_thread_sleep(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     struct timespec ts;
     int64_t millis;
@@ -295,7 +295,7 @@ static int native_looper_get_thread(Runtime *rt, const JValue *args, uint32_t ar
     return 0;
 }
 
-static int native_current_thread(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+int native_current_thread(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     JavaObject *thread;
 
@@ -322,10 +322,6 @@ int native_register_thread(Runtime *rt)
 {
     static const struct NativeBinding rows[] = {
         {"Ljava/lang/Thread;", "<init>", "(Ljava/lang/Runnable;)V", native_thread_init_runnable},
-        {"Ljava/lang/Thread;", "start", "()V", native_thread_start},
-        {"Ljava/lang/Thread;", "join", "()V", native_thread_join},
-        {"Ljava/lang/Thread;", "sleep", "(J)V", native_thread_sleep},
-        {"Ljava/lang/Thread;", "currentThread", "()Ljava/lang/Thread;", native_current_thread},
         {"Ljava/util/concurrent/Executors;", "newFixedThreadPool",
          "(ILjava/util/concurrent/ThreadFactory;)Ljava/util/concurrent/ExecutorService;",
          native_new_fixed_thread_pool},

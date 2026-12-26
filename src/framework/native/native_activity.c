@@ -911,7 +911,7 @@ static int native_resources_get_apk_value(Runtime *rt, const JValue *args, uint3
     return 0;
 }
 
-static int native_log_println(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+int native_log_println(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     char *tag = NULL;
     char *msg = NULL;
@@ -1172,8 +1172,6 @@ int native_register_activity(Runtime *rt)
          native_resources_get_string},
         {"Landroid/content/res/Resources;", "getApkValue", "(ILandroid/util/TypedValue;)Z",
          native_resources_get_apk_value},
-        {"Landroid/util/Log;", "println", "(Ljava/lang/String;Ljava/lang/String;)I",
-         native_log_println},
         {"Landroid/content/Context;", "getString", "(I)Ljava/lang/String;",
          native_context_get_string},
         {"Landroid/content/res/Resources;", "getConfiguration",
