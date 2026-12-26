@@ -1,8 +1,17 @@
-#include "native_internal.h"
+#include "runtime_natives.h"
+
+#include <stddef.h>
+
+struct RuntimeNativeBinding {
+    const char *class_desc;
+    const char *name;
+    const char *proto;
+    ArtNativeFn fn;
+};
 
 int native_register_runtime(Runtime *rt)
 {
-    static const struct NativeBinding rows[] = {
+    static const struct RuntimeNativeBinding rows[] = {
         {"Ljava/lang/Object;", "getClass", "()Ljava/lang/Class;", native_object_get_class},
         {"Ljava/lang/Object;", "internalClone", "()Ljava/lang/Object;", native_object_internal_clone},
         {"Ljava/lang/Object;", "identityHashCodeNative", "(Ljava/lang/Object;)I",
@@ -52,6 +61,13 @@ int native_register_runtime(Runtime *rt)
          native_vmstack_get_calling_class_loader},
         {"Ljava/lang/ref/WeakReference;", "get", "()Ljava/lang/Object;", native_weak_reference_get},
     };
+    size_t i;
 
-    return native_bind(rt, rows, sizeof(rows) / sizeof(rows[0]));
+    for (i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
+        if (runtime_register_native(rt, rows[i].class_desc, rows[i].name, rows[i].proto,
+                                    rows[i].fn) != 0) {
+            return -1;
+        }
+    }
+    return 0;
 }

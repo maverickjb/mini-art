@@ -1,5 +1,6 @@
 #include "runtime.h"
 #include "runtime_internal.h"
+#include "runtime_natives.h"
 
 #include "art_field.h"
 #include "art_method.h"
@@ -105,7 +106,7 @@ Runtime *runtime_create(void)
     rt->threads_lock_ready = 1;
     rt->linker = class_linker_create(rt);
     if (rt->heap == NULL || art_thread_attach(rt) == NULL || rt->linker == NULL ||
-        well_known_classes_init(rt) != 0) {
+        well_known_classes_init(rt) != 0 || native_register_runtime(rt) != 0) {
         runtime_destroy(rt);
         return NULL;
     }

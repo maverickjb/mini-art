@@ -60,11 +60,12 @@ SRCS := \
 	src/runtime/thread.c \
 	src/runtime/jni.c \
 	src/runtime/well_known_classes.c \
+	src/runtime/runtime_natives.c \
+	src/runtime/runtime_native_registry.c \
 	src/framework/activity_thread.c \
 	src/framework/android_compat.c \
 	src/framework/loaded_apk.c \
 	src/framework/native/native_registry.c \
-	src/framework/native/native_runtime.c \
 	src/framework/native/native_platform.c \
 	src/framework/native/native_random.c \
 	src/framework/native/native_system.c \
