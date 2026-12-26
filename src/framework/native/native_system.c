@@ -50,7 +50,7 @@ static int native_uptime_millis(Runtime *rt, const JValue *args, uint32_t argc, 
     return 0;
 }
 
-static int native_weak_reference_get(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+int native_weak_reference_get(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     JValue stored;
 
@@ -67,7 +67,7 @@ static int native_weak_reference_get(Runtime *rt, const JValue *args, uint32_t a
     return 0;
 }
 
-static int native_system_arraycopy(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+int native_system_arraycopy(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     JavaObject *src;
     JavaObject *dst;
@@ -106,7 +106,7 @@ static int native_system_arraycopy(Runtime *rt, const JValue *args, uint32_t arg
     return 0;
 }
 
-static int native_array_new_instance(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+int native_array_new_instance(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     ArtClass *component;
     const char *component_desc;
@@ -142,8 +142,8 @@ static int native_array_new_instance(Runtime *rt, const JValue *args, uint32_t a
     return 0;
 }
 
-static int native_vmstack_get_calling_class_loader(Runtime *rt, const JValue *args, uint32_t argc,
-                                                    JValue *result)
+int native_vmstack_get_calling_class_loader(Runtime *rt, const JValue *args, uint32_t argc,
+                                             JValue *result)
 {
     (void)rt;
     (void)args;
@@ -161,14 +161,7 @@ int native_register_system(Runtime *rt)
     static const struct NativeBinding rows[] = {
         {"Ljava/lang/System;", "currentTimeMillis", "()J", native_current_time_millis},
         {"Ljava/lang/System;", "nanoTime", "()J", native_nano_time},
-        {"Ljava/lang/System;", "arraycopy", "(Ljava/lang/Object;ILjava/lang/Object;II)V",
-         native_system_arraycopy},
-        {"Ljava/lang/reflect/Array;", "newInstance", "(Ljava/lang/Class;I)Ljava/lang/Object;",
-         native_array_new_instance},
-        {"Ldalvik/system/VMStack;", "getCallingClassLoader", "()Ljava/lang/ClassLoader;",
-         native_vmstack_get_calling_class_loader},
         {"Landroid/os/SystemClock;", "uptimeMillis", "()J", native_uptime_millis},
-        {"Ljava/lang/ref/WeakReference;", "get", "()Ljava/lang/Object;", native_weak_reference_get},
     };
 
     return native_bind(rt, rows, sizeof(rows) / sizeof(rows[0]));

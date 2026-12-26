@@ -42,7 +42,7 @@ static int utf8_encode(uint32_t code, char *out)
     return 4;
 }
 
-static int native_string_fast_substring(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+int native_string_fast_substring(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     JValue stored;
     int32_t start;
@@ -128,7 +128,7 @@ static int append_text(Runtime *rt, JavaObject *builder, const char *extra)
     return 0;
 }
 
-static int native_string_char_at(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+int native_string_char_at(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     JValue stored;
     int32_t index;
@@ -152,8 +152,8 @@ static int native_string_char_at(Runtime *rt, const JValue *args, uint32_t argc,
     return 0;
 }
 
-static int native_string_get_chars_no_check(Runtime *rt, const JValue *args, uint32_t argc,
-                                            JValue *result)
+int native_string_get_chars_no_check(Runtime *rt, const JValue *args, uint32_t argc,
+                                     JValue *result)
 {
     JValue stored;
     int32_t start;
@@ -194,7 +194,7 @@ static int native_string_get_chars_no_check(Runtime *rt, const JValue *args, uin
     return 0;
 }
 
-static int native_string_do_replace(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+int native_string_do_replace(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     JValue stored;
     uint16_t old_char;
@@ -461,7 +461,7 @@ static int native_parse_float(Runtime *rt, const JValue *args, uint32_t argc, JV
     return 0;
 }
 
-static int native_float_to_int_bits(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+int native_float_to_int_bits(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     uint32_t bits;
     float value;
@@ -480,7 +480,7 @@ static int native_float_to_int_bits(Runtime *rt, const JValue *args, uint32_t ar
     return 0;
 }
 
-static int native_int_bits_to_float(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+int native_int_bits_to_float(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     uint32_t bits;
     float value;
@@ -495,7 +495,7 @@ static int native_int_bits_to_float(Runtime *rt, const JValue *args, uint32_t ar
     return 0;
 }
 
-static int native_double_to_long_bits(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+int native_double_to_long_bits(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     uint64_t bits;
     double value;
@@ -514,7 +514,7 @@ static int native_double_to_long_bits(Runtime *rt, const JValue *args, uint32_t 
     return 0;
 }
 
-static int native_long_bits_to_double(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+int native_long_bits_to_double(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     uint64_t bits;
     double value;
@@ -532,10 +532,6 @@ static int native_long_bits_to_double(Runtime *rt, const JValue *args, uint32_t 
 int native_register_string(Runtime *rt)
 {
     static const struct NativeBinding rows[] = {
-        {"Ljava/lang/String;", "charAt", "(I)C", native_string_char_at},
-        {"Ljava/lang/String;", "getCharsNoCheck", "(II[CI)V", native_string_get_chars_no_check},
-        {"Ljava/lang/String;", "fastSubstring", "(II)Ljava/lang/String;", native_string_fast_substring},
-        {"Ljava/lang/String;", "doReplace", "(CC)Ljava/lang/String;", native_string_do_replace},
         {"Ljava/lang/CharSequence;", "toString", "()Ljava/lang/String;", native_string_to_string},
         {"Ljava/lang/StringBuilder;", "append", "(Ljava/lang/String;)Ljava/lang/StringBuilder;",
          native_builder_append_text},
@@ -552,11 +548,7 @@ int native_register_string(Runtime *rt)
         {"Ljava/lang/Integer;", "parseInt", "(Ljava/lang/String;)I", native_parse_int},
         {"Ljava/lang/Double;", "toString", "(D)Ljava/lang/String;", native_double_to_string},
         {"Ljava/lang/Double;", "parseDouble", "(Ljava/lang/String;)D", native_parse_double},
-        {"Ljava/lang/Double;", "doubleToLongBits", "(D)J", native_double_to_long_bits},
-        {"Ljava/lang/Double;", "longBitsToDouble", "(J)D", native_long_bits_to_double},
         {"Ljava/lang/Float;", "parseFloat", "(Ljava/lang/String;)F", native_parse_float},
-        {"Ljava/lang/Float;", "floatToIntBits", "(F)I", native_float_to_int_bits},
-        {"Ljava/lang/Float;", "intBitsToFloat", "(I)F", native_int_bits_to_float},
     };
 
     return native_bind(rt, rows, sizeof(rows) / sizeof(rows[0]));

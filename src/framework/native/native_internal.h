@@ -18,6 +18,7 @@ int native_return_void(Runtime *rt, const JValue *args, uint32_t argc, JValue *r
 
 JavaObject *native_new_string(Runtime *rt, const char *text);
 
+int native_register_runtime(Runtime *rt);
 int native_register_random(Runtime *rt);
 int native_register_system(Runtime *rt);
 int native_register_thread(Runtime *rt);
@@ -26,6 +27,40 @@ int native_register_widget(Runtime *rt);
 int native_register_media(Runtime *rt);
 int native_register_string(Runtime *rt);
 int native_register_math(Runtime *rt);
+
+/* Current Runtime Native implementations. Registration lives in native_runtime.c. */
+int native_object_get_class(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_object_internal_clone(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_identity_hash_code(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_class_for_name(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_class_get_field(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_class_get_declared_field(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_field_get(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_class_get_method(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_method_invoke(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_class_get_enum_constants(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_class_get_name(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_class_is_instance(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_class_is_assignable_from(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_class_get_superclass(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_class_is_anonymous(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_class_get_enclosing(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_class_get_declaring(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_class_inner_name(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_class_enclosing_member(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_string_char_at(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_string_get_chars_no_check(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_string_fast_substring(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_string_do_replace(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_double_to_long_bits(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_long_bits_to_double(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_float_to_int_bits(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_int_bits_to_float(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_system_arraycopy(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_array_new_instance(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
+int native_vmstack_get_calling_class_loader(Runtime *rt, const JValue *args, uint32_t argc,
+                                            JValue *result);
+int native_weak_reference_get(Runtime *rt, const JValue *args, uint32_t argc, JValue *result);
 const Apk *native_activity_apk(void);
 JavaObject *native_activity_current(void);
 int view_group_attach(Runtime *rt, JavaObject *parent, JavaObject *view, int attach,

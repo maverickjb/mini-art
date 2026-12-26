@@ -160,8 +160,8 @@ static int extends_enum(Runtime *rt, const char *desc)
     return 0;
 }
 
-static int native_class_get_enum_constants(Runtime *rt, const JValue *args, uint32_t argc,
-                                           JValue *result)
+int native_class_get_enum_constants(Runtime *rt, const JValue *args, uint32_t argc,
+                                    JValue *result)
 {
     ArtClass *klass;
     const char *desc;
@@ -215,8 +215,8 @@ static int native_class_get_enum_constants(Runtime *rt, const JValue *args, uint
     return 0;
 }
 
-static int native_object_internal_clone(Runtime *rt, const JValue *args, uint32_t argc,
-                                       JValue *result)
+int native_object_internal_clone(Runtime *rt, const JValue *args, uint32_t argc,
+                                 JValue *result)
 {
     JavaObject *copy;
 
@@ -231,7 +231,7 @@ static int native_object_internal_clone(Runtime *rt, const JValue *args, uint32_
     return 0;
 }
 
-static int native_object_get_class(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+int native_object_get_class(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     ArtClass *klass;
     JavaObject *class_object;
@@ -316,7 +316,7 @@ static ArtMethod *find_public_method(Runtime *rt, ArtClass *klass, const char *n
     return NULL;
 }
 
-static int native_class_get_method(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+int native_class_get_method(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     char *encoded = NULL;
     const char *name;
@@ -358,7 +358,7 @@ static int native_class_get_method(Runtime *rt, const JValue *args, uint32_t arg
     return 0;
 }
 
-static int native_method_invoke(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+int native_method_invoke(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     JValue name_v;
     JValue proto_v;
@@ -414,8 +414,8 @@ static int native_method_invoke(Runtime *rt, const JValue *args, uint32_t argc, 
     return 0;
 }
 
-static int native_class_get_declared_field(Runtime *rt, const JValue *args, uint32_t argc,
-                                           JValue *result)
+int native_class_get_declared_field(Runtime *rt, const JValue *args, uint32_t argc,
+                                    JValue *result)
 {
     JavaObject *field;
     JavaObject *name_str;
@@ -485,7 +485,7 @@ static int descriptor_from_binary_name(const char *binary, char *out, size_t cap
     return 0;
 }
 
-static int native_class_for_name(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+int native_class_for_name(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     char *binary;
     char descriptor[256];
@@ -561,7 +561,7 @@ static int fill_reflect_field(Runtime *rt, JavaObject *class_object, const char 
     return 0;
 }
 
-static int native_class_get_field(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+int native_class_get_field(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     char *encoded = NULL;
     const char *name;
@@ -606,7 +606,7 @@ static int box_int(Runtime *rt, int32_t value, JValue *result)
     return 0;
 }
 
-static int native_field_get(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+int native_field_get(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     JValue stored;
     char *name = NULL;
@@ -663,7 +663,7 @@ static int native_field_get(Runtime *rt, const JValue *args, uint32_t argc, JVal
     return -1;
 }
 
-static int native_class_get_name(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+int native_class_get_name(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     const char *desc;
     char *name;
@@ -720,7 +720,7 @@ static const ArtClass *represented_class(const JValue *args)
     return java_object_represented_class(args[0].l);
 }
 
-static int native_class_is_instance(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+int native_class_is_instance(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     const char *target;
     const char *object_desc;
@@ -737,8 +737,8 @@ static int native_class_is_instance(Runtime *rt, const JValue *args, uint32_t ar
     return 0;
 }
 
-static int native_class_is_assignable_from(Runtime *rt, const JValue *args, uint32_t argc,
-                                           JValue *result)
+int native_class_is_assignable_from(Runtime *rt, const JValue *args, uint32_t argc,
+                                    JValue *result)
 {
     const char *target;
     const char *source;
@@ -758,7 +758,7 @@ static int native_class_is_assignable_from(Runtime *rt, const JValue *args, uint
     return 0;
 }
 
-static int native_class_get_superclass(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+int native_class_get_superclass(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     const char *desc;
     const char *super;
@@ -780,7 +780,7 @@ static int native_class_get_superclass(Runtime *rt, const JValue *args, uint32_t
 }
 
 /* Android 9 declares this native. The answer is the InnerClass annotation, not the descriptor. */
-static int native_class_is_anonymous(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+int native_class_is_anonymous(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     const ArtClass *klass;
     const char *desc;
@@ -797,7 +797,7 @@ static int native_class_is_anonymous(Runtime *rt, const JValue *args, uint32_t a
     return 0;
 }
 
-static int native_class_get_enclosing(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+int native_class_get_enclosing(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     const ArtClass *klass;
     const char *desc;
@@ -818,7 +818,7 @@ static int native_class_get_enclosing(Runtime *rt, const JValue *args, uint32_t 
     return result->l != NULL ? 0 : -1;
 }
 
-static int native_class_get_declaring(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+int native_class_get_declaring(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     const ArtClass *klass;
     const char *desc;
@@ -839,7 +839,7 @@ static int native_class_get_declaring(Runtime *rt, const JValue *args, uint32_t 
     return result->l != NULL ? 0 : -1;
 }
 
-static int native_class_inner_name(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+int native_class_inner_name(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     const ArtClass *klass;
     const char *inner;
@@ -858,8 +858,8 @@ static int native_class_inner_name(Runtime *rt, const JValue *args, uint32_t arg
 
 /* EnclosingMethod is stored on the class. A java.lang.reflect.Method or Constructor
  * is not built from it yet, so this stays null. */
-static int native_class_enclosing_member(Runtime *rt, const JValue *args, uint32_t argc,
-                                         JValue *result)
+int native_class_enclosing_member(Runtime *rt, const JValue *args, uint32_t argc,
+                                  JValue *result)
 {
     const char *desc;
 
@@ -878,7 +878,7 @@ static int native_class_enclosing_member(Runtime *rt, const JValue *args, uint32
  * on ObjectMonitor and leaves that field at 0, so the Java method always reaches
  * this native. The value stored on the object stays put if the object moves.
  */
-static int native_identity_hash_code(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+int native_identity_hash_code(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     uint32_t hash;
 
@@ -939,45 +939,13 @@ static int define_time_units(Runtime *rt)
 int native_register_framework(Runtime *rt)
 {
     static const struct NativeBinding core[] = {
-        {"Ljava/lang/Object;", "getClass", "()Ljava/lang/Class;", native_object_get_class},
-        {"Ljava/lang/Object;", "internalClone", "()Ljava/lang/Object;", native_object_internal_clone},
-        {"Ljava/lang/Object;", "identityHashCodeNative", "(Ljava/lang/Object;)I",
-         native_identity_hash_code},
-        {"Ljava/lang/Class;", "forName", "(Ljava/lang/String;)Ljava/lang/Class;",
-         native_class_for_name},
-        {"Ljava/lang/Class;", "getField", "(Ljava/lang/String;)Ljava/lang/reflect/Field;",
-         native_class_get_field},
-        {"Ljava/lang/Class;", "getDeclaredField", "(Ljava/lang/String;)Ljava/lang/reflect/Field;",
-         native_class_get_declared_field},
-        {"Ljava/lang/reflect/Field;", "get", "(Ljava/lang/Object;)Ljava/lang/Object;",
-         native_field_get},
-        {"Ljava/lang/Class;", "getMethod",
-         "(Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;", native_class_get_method},
-        {"Ljava/lang/Class;", "getDeclaredMethod",
-         "(Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;", native_class_get_method},
-        {"Ljava/lang/reflect/Method;", "invoke",
-         "(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;", native_method_invoke},
-        {"Ljava/lang/Class;", "getEnumConstants", "()[Ljava/lang/Object;",
-         native_class_get_enum_constants},
-        {"Ljava/lang/Class;", "getNameNative", "()Ljava/lang/String;", native_class_get_name},
-        {"Ljava/lang/Class;", "isInstance", "(Ljava/lang/Object;)Z", native_class_is_instance},
-        {"Ljava/lang/Class;", "isAssignableFrom", "(Ljava/lang/Class;)Z",
-         native_class_is_assignable_from},
-        {"Ljava/lang/Class;", "getSuperclass", "()Ljava/lang/Class;", native_class_get_superclass},
-    {"Ljava/lang/Class;", "isAnonymousClass", "()Z", native_class_is_anonymous},
-    {"Ljava/lang/Class;", "getEnclosingClass", "()Ljava/lang/Class;", native_class_get_enclosing},
-    {"Ljava/lang/Class;", "getDeclaringClass", "()Ljava/lang/Class;", native_class_get_declaring},
-    {"Ljava/lang/Class;", "getInnerClassName", "()Ljava/lang/String;", native_class_inner_name},
-        {"Ljava/lang/Class;", "getEnclosingMethodNative", "()Ljava/lang/reflect/Method;",
-         native_class_enclosing_member},
-        {"Ljava/lang/Class;", "getEnclosingConstructorNative", "()Ljava/lang/reflect/Constructor;",
-         native_class_enclosing_member},
         {"Ljava/lang/Enum;", "compareTo", "(Ljava/lang/Enum;)I", native_enum_compare_to},
         {"Ljava/util/concurrent/TimeUnit;", "convert", "(JLjava/util/concurrent/TimeUnit;)J",
          native_time_unit_convert},
     };
 
-    if (native_bind(rt, core, sizeof(core) / sizeof(core[0])) != 0 || define_time_units(rt) != 0 ||
+    if (native_register_runtime(rt) != 0 ||
+        native_bind(rt, core, sizeof(core) / sizeof(core[0])) != 0 || define_time_units(rt) != 0 ||
         native_register_random(rt) != 0 || native_register_system(rt) != 0 ||
         native_register_thread(rt) != 0 || native_register_activity(rt) != 0 ||
         native_register_widget(rt) != 0 || native_register_media(rt) != 0 ||
