@@ -25,5 +25,9 @@ public final class Field {
         return 0;
     }
 
-    public native Object get(Object obj) throws IllegalAccessException;
+    public Object get(Object obj) throws IllegalAccessException {
+        return getNative(obj);
+    }
+
+    private native Object getNative(Object obj) throws IllegalAccessException;
 }

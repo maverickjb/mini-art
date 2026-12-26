@@ -9,4 +9,9 @@ public class WeakReference<T> extends Reference<T> {
     public WeakReference(T referent, ReferenceQueue<? super T> q) {
         this.referent = referent;
     }
+
+    @Override
+    public T get() {
+        return referent;
+    }
 }

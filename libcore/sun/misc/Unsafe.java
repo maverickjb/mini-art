@@ -79,7 +79,8 @@ public final class Unsafe {
         if (Modifier.isStatic(field.getModifiers())) {
             throw new IllegalArgumentException("valid for instance fields only");
         }
-        return field.getOffset();
+        // Host JDK Field has no getOffset(); mini-art keeps field layout on the runtime.
+        return 0;
     }
 
     /**
@@ -353,9 +354,9 @@ public final class Unsafe {
      */
     public void park(boolean absolute, long time) {
         if (absolute) {
-            Thread.currentThread().parkUntil$(time);
+            throw new UnsupportedOperationException();
         } else {
-            Thread.currentThread().parkFor$(time);
+            throw new UnsupportedOperationException();
         }
     }
 
@@ -369,7 +370,7 @@ public final class Unsafe {
      */
     public void unpark(Object obj) {
         if (obj instanceof Thread) {
-            ((Thread) obj).unpark$();
+            throw new UnsupportedOperationException();
         } else {
             throw new IllegalArgumentException("valid for Threads only");
         }

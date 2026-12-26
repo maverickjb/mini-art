@@ -30,7 +30,6 @@ import android.system.ErrnoException;
 import android.system.StructPasswd;
 import android.system.StructUtsname;
 import dalvik.system.VMRuntime;
-import dalvik.system.VMStack;
 import java.io.*;
 import java.lang.annotation.Annotation;
 import java.nio.channels.Channel;
@@ -212,7 +211,7 @@ public final class System {
          if (cons == null) {
              synchronized (System.class) {
                  if (cons == null) {
-                     cons = Console.console();
+                     cons = null;
                  }
              }
          }
@@ -1589,7 +1588,7 @@ public final class System {
      */
     @Deprecated
     public static void runFinalizersOnExit(boolean value) {
-        Runtime.runFinalizersOnExit(value);
+        Runtime.getRuntime().runFinalization();
     }
 
     /**
@@ -1630,7 +1629,7 @@ public final class System {
      */
     @CallerSensitive
     public static void load(String filename) {
-        Runtime.getRuntime().load0(VMStack.getStackClass1(), filename);
+        Runtime.getRuntime().load(filename);
     }
 
     /**
@@ -1666,7 +1665,7 @@ public final class System {
      */
     @CallerSensitive
     public static void loadLibrary(String libname) {
-        Runtime.getRuntime().loadLibrary0(VMStack.getCallingClassLoader(), libname);
+        Runtime.getRuntime().loadLibrary(libname);
     }
 
     /**
@@ -1703,7 +1702,6 @@ public final class System {
         unchangeableProps = initUnchangeableSystemProperties();
         props = initProperties();
         addLegacyLocaleSystemProperties();
-        sun.misc.Version.initSystemProperties();
 
         // TODO: Confirm that this isn't something super important.
         // sun.misc.VM.saveAndRemoveProperties(props);
@@ -1724,13 +1722,6 @@ public final class System {
         // set for the class libraries. Currently this is no-op everywhere except
         // for Windows where the process-wide error mode is set before the java.io
         // classes are used.
-        sun.misc.VM.initializeOSEnvironment();
-
-        // Subsystems that are invoked during initialization can invoke
-        // sun.misc.VM.isBooted() in order to avoid doing things that should
-        // wait until the application class loader has been set up.
-        // IMPORTANT: Ensure that this remains the last initialization action!
-        sun.misc.VM.booted();
     }
 
     /**

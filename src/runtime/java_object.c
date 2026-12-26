@@ -329,13 +329,10 @@ void java_string_set_value(Runtime *rt, JavaObject *object, const char *text)
         java_object_set_field(object, NULL, "value", stored) != 0) {
         return;
     }
-    /* Android 9 length() is count >>> 1. Bit 0 means the units are not compressed. */
+    /* mini-art String.length() reads value.length; count stays the unit length. */
     memset(&stored, 0, sizeof(stored));
-    if (units > 0) {
-        stored.i = (units << 1) | 1;
-    }
+    stored.i = units;
     if (java_object_set_field(object, "Ljava/lang/String;", "count", stored) != 0) {
-        stored.i = units;
         java_object_set_field(object, NULL, "count", stored);
     }
     stored.i = 0;

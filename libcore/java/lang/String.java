@@ -26,20 +26,17 @@
 
 package java.lang;
 
-import dalvik.annotation.optimization.FastNative;
 import java.io.ObjectStreamField;
 import java.io.UnsupportedEncodingException;
 import java.nio.charset.Charset;
-import java.nio.ByteBuffer;
 import java.util.Comparator;
 import java.util.Formatter;
+import java.util.HashMap;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.StringJoiner;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
-
-import libcore.util.CharsetUtils;
 
 /**
  * The {@code String} class represents character strings. All
@@ -113,23 +110,13 @@ import libcore.util.CharsetUtils;
 public final class String
     implements java.io.Serializable, Comparable<String>, CharSequence {
 
-    // BEGIN Android-changed: The character data is managed by the runtime.
-    // We only keep track of the length here and compression here. This has several consequences
-    // throughout this class:
-    //  - References to value[i] are replaced by charAt(i).
-    //  - References to value.length are replaced by calls to length().
-    //  - Sometimes the result of length() is assigned to a local variable to avoid repeated calls.
-    //  - We skip several attempts at optimization where the values field was assigned to a local
-    //    variable to avoid the getfield opcode.
-    // These changes are not all marked individually.
-    //
-    // private final char value[];
-    //
-    // If STRING_COMPRESSION_ENABLED, count stores the length shifted one bit to the left with the
-    // lowest bit used to indicate whether or not the bytes are compressed (see GetFlaggedCount in
-    // the native code).
+    /** UTF-16 code units of this string. mini-art stores characters in Java. */
+    private final char[] value;
+
+    /** Length of {@code value}. Host helpers also write this field. */
     private final int count;
-    // END Android-changed: The character data is managed by the runtime.
+
+    private static final HashMap<String, String> INTERNED = new HashMap<String, String>();
 
     // Android-changed: We make use of new StringIndexOutOfBoundsException constructor signatures.
     // These improve some error messages. These changes are not all marked individually.
@@ -156,8 +143,8 @@ public final class String
      * unnecessary since Strings are immutable.
      */
     public String() {
-        // Android-changed: Constructor unsupported as all calls are intercepted by the runtime.
-        throw new UnsupportedOperationException("Use StringFactory instead.");
+        this.value = new char[0];
+        this.count = 0;
     }
 
     /**
@@ -171,8 +158,9 @@ public final class String
      *         A {@code String}
      */
     public String(String original) {
-        // Android-changed: Constructor unsupported as all calls are intercepted by the runtime.
-        throw new UnsupportedOperationException("Use StringFactory instead.");
+        this.value = original.value;
+        this.count = original.count;
+        this.hash = original.hash;
     }
 
     /**
@@ -185,8 +173,7 @@ public final class String
      *         The initial value of the string
      */
     public String(char value[]) {
-        // Android-changed: Constructor unsupported as all calls are intercepted by the runtime.
-        throw new UnsupportedOperationException("Use StringFactory instead.");
+        this(value, 0, value.length);
     }
 
     /**
@@ -211,8 +198,8 @@ public final class String
      *          characters outside the bounds of the {@code value} array
      */
     public String(char value[], int offset, int count) {
-        // Android-changed: Constructor unsupported as all calls are intercepted by the runtime.
-        throw new UnsupportedOperationException("Use StringFactory instead.");
+        this.value = copyChars(value, offset, count);
+        this.count = count;
     }
 
     /**
@@ -244,8 +231,28 @@ public final class String
      * @since  1.5
      */
     public String(int[] codePoints, int offset, int count) {
-        // Android-changed: Constructor unsupported as all calls are intercepted by the runtime.
-        throw new UnsupportedOperationException("Use StringFactory instead.");
+        if (codePoints == null) {
+            throw new NullPointerException();
+        }
+        if (offset < 0 || count < 0 || offset > codePoints.length - count) {
+            throw new StringIndexOutOfBoundsException();
+        }
+        char[] chars = new char[count * 2];
+        int n = 0;
+        for (int i = 0; i < count; i++) {
+            int cp = codePoints[offset + i];
+            if (cp < 0 || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) {
+                throw new IllegalArgumentException();
+            }
+            if (cp < 0x10000) {
+                chars[n++] = (char) cp;
+            } else {
+                chars[n++] = (char) (0xd800 + ((cp - 0x10000) >> 10));
+                chars[n++] = (char) (0xdc00 + ((cp - 0x10000) & 0x3ff));
+            }
+        }
+        this.value = copyChars(chars, 0, n);
+        this.count = n;
     }
 
     /**
@@ -289,8 +296,19 @@ public final class String
      */
     @Deprecated
     public String(byte ascii[], int hibyte, int offset, int count) {
-        // Android-changed: Constructor unsupported as all calls are intercepted by the runtime.
-        throw new UnsupportedOperationException("Use StringFactory instead.");
+        if (ascii == null) {
+            throw new NullPointerException();
+        }
+        if (offset < 0 || count < 0 || offset > ascii.length - count) {
+            throw new StringIndexOutOfBoundsException();
+        }
+        char[] chars = new char[count];
+        int high = (hibyte & 0xff) << 8;
+        for (int i = 0; i < count; i++) {
+            chars[i] = (char) (high | (ascii[offset + i] & 0xff));
+        }
+        this.value = chars;
+        this.count = count;
     }
 
     /**
@@ -325,8 +343,7 @@ public final class String
      */
     @Deprecated
     public String(byte ascii[], int hibyte) {
-        // Android-changed: Constructor unsupported as all calls are intercepted by the runtime.
-        throw new UnsupportedOperationException("Use StringFactory instead.");
+        this(ascii, hibyte, 0, ascii.length);
     }
 
     /**
@@ -364,8 +381,9 @@ public final class String
      */
     public String(byte bytes[], int offset, int length, String charsetName)
             throws UnsupportedEncodingException {
-        // Android-changed: Constructor unsupported as all calls are intercepted by the runtime.
-        throw new UnsupportedOperationException("Use StringFactory instead.");
+        char[] chars = decodeBytes(bytes, offset, length, charsetName);
+        this.value = chars;
+        this.count = chars.length;
     }
 
     /**
@@ -399,8 +417,17 @@ public final class String
      * @since  1.6
      */
     public String(byte bytes[], int offset, int length, Charset charset) {
-        // Android-changed: Constructor unsupported as all calls are intercepted by the runtime.
-        throw new UnsupportedOperationException("Use StringFactory instead.");
+        if (charset == null) {
+            throw new NullPointerException("charset");
+        }
+        char[] chars;
+        try {
+            chars = decodeBytes(bytes, offset, length, charset.name());
+        } catch (UnsupportedEncodingException e) {
+            chars = decodeUtf8(bytes, offset, length);
+        }
+        this.value = chars;
+        this.count = chars.length;
     }
 
     /**
@@ -428,8 +455,7 @@ public final class String
      */
     public String(byte bytes[], String charsetName)
             throws UnsupportedEncodingException {
-        // Android-changed: Constructor unsupported as all calls are intercepted by the runtime.
-        throw new UnsupportedOperationException("Use StringFactory instead.");
+        this(bytes, 0, bytes.length, charsetName);
     }
 
     /**
@@ -453,8 +479,7 @@ public final class String
      * @since  1.6
      */
     public String(byte bytes[], Charset charset) {
-        // Android-changed: Constructor unsupported as all calls are intercepted by the runtime.
-        throw new UnsupportedOperationException("Use StringFactory instead.");
+        this(bytes, 0, bytes.length, charset);
     }
 
     /**
@@ -484,8 +509,9 @@ public final class String
      * @since  JDK1.1
      */
     public String(byte bytes[], int offset, int length) {
-        // Android-changed: Constructor unsupported as all calls are intercepted by the runtime.
-        throw new UnsupportedOperationException("Use StringFactory instead.");
+        char[] chars = decodeUtf8(bytes, offset, length);
+        this.value = chars;
+        this.count = chars.length;
     }
 
     /**
@@ -505,8 +531,7 @@ public final class String
      * @since  JDK1.1
      */
     public String(byte bytes[]) {
-        // Android-changed: Constructor unsupported as all calls are intercepted by the runtime.
-        throw new UnsupportedOperationException("Use StringFactory instead.");
+        this(bytes, 0, bytes.length);
     }
 
     /**
@@ -519,8 +544,7 @@ public final class String
      *         A {@code StringBuffer}
      */
     public String(StringBuffer buffer) {
-        // Android-changed: Constructor unsupported as all calls are intercepted by the runtime.
-        throw new UnsupportedOperationException("Use StringFactory instead.");
+        this(buffer.toString());
     }
 
     /**
@@ -539,8 +563,7 @@ public final class String
      * @since  1.5
      */
     public String(StringBuilder builder) {
-        // Android-changed: Constructor unsupported as all calls are intercepted by the runtime.
-        throw new UnsupportedOperationException("Use StringFactory instead.");
+        this(builder.toString());
     }
 
     // Android-removed: Unused package-private constructor String(char[] value, boolean share).
@@ -554,7 +577,8 @@ public final class String
      */
     @Deprecated
     String(int offset, int count, char[] value) {
-        throw new UnsupportedOperationException("Use StringFactory instead.");
+        this.value = copyChars(value, offset, count);
+        this.count = count;
     }
     // END Android-added: Constructor for internal use.
 
@@ -567,17 +591,7 @@ public final class String
      *          object.
      */
     public int length() {
-        // BEGIN Android-changed: Get length from count field rather than value array (see above).
-        // return value.length;
-        final boolean STRING_COMPRESSION_ENABLED = true;
-        if (STRING_COMPRESSION_ENABLED) {
-            // For the compression purposes (save the characters as 8-bit if all characters
-            // are ASCII), the least significant bit of "count" is used as the compression flag.
-            return (count >>> 1);
-        } else {
-            return count;
-        }
-        // END Android-changed: Get length from count field rather than value array (see above).
+        return value.length;
     }
 
     /**
@@ -589,10 +603,7 @@ public final class String
      * @since 1.6
      */
     public boolean isEmpty() {
-        // Android-changed: Get length from count field rather than value array (see above).
-        // Empty string has {@code count == 0} with or without string compression enabled.
-        // return value.length == 0;
-        return count == 0;
+        return value.length == 0;
     }
 
     /**
@@ -613,10 +624,12 @@ public final class String
      *             argument is negative or not less than the length of this
      *             string.
      */
-    // BEGIN Android-changed: Replace with implementation in runtime to access chars (see above).
-    @FastNative
-    public native char charAt(int index);
-    // END Android-changed: Replace with implementation in runtime to access chars (see above).
+    public char charAt(int index) {
+        if (index < 0 || index >= value.length) {
+            throw new StringIndexOutOfBoundsException(index);
+        }
+        return value[index];
+    }
 
     /**
      * Returns the character (Unicode code point) at the specified
@@ -812,15 +825,18 @@ public final class String
         // END Android-changed: Implement in terms of length() and native getCharsNoCheck method.
     }
 
-    // BEGIN Android-added: Native method to access char storage managed by runtime.
     /**
      * getChars without bounds checks, for use by other classes
      * within the java.lang package only.  The caller is responsible for
      * ensuring that start >= 0 && start <= end && end <= count.
      */
-    @FastNative
-    native void getCharsNoCheck(int start, int end, char[] buffer, int index);
-    // END Android-added: Native method to access char storage managed by runtime.
+    void getCharsNoCheck(int start, int end, char[] buffer, int index) {
+        int i = start;
+        int j = index;
+        while (i < end) {
+            buffer[j++] = value[i++];
+        }
+    }
 
     /**
      * Copies characters from this string into the destination byte array. Each
@@ -909,9 +925,11 @@ public final class String
     public byte[] getBytes(String charsetName)
             throws UnsupportedEncodingException {
         if (charsetName == null) throw new NullPointerException();
-        // Android-changed: Skip StringCoding optimization that needs access to java chars.
-        // return StringCoding.encode(charsetName, value, 0, value.length);
-        return getBytes(Charset.forNameUEE(charsetName));
+        byte[] encoded = encodeBytes(charsetName);
+        if (encoded == null) {
+            throw new UnsupportedEncodingException(charsetName);
+        }
+        return encoded;
     }
 
     /**
@@ -933,30 +951,14 @@ public final class String
      * @since  1.6
      */
     public byte[] getBytes(Charset charset) {
-        // BEGIN Android-changed: Skip StringCoding optimization that needs access to java chars.
-        // if (charset == null) throw new NullPointerException();
-        // return StringCoding.encode(charset, value, 0, value.length);
         if (charset == null) {
             throw new NullPointerException("charset == null");
         }
-
-        final int len = length();
-        final String name = charset.name();
-        if ("UTF-8".equals(name)) {
-            return CharsetUtils.toUtf8Bytes(this, 0, len);
-        } else if ("ISO-8859-1".equals(name)) {
-            return CharsetUtils.toIsoLatin1Bytes(this, 0, len);
-        } else if ("US-ASCII".equals(name)) {
-            return CharsetUtils.toAsciiBytes(this, 0, len);
-        } else if ("UTF-16BE".equals(name)) {
-            return CharsetUtils.toBigEndianUtf16Bytes(this, 0, len);
+        byte[] encoded = encodeBytes(charset.name());
+        if (encoded != null) {
+            return encoded;
         }
-
-        ByteBuffer buffer = charset.encode(this);
-        byte[] bytes = new byte[buffer.limit()];
-        buffer.get(bytes);
-        return bytes;
-        // END Android-changed: Skip StringCoding optimization that needs access to java chars.
+        return encodeUtf8();
     }
 
     /**
@@ -973,9 +975,7 @@ public final class String
      * @since      JDK1.1
      */
     public byte[] getBytes() {
-        // Android-changed: Skip StringCoding optimization that needs access to java chars.
-        // return StringCoding.encode(value, 0, value.length);
-        return getBytes(Charset.defaultCharset());
+        return encodeUtf8();
     }
 
     /**
@@ -1167,10 +1167,17 @@ public final class String
      *          value greater than {@code 0} if this string is
      *          lexicographically greater than the string argument.
      */
-    // BEGIN Android-changed: Replace with implementation in runtime to access chars (see above).
-    @FastNative
-    public native int compareTo(String anotherString);
-    // END Android-changed: Replace with implementation in runtime to access chars (see above).
+    public int compareTo(String anotherString) {
+        int n = Math.min(value.length, anotherString.value.length);
+        for (int i = 0; i < n; i++) {
+            char a = value[i];
+            char b = anotherString.value[i];
+            if (a != b) {
+                return a - b;
+            }
+        }
+        return value.length - anotherString.value.length;
+    }
 
     /**
      * A Comparator that orders {@code String} objects as by
@@ -2036,15 +2043,13 @@ public final class String
             throw new StringIndexOutOfBoundsException(subLen);
         }
 
-        // Android-changed: Use native fastSubstring instead of String constructor.
         return ((beginIndex == 0) && (endIndex == length())) ? this
                 : fastSubstring(beginIndex, subLen);
     }
 
-    // BEGIN Android-added: Native method to access char storage managed by runtime.
-    @FastNative
-    private native String fastSubstring(int start, int length);
-    // END Android-added: Native method to access char storage managed by runtime.
+    private String fastSubstring(int start, int length) {
+        return new String(value, start, length);
+    }
 
     /**
      * Returns a character sequence that is a subsequence of this sequence.
@@ -2099,10 +2104,18 @@ public final class String
      * @return  a string that represents the concatenation of this object's
      *          characters followed by the string argument's characters.
      */
-    // BEGIN Android-changed: Replace with implementation in runtime to access chars (see above).
-    @FastNative
-    public native String concat(String str);
-    // END Android-changed: Replace with implementation in runtime to access chars (see above).
+    public String concat(String str) {
+        if (str.length() == 0) {
+            return this;
+        }
+        if (value.length == 0) {
+            return str;
+        }
+        char[] chars = new char[value.length + str.value.length];
+        getCharsNoCheck(0, value.length, chars, 0);
+        str.getCharsNoCheck(0, str.value.length, chars, value.length);
+        return new String(chars);
+    }
 
     /**
      * Returns a string resulting from replacing all occurrences of
@@ -2147,11 +2160,16 @@ public final class String
         return this;
     }
 
-    // BEGIN Android-added: Native method to access char storage managed by runtime.
     // Implementation of replace(char oldChar, char newChar) called when we found a match.
-    @FastNative
-    private native String doReplace(char oldChar, char newChar);
-    // END Android-added: Native method to access char storage managed by runtime.
+    private String doReplace(char oldChar, char newChar) {
+        int len = value.length;
+        char[] copy = new char[len];
+        for (int i = 0; i < len; i++) {
+            char c = value[i];
+            copy[i] = c == oldChar ? newChar : c;
+        }
+        return new String(copy);
+    }
 
     /**
      * Tells whether or not this string matches the given <a
@@ -2445,13 +2463,7 @@ public final class String
      * @spec JSR-51
      */
     public String[] split(String regex, int limit) {
-        // BEGIN Android-changed: Replace custom fast-path with use of new Pattern.fastSplit method.
-        // Try fast splitting without allocating Pattern object
-        String[] fast = Pattern.fastSplit(regex, this, limit);
-        if (fast != null) {
-            return fast;
-        }
-        // END Android-changed: Replace custom fast-path with use of new Pattern.fastSplit method.
+        // Host JDK Pattern has no fastSplit; mini-art Pattern.split is the runtime path.
         return Pattern.compile(regex).split(this, limit);
     }
 
@@ -2797,10 +2809,11 @@ public final class String
      *          of this string and whose contents are initialized to contain
      *          the character sequence represented by this string.
      */
-    // BEGIN Android-changed: Replace with implementation in runtime to access chars (see above).
-    @FastNative
-    public native char[] toCharArray();
-    // END Android-changed: Replace with implementation in runtime to access chars (see above).
+    public char[] toCharArray() {
+        char[] copy = new char[value.length];
+        getCharsNoCheck(0, value.length, copy, 0);
+        return copy;
+    }
 
 
     /**
@@ -2907,9 +2920,7 @@ public final class String
      *          character array.
      */
     public static String valueOf(char data[]) {
-        // Android-changed: Replace constructor call with call to new StringFactory class.
-        // return new String(data);
-        return StringFactory.newStringFromChars(data);
+        return new String(data);
     }
 
     /**
@@ -2933,9 +2944,7 @@ public final class String
      *          {@code data.length}.
      */
     public static String valueOf(char data[], int offset, int count) {
-        // Android-changed: Replace constructor call with call to new StringFactory class.
-        // return new String(data, offset, count);
-        return StringFactory.newStringFromChars(data, offset, count);
+        return new String(data, offset, count);
     }
 
     /**
@@ -2952,10 +2961,7 @@ public final class String
      *          {@code data.length}.
      */
     public static String copyValueOf(char data[], int offset, int count) {
-        // Android-changed: Replace constructor call with call to new StringFactory class.
-        // All public String constructors now copy the data.
-        // return new String(data, offset, count);
-        return StringFactory.newStringFromChars(data, offset, count);
+        return new String(data, offset, count);
     }
 
     /**
@@ -2966,9 +2972,7 @@ public final class String
      *          character array.
      */
     public static String copyValueOf(char data[]) {
-        // Android-changed: Replace constructor call with call to new StringFactory class.
-        // return new String(data);
-        return StringFactory.newStringFromChars(data);
+        return new String(data);
     }
 
     /**
@@ -2992,10 +2996,7 @@ public final class String
      *          as its single character the argument {@code c}.
      */
     public static String valueOf(char c) {
-        // Android-changed: Replace constructor call with call to new StringFactory class.
-        // char data[] = {c};
-        // return new String(data, true);
-        return StringFactory.newStringFromChars(0, 1, new char[] { c });
+        return new String(new char[] { c });
     }
 
     /**
@@ -3077,8 +3078,257 @@ public final class String
      * @return  a string that has the same contents as this string, but is
      *          guaranteed to be from a pool of unique strings.
      */
-    // BEGIN Android-changed: Annotate native method as @FastNative.
-    @FastNative
-    // END Android-changed: Annotate native method as @FastNative.
-    public native String intern();
+    public String intern() {
+        synchronized (INTERNED) {
+            String found = INTERNED.get(this);
+            if (found != null) {
+                return found;
+            }
+            INTERNED.put(this, this);
+            return this;
+        }
+    }
+
+    private static char[] copyChars(char[] value, int offset, int count) {
+        if (value == null) {
+            throw new NullPointerException();
+        }
+        if (offset < 0 || count < 0 || offset > value.length - count) {
+            throw new StringIndexOutOfBoundsException();
+        }
+        char[] copy = new char[count];
+        for (int i = 0; i < count; i++) {
+            copy[i] = value[offset + i];
+        }
+        return copy;
+    }
+
+    private static String canonicalCharset(String charsetName)
+            throws UnsupportedEncodingException {
+        if (charsetName == null) {
+            throw new NullPointerException("charsetName");
+        }
+        String n = charsetName.toUpperCase(Locale.ROOT);
+        if (n.equals("UTF-8") || n.equals("UTF8")) {
+            return "UTF-8";
+        }
+        if (n.equals("ISO-8859-1") || n.equals("ISO8859_1") || n.equals("ISO8859-1")
+                || n.equals("LATIN1")) {
+            return "ISO-8859-1";
+        }
+        if (n.equals("US-ASCII") || n.equals("ASCII")) {
+            return "US-ASCII";
+        }
+        if (n.equals("UTF-16BE")) {
+            return "UTF-16BE";
+        }
+        if (n.equals("UTF-16LE")) {
+            return "UTF-16LE";
+        }
+        if (n.equals("UTF-16")) {
+            return "UTF-16";
+        }
+        throw new UnsupportedEncodingException(charsetName);
+    }
+
+    private static char[] decodeBytes(byte[] bytes, int offset, int length, String charsetName)
+            throws UnsupportedEncodingException {
+        String name = canonicalCharset(charsetName);
+        if (name.equals("UTF-8")) {
+            return decodeUtf8(bytes, offset, length);
+        }
+        if (bytes == null) {
+            throw new NullPointerException();
+        }
+        if (offset < 0 || length < 0 || offset > bytes.length - length) {
+            throw new StringIndexOutOfBoundsException();
+        }
+        if (name.equals("ISO-8859-1")) {
+            char[] chars = new char[length];
+            for (int i = 0; i < length; i++) {
+                chars[i] = (char) (bytes[offset + i] & 0xff);
+            }
+            return chars;
+        }
+        if (name.equals("US-ASCII")) {
+            char[] chars = new char[length];
+            for (int i = 0; i < length; i++) {
+                int b = bytes[offset + i] & 0xff;
+                chars[i] = (char) (b < 0x80 ? b : 0xfffd);
+            }
+            return chars;
+        }
+        return decodeUtf16(bytes, offset, length, name);
+    }
+
+    private static char[] decodeUtf8(byte[] bytes, int offset, int length) {
+        if (bytes == null) {
+            throw new NullPointerException();
+        }
+        if (offset < 0 || length < 0 || offset > bytes.length - length) {
+            throw new StringIndexOutOfBoundsException();
+        }
+        char[] chars = new char[length];
+        int n = 0;
+        int i = offset;
+        int end = offset + length;
+        while (i < end) {
+            int b = bytes[i++] & 0xff;
+            int cp;
+            if (b < 0x80) {
+                cp = b;
+            } else if ((b & 0xe0) == 0xc0 && i < end) {
+                int b2 = bytes[i++] & 0xff;
+                cp = ((b & 0x1f) << 6) | (b2 & 0x3f);
+            } else if ((b & 0xf0) == 0xe0 && i + 1 <= end) {
+                int b2 = bytes[i++] & 0xff;
+                int b3 = i < end ? bytes[i++] & 0xff : 0;
+                cp = ((b & 0x0f) << 12) | ((b2 & 0x3f) << 6) | (b3 & 0x3f);
+            } else if ((b & 0xf8) == 0xf0 && i + 2 <= end) {
+                int b2 = bytes[i++] & 0xff;
+                int b3 = i < end ? bytes[i++] & 0xff : 0;
+                int b4 = i < end ? bytes[i++] & 0xff : 0;
+                cp = ((b & 0x07) << 18) | ((b2 & 0x3f) << 12) | ((b3 & 0x3f) << 6) | (b4 & 0x3f);
+            } else {
+                cp = 0xfffd;
+            }
+            if (cp > 0xffff) {
+                chars[n++] = (char) (0xd800 + ((cp - 0x10000) >> 10));
+                if (n == chars.length) {
+                    chars = grow(chars);
+                }
+                chars[n++] = (char) (0xdc00 + ((cp - 0x10000) & 0x3ff));
+            } else {
+                chars[n++] = (char) cp;
+            }
+            if (n == chars.length && i < end) {
+                chars = grow(chars);
+            }
+        }
+        return copyChars(chars, 0, n);
+    }
+
+    private static char[] decodeUtf16(byte[] bytes, int offset, int length, String name) {
+        boolean big = !name.equals("UTF-16LE");
+        int start = offset;
+        int remaining = length;
+        if (name.equals("UTF-16") && remaining >= 2) {
+            int b0 = bytes[offset] & 0xff;
+            int b1 = bytes[offset + 1] & 0xff;
+            if (b0 == 0xfe && b1 == 0xff) {
+                big = true;
+                start += 2;
+                remaining -= 2;
+            } else if (b0 == 0xff && b1 == 0xfe) {
+                big = false;
+                start += 2;
+                remaining -= 2;
+            }
+        }
+        int units = remaining / 2;
+        char[] chars = new char[units];
+        for (int i = 0; i < units; i++) {
+            int b0 = bytes[start + i * 2] & 0xff;
+            int b1 = bytes[start + i * 2 + 1] & 0xff;
+            chars[i] = (char) (big ? ((b0 << 8) | b1) : ((b1 << 8) | b0));
+        }
+        return chars;
+    }
+
+    private byte[] encodeBytes(String charsetName) {
+        String name;
+        try {
+            name = canonicalCharset(charsetName);
+        } catch (UnsupportedEncodingException e) {
+            return null;
+        }
+        if (name.equals("UTF-8")) {
+            return encodeUtf8();
+        }
+        if (name.equals("ISO-8859-1") || name.equals("US-ASCII")) {
+            byte[] out = new byte[value.length];
+            for (int i = 0; i < value.length; i++) {
+                char c = value[i];
+                if (name.equals("US-ASCII") && c > 0x7f) {
+                    out[i] = (byte) '?';
+                } else {
+                    out[i] = (byte) c;
+                }
+            }
+            return out;
+        }
+        boolean big = !name.equals("UTF-16LE");
+        int extra = name.equals("UTF-16") ? 2 : 0;
+        byte[] out = new byte[extra + value.length * 2];
+        int n = 0;
+        if (extra != 0) {
+            out[n++] = (byte) 0xfe;
+            out[n++] = (byte) 0xff;
+        }
+        for (int i = 0; i < value.length; i++) {
+            char c = value[i];
+            if (big) {
+                out[n++] = (byte) (c >> 8);
+                out[n++] = (byte) c;
+            } else {
+                out[n++] = (byte) c;
+                out[n++] = (byte) (c >> 8);
+            }
+        }
+        return out;
+    }
+
+    private byte[] encodeUtf8() {
+        byte[] out = new byte[value.length * 3];
+        int n = 0;
+        for (int i = 0; i < value.length; i++) {
+            int cp = value[i];
+            if (cp >= 0xd800 && cp <= 0xdbff && i + 1 < value.length) {
+                char low = value[i + 1];
+                if (low >= 0xdc00 && low <= 0xdfff) {
+                    i++;
+                    cp = 0x10000 + ((cp - 0xd800) << 10) + (low - 0xdc00);
+                }
+            }
+            if (cp < 0x80) {
+                out[n++] = (byte) cp;
+            } else if (cp < 0x800) {
+                out[n++] = (byte) (0xc0 | (cp >> 6));
+                out[n++] = (byte) (0x80 | (cp & 0x3f));
+            } else if (cp < 0x10000) {
+                out[n++] = (byte) (0xe0 | (cp >> 12));
+                out[n++] = (byte) (0x80 | ((cp >> 6) & 0x3f));
+                out[n++] = (byte) (0x80 | (cp & 0x3f));
+            } else {
+                if (n + 4 > out.length) {
+                    out = grow(out);
+                }
+                out[n++] = (byte) (0xf0 | (cp >> 18));
+                out[n++] = (byte) (0x80 | ((cp >> 12) & 0x3f));
+                out[n++] = (byte) (0x80 | ((cp >> 6) & 0x3f));
+                out[n++] = (byte) (0x80 | (cp & 0x3f));
+            }
+        }
+        byte[] copy = new byte[n];
+        for (int i = 0; i < n; i++) {
+            copy[i] = out[i];
+        }
+        return copy;
+    }
+
+    private static char[] grow(char[] chars) {
+        char[] grown = new char[chars.length * 2 + 1];
+        for (int i = 0; i < chars.length; i++) {
+            grown[i] = chars[i];
+        }
+        return grown;
+    }
+
+    private static byte[] grow(byte[] bytes) {
+        byte[] grown = new byte[bytes.length * 2 + 4];
+        for (int i = 0; i < bytes.length; i++) {
+            grown[i] = bytes[i];
+        }
+        return grown;
+    }
 }

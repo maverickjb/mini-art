@@ -39,9 +39,6 @@ import dalvik.annotation.optimization.FastNative;
  */
 public class Object {
 
-    private transient Class<?> shadow$_klass_;
-    private transient int shadow$_monitor_;
-
     /**
      * Returns the runtime class of this {@code Object}. The returned
      * {@code Class} object is the object that is locked by {@code
@@ -61,9 +58,7 @@ public class Object {
      *         class of this object.
      * @jls 15.8.2 Class Literals
      */
-    public final Class<?> getClass() {
-      return shadow$_klass_;
-    }
+    public final native Class<?> getClass();
 
     /**
      * Returns a hash code value for the object. This method is
@@ -104,18 +99,9 @@ public class Object {
         return identityHashCode(this);
     }
 
-    // Android-changed: add a local helper for identityHashCode.
-    // Package-private to be used by j.l.System. We do the implementation here
-    // to avoid Object.hashCode doing a clinit check on j.l.System, and also
-    // to avoid leaking shadow$_monitor_ outside of this class.
+    // Package-private helper used by System.identityHashCode. mini-art stores
+    // identity hashes on the host object, so this always asks the runtime.
     /* package-private */ static int identityHashCode(Object obj) {
-        int lockWord = obj.shadow$_monitor_;
-        final int lockWordStateMask = 0xC0000000;  // Top 2 bits.
-        final int lockWordStateHash = 0x80000000;  // Top 2 bits are value 2 (kStateHash).
-        final int lockWordHashMask = 0x0FFFFFFF;  // Low 28 bits.
-        if ((lockWord & lockWordStateMask) == lockWordStateHash) {
-            return lockWord & lockWordHashMask;
-        }
         return identityHashCodeNative(obj);
     }
 

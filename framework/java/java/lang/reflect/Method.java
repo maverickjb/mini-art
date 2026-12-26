@@ -1,8 +1,8 @@
 package java.lang.reflect;
 
 /**
- * Reflection handle for Class.getMethod. Invocation is native so mini-art can
- * dispatch the resolved DEX or native method.
+ * Reflection handle for Class.getMethod. Invocation is a Runtime primitive so
+ * mini-art can dispatch the resolved DEX or native method.
  */
 public final class Method {
     private String name;
@@ -26,6 +26,11 @@ public final class Method {
         this.accessible = accessible;
     }
 
-    public native Object invoke(Object receiver, Object[] args)
+    public Object invoke(Object receiver, Object[] args)
+            throws IllegalAccessException, InvocationTargetException {
+        return invokeNative(receiver, args);
+    }
+
+    private native Object invokeNative(Object receiver, Object[] args)
             throws IllegalAccessException, InvocationTargetException;
 }

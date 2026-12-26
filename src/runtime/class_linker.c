@@ -426,6 +426,11 @@ int class_linker_is_anonymous(const ArtClass *klass)
     return klass != NULL && klass->has_inner_class && klass->inner_name == NULL;
 }
 
+int class_linker_has_inner_class(const ArtClass *klass)
+{
+    return klass != NULL && klass->has_inner_class;
+}
+
 const char *class_linker_enclosing_class(const ArtClass *klass)
 {
     if (klass == NULL) {
@@ -451,6 +456,26 @@ const char *class_linker_inner_name(const ArtClass *klass)
         return NULL;
     }
     return klass->inner_name;
+}
+
+int class_linker_has_enclosing_method(const ArtClass *klass)
+{
+    return klass != NULL && klass->has_enclosing_method;
+}
+
+const char *class_linker_enclosing_method_class(const ArtClass *klass)
+{
+    return klass != NULL ? klass->enclosing_method_class : NULL;
+}
+
+const char *class_linker_enclosing_method_name(const ArtClass *klass)
+{
+    return klass != NULL ? klass->enclosing_method_name : NULL;
+}
+
+const char *class_linker_enclosing_method_proto(const ArtClass *klass)
+{
+    return klass != NULL ? klass->enclosing_method_proto : NULL;
 }
 
 uint32_t class_linker_method_count(const ArtClass *klass)

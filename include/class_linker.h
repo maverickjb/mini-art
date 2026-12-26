@@ -43,11 +43,16 @@ const char *class_linker_interface_at(const ArtClass *klass, uint32_t index);
 ArtClass *class_linker_interface_class_at(const ArtClass *klass, uint32_t index);
 /* InnerClass with a null name. A '$' in the descriptor is not enough. */
 int class_linker_is_anonymous(const ArtClass *klass);
+int class_linker_has_inner_class(const ArtClass *klass);
 /* EnclosingClass annotation, or the class of EnclosingMethod. */
 const char *class_linker_enclosing_class(const ArtClass *klass);
 /* EnclosingClass when InnerClass names a member. Local and anonymous classes return NULL. */
 const char *class_linker_declaring_class(const ArtClass *klass);
 const char *class_linker_inner_name(const ArtClass *klass);
+int class_linker_has_enclosing_method(const ArtClass *klass);
+const char *class_linker_enclosing_method_class(const ArtClass *klass);
+const char *class_linker_enclosing_method_name(const ArtClass *klass);
+const char *class_linker_enclosing_method_proto(const ArtClass *klass);
 ArtMethod *class_linker_find_declared(const ArtClass *klass, const char *name, const char *proto);
 uint32_t class_linker_method_count(const ArtClass *klass);
 ArtMethod *class_linker_method_at(const ArtClass *klass, uint32_t index);

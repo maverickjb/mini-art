@@ -23,103 +23,6 @@ static JavaObject *runtime_new_string(Runtime *rt, const char *text)
     return object;
 }
 
-static int utf8_encode(uint32_t code, char *out)
-{
-    if (code < 0x80) {
-        out[0] = (char)code;
-        return 1;
-    }
-    if (code < 0x800) {
-        out[0] = (char)(0xc0 | (code >> 6));
-        out[1] = (char)(0x80 | (code & 0x3f));
-        return 2;
-    }
-    if (code < 0x10000) {
-        out[0] = (char)(0xe0 | (code >> 12));
-        out[1] = (char)(0x80 | ((code >> 6) & 0x3f));
-        out[2] = (char)(0x80 | (code & 0x3f));
-        return 3;
-    }
-    out[0] = (char)(0xf0 | (code >> 18));
-    out[1] = (char)(0x80 | ((code >> 12) & 0x3f));
-    out[2] = (char)(0x80 | ((code >> 6) & 0x3f));
-    out[3] = (char)(0x80 | (code & 0x3f));
-    return 4;
-}
-
-static int extends_enum(Runtime *rt, const char *desc)
-{
-    const char *cursor;
-    int depth;
-
-    if (desc == NULL || strcmp(desc, "Ljava/lang/Enum;") == 0) {
-        return 0;
-    }
-    cursor = runtime_super_descriptor(rt, desc);
-    for (depth = 0; cursor != NULL && depth < 32; depth++) {
-        if (strcmp(cursor, "Ljava/lang/Enum;") == 0) {
-            return 1;
-        }
-        cursor = runtime_super_descriptor(rt, cursor);
-    }
-    return 0;
-}
-
-int native_class_get_enum_constants(Runtime *rt, const JValue *args, uint32_t argc,
-                                    JValue *result)
-{
-    ArtClass *klass;
-    const char *desc;
-    char *array_desc;
-    ArtField *field;
-    JValue *slot;
-    JavaObject *values;
-    JavaObject *copy;
-    JavaObject **src = NULL;
-    JavaObject **dst = NULL;
-    int32_t length;
-    size_t desc_len;
-
-    if (argc < 1 || result == NULL || !java_object_check(args[0].l)) {
-        return -1;
-    }
-    klass = java_object_represented_class(args[0].l);
-    desc = class_linker_descriptor(klass);
-    if (!extends_enum(rt, desc)) {
-        fprintf(stderr, "getEnumConstants %s null\n", desc != NULL ? desc : "?");
-        result->l = NULL;
-        return 0;
-    }
-    if (runtime_initialize_class(rt, desc) != 0) {
-        return -1;
-    }
-    desc_len = strlen(desc);
-    array_desc = malloc(desc_len + 2);
-    if (array_desc == NULL) {
-        return -1;
-    }
-    array_desc[0] = '[';
-    memcpy(array_desc + 1, desc, desc_len + 1);
-    field = class_linker_find_static_type(klass, array_desc);
-    free(array_desc);
-    slot = class_linker_static_value(field);
-    values = slot != NULL ? slot->l : NULL;
-    if (java_object_array_data(values, &length, NULL, (void **)&src) != 0 || length < 0) {
-        return -1;
-    }
-    copy = java_object_new_array(rt, java_object_class(values), length);
-    if (copy == NULL ||
-        (length > 0 && java_object_array_data(copy, NULL, NULL, (void **)&dst) != 0)) {
-        return -1;
-    }
-    if (length > 0) {
-        memcpy(dst, src, (size_t)length * sizeof(*dst));
-    }
-    fprintf(stderr, "getEnumConstants %s %d\n", desc, length);
-    result->l = copy;
-    return 0;
-}
-
 int native_object_internal_clone(Runtime *rt, const JValue *args, uint32_t argc,
                                  JValue *result)
 {
@@ -198,8 +101,7 @@ static int proto_params_equal(const char *proto, JavaObject *types)
     return *cursor == ')';
 }
 
-static ArtMethod *find_public_method(Runtime *rt, ArtClass *klass, const char *name,
-                                     JavaObject *types)
+static ArtMethod *find_method_on(ArtClass *klass, const char *name, JavaObject *types, int walk)
 {
     int depth;
 
@@ -215,20 +117,42 @@ static ArtMethod *find_public_method(Runtime *rt, ArtClass *klass, const char *n
                 return method;
             }
         }
+        if (!walk) {
+            break;
+        }
         klass = class_linker_super(klass);
     }
-    (void)rt;
     return NULL;
 }
 
-int native_class_get_method(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+static int fill_reflect_method(Runtime *rt, JavaObject *class_object, ArtMethod *found,
+                               JValue *result)
+{
+    JavaObject *method;
+    JValue stored;
+
+    method = java_object_new(rt, "Ljava/lang/reflect/Method;");
+    if (method == NULL) {
+        return -1;
+    }
+    memset(&stored, 0, sizeof(stored));
+    stored.l = runtime_new_string(rt, found->name);
+    java_object_set_field(method, "Ljava/lang/reflect/Method;", "name", stored);
+    stored.l = runtime_new_string(rt, found->proto != NULL ? found->proto : "()V");
+    java_object_set_field(method, "Ljava/lang/reflect/Method;", "proto", stored);
+    stored.l = class_object;
+    java_object_set_field(method, "Ljava/lang/reflect/Method;", "declaringClass", stored);
+    memset(result, 0, sizeof(*result));
+    result->l = method;
+    return 0;
+}
+
+static int lookup_method(Runtime *rt, const JValue *args, uint32_t argc, JValue *result, int walk)
 {
     char *encoded = NULL;
     const char *name;
     ArtClass *klass;
     ArtMethod *found;
-    JavaObject *method;
-    JValue stored;
 
     if (argc < 3 || result == NULL || !java_object_check(args[0].l)) {
         return -1;
@@ -238,54 +162,59 @@ int native_class_get_method(Runtime *rt, const JValue *args, uint32_t argc, JVal
     }
     name = encoded != NULL ? encoded : "";
     klass = java_object_represented_class(args[0].l);
-    found = find_public_method(rt, klass, name, args[2].l);
+    found = find_method_on(klass, name, args[2].l, walk);
     if (found == NULL) {
         fprintf(stderr, "Class.getMethod missing %s\n", name);
         free(encoded);
         return throw_class(rt, "Ljava/lang/NoSuchMethodException;");
     }
-    method = java_object_new(rt, "Ljava/lang/reflect/Method;");
-    if (method == NULL) {
+    if (fill_reflect_method(rt, args[0].l, found, result) != 0) {
         free(encoded);
         return -1;
     }
-    memset(&stored, 0, sizeof(stored));
-    stored.l = runtime_new_string(rt, found->name);
-    java_object_set_field(method, "Ljava/lang/reflect/Method;", "name", stored);
-    stored.l = runtime_new_string(rt, found->proto != NULL ? found->proto : "()V");
-    java_object_set_field(method, "Ljava/lang/reflect/Method;", "proto", stored);
-    stored.l = args[0].l;
-    java_object_set_field(method, "Ljava/lang/reflect/Method;", "declaringClass", stored);
-    memset(result, 0, sizeof(*result));
-    result->l = method;
     fprintf(stderr, "Class.getMethod %s%s\n", name, found->proto != NULL ? found->proto : "");
     free(encoded);
     return 0;
+}
+
+int native_class_get_method(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+{
+    return lookup_method(rt, args, argc, result, 1);
+}
+
+int native_class_get_declared_method(Runtime *rt, const JValue *args, uint32_t argc,
+                                     JValue *result)
+{
+    return lookup_method(rt, args, argc, result, 0);
 }
 
 int native_method_invoke(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     JValue name_v;
     JValue proto_v;
+    JValue class_v;
     char *name = NULL;
     char *proto = NULL;
     ArtMethod *callee;
     JValue invoke_args[8];
-    uint32_t invoke_argc = 1;
+    uint32_t invoke_argc = 0;
     int32_t extra = 0;
     int width = 0;
     void *data = NULL;
     int32_t i;
     JValue returned;
+    int is_static;
+    const char *owner;
 
-    if (argc < 3 || result == NULL || !java_object_check(args[0].l) ||
-        !java_object_check(args[1].l)) {
+    if (argc < 3 || result == NULL || !java_object_check(args[0].l)) {
         return -1;
     }
     memset(&name_v, 0, sizeof(name_v));
     memset(&proto_v, 0, sizeof(proto_v));
+    memset(&class_v, 0, sizeof(class_v));
     java_object_get_field(args[0].l, "Ljava/lang/reflect/Method;", "name", &name_v);
     java_object_get_field(args[0].l, "Ljava/lang/reflect/Method;", "proto", &proto_v);
+    java_object_get_field(args[0].l, "Ljava/lang/reflect/Method;", "declaringClass", &class_v);
     name = java_object_check(name_v.l) ? java_string_utf8(name_v.l) : NULL;
     proto = java_object_check(proto_v.l) ? java_string_utf8(proto_v.l) : NULL;
     if (name == NULL || proto == NULL) {
@@ -293,14 +222,24 @@ int native_method_invoke(Runtime *rt, const JValue *args, uint32_t argc, JValue 
         free(proto);
         return -1;
     }
-    callee = runtime_resolve_virtual(rt, java_object_class(args[1].l), name, proto);
+    is_static = !java_object_check(args[1].l);
+    if (is_static) {
+        owner = java_object_check(class_v.l)
+                    ? class_linker_descriptor(java_object_represented_class(class_v.l))
+                    : NULL;
+        callee = owner != NULL ? runtime_resolve_virtual(rt, owner, name, proto) : NULL;
+    } else {
+        callee = runtime_resolve_virtual(rt, java_object_class(args[1].l), name, proto);
+    }
     if (callee == NULL) {
         free(name);
         free(proto);
         return throw_class(rt, "Ljava/lang/NoSuchMethodException;");
     }
     memset(invoke_args, 0, sizeof(invoke_args));
-    invoke_args[0].l = args[1].l;
+    if (!is_static) {
+        invoke_args[invoke_argc++].l = args[1].l;
+    }
     if (java_object_check(args[2].l) &&
         java_object_array_data(args[2].l, &extra, &width, &data) == 0) {
         for (i = 0; i < extra && invoke_argc < 8; i++) {
@@ -308,7 +247,21 @@ int native_method_invoke(Runtime *rt, const JValue *args, uint32_t argc, JValue 
         }
     }
     memset(&returned, 0, sizeof(returned));
-    if (runtime_invoke(rt, callee, invoke_args, &returned) != 0) {
+    /* Keep a pending exception so the Java caller can catch it. */
+    if (art_method_is_abstract(callee)) {
+        free(name);
+        free(proto);
+        return -1;
+    }
+    if (art_method_is_native(callee)) {
+        ArtNativeFn fn = art_method_native(callee);
+
+        if (fn == NULL || fn(rt, invoke_args, invoke_argc, &returned) != 0) {
+            free(name);
+            free(proto);
+            return -1;
+        }
+    } else if (interpreter_invoke(rt, callee, invoke_args, &returned) != 0) {
         free(name);
         free(proto);
         return -1;
@@ -518,6 +471,7 @@ int native_field_get(Runtime *rt, const JValue *args, uint32_t argc, JValue *res
     ArtClass *klass;
     ArtField *art;
     JValue *slot;
+    const char *desc;
 
     if (argc < 2 || result == NULL || !java_object_check(args[0].l)) {
         return -1;
@@ -535,6 +489,11 @@ int native_field_get(Runtime *rt, const JValue *args, uint32_t argc, JValue *res
         return -1;
     }
     klass = java_object_represented_class(stored.l);
+    desc = class_linker_descriptor(klass);
+    if (desc != NULL && runtime_initialize_class(rt, desc) != 0) {
+        free(name);
+        return -1;
+    }
     art = find_public_field(klass, name != NULL ? name : "");
     free(name);
     if (art == NULL) {
@@ -684,21 +643,16 @@ int native_class_get_superclass(Runtime *rt, const JValue *args, uint32_t argc, 
     return result->l == NULL ? -1 : 0;
 }
 
-/* Android 9 declares this native. The answer is the InnerClass annotation, not the descriptor. */
-int native_class_is_anonymous(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
+int native_class_has_inner(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     const ArtClass *klass;
-    const char *desc;
 
     (void)rt;
     if (argc < 1 || result == NULL || (klass = represented_class(args)) == NULL) {
         return -1;
     }
     memset(result, 0, sizeof(*result));
-    result->i = class_linker_is_anonymous(klass);
-    desc = class_linker_descriptor(klass);
-    fprintf(stderr, "Class.isAnonymousClass %s %s\n", desc != NULL ? desc : "?",
-            result->i ? "true" : "false");
+    result->i = class_linker_has_inner_class(klass);
     return 0;
 }
 
@@ -723,27 +677,6 @@ int native_class_get_enclosing(Runtime *rt, const JValue *args, uint32_t argc, J
     return result->l != NULL ? 0 : -1;
 }
 
-int native_class_get_declaring(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
-{
-    const ArtClass *klass;
-    const char *desc;
-    const char *declaring;
-
-    if (argc < 1 || result == NULL || (klass = represented_class(args)) == NULL) {
-        return -1;
-    }
-    memset(result, 0, sizeof(*result));
-    desc = class_linker_descriptor(klass);
-    declaring = class_linker_declaring_class(klass);
-    if (declaring == NULL) {
-        fprintf(stderr, "Class.getDeclaringClass %s null\n", desc != NULL ? desc : "?");
-        return 0;
-    }
-    result->l = runtime_class_object(rt, declaring);
-    fprintf(stderr, "Class.getDeclaringClass %s %s\n", desc != NULL ? desc : "?", declaring);
-    return result->l != NULL ? 0 : -1;
-}
-
 int native_class_inner_name(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
 {
     const ArtClass *klass;
@@ -761,19 +694,51 @@ int native_class_inner_name(Runtime *rt, const JValue *args, uint32_t argc, JVal
     return result->l != NULL ? 0 : -1;
 }
 
-/* EnclosingMethod is stored on the class. A java.lang.reflect.Method or Constructor
- * is not built from it yet, so this stays null. */
 int native_class_enclosing_member(Runtime *rt, const JValue *args, uint32_t argc,
                                   JValue *result)
 {
+    const ArtClass *klass;
     const char *desc;
+    const char *owner;
+    const char *name;
+    const char *proto;
+    ArtClass *owner_class;
+    ArtMethod *found;
+    JavaObject *class_object;
 
-    (void)rt;
-    if (argc < 1 || result == NULL || (desc = represented_descriptor(args)) == NULL) {
+    if (argc < 1 || result == NULL || (klass = represented_class(args)) == NULL) {
         return -1;
     }
     memset(result, 0, sizeof(*result));
-    fprintf(stderr, "Class.getEnclosingMethod/Constructor %s unimplemented\n", desc);
+    desc = class_linker_descriptor(klass);
+    if (!class_linker_has_enclosing_method(klass)) {
+        fprintf(stderr, "Class.getEnclosingMethod/Constructor %s null\n",
+                desc != NULL ? desc : "?");
+        return 0;
+    }
+    owner = class_linker_enclosing_method_class(klass);
+    name = class_linker_enclosing_method_name(klass);
+    proto = class_linker_enclosing_method_proto(klass);
+    if (owner == NULL || name == NULL || proto == NULL) {
+        return 0;
+    }
+    /* Constructor metadata stays unimplemented until java.lang.reflect.Constructor exists. */
+    if (strcmp(name, "<init>") == 0) {
+        fprintf(stderr, "Class.getEnclosingConstructor %s unimplemented\n",
+                desc != NULL ? desc : "?");
+        return 0;
+    }
+    owner_class = runtime_ensure_class(rt, owner);
+    found = class_linker_find_declared(owner_class, name, proto);
+    if (found == NULL) {
+        return 0;
+    }
+    class_object = runtime_class_object(rt, owner);
+    if (class_object == NULL || fill_reflect_method(rt, class_object, found, result) != 0) {
+        return -1;
+    }
+    fprintf(stderr, "Class.getEnclosingMethod %s %s->%s%s\n", desc != NULL ? desc : "?", owner,
+            name, proto);
     return 0;
 }
 
@@ -798,192 +763,6 @@ int native_identity_hash_code(Runtime *rt, const JValue *args, uint32_t argc, JV
     memset(result, 0, sizeof(*result));
     result->i = (int32_t)hash;
     fprintf(stderr, "identityHashCode %s %#x\n", java_object_class(args[0].l), (unsigned)hash);
-    return 0;
-}
-
-int native_string_fast_substring(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
-{
-    JValue stored;
-    int32_t start;
-    int32_t count;
-    int32_t array_length;
-    int width;
-    void *data;
-    const uint16_t *units;
-    char *utf8;
-    size_t used;
-    int32_t i;
-    JavaObject *object;
-
-    if (argc < 3 || result == NULL || !java_object_check(args[0].l)) {
-        return -1;
-    }
-    start = args[1].i;
-    count = args[2].i;
-    memset(&stored, 0, sizeof(stored));
-    if (java_object_get_field(args[0].l, "Ljava/lang/String;", "value", &stored) != 0 ||
-        !java_object_check(stored.l) || strcmp(java_object_class(stored.l), "[C") != 0 ||
-        java_object_array_data(stored.l, &array_length, &width, &data) != 0 || width != 2 ||
-        start < 0 || count < 0 || start > array_length - count) {
-        return -1;
-    }
-    units = data;
-    utf8 = malloc((size_t)count * 3 + 1);
-    if (utf8 == NULL) {
-        return -1;
-    }
-    used = 0;
-    for (i = start; i < start + count;) {
-        uint32_t code = units[i++];
-
-        if (code >= 0xd800u && code <= 0xdbffu && i < start + count) {
-            uint32_t low = units[i];
-
-            if (low >= 0xdc00u && low <= 0xdfffu) {
-                i++;
-                code = 0x10000u + ((code - 0xd800u) << 10) + (low - 0xdc00u);
-            }
-        }
-        used += (size_t)utf8_encode(code, utf8 + used);
-    }
-    utf8[used] = '\0';
-    object = runtime_new_string(rt, utf8);
-    free(utf8);
-    if (object == NULL) {
-        return -1;
-    }
-    result->l = object;
-    return 0;
-}
-
-int native_string_char_at(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
-{
-    JValue stored;
-    int32_t index;
-    int32_t length;
-    int width;
-    void *data;
-
-    (void)rt;
-    if (argc < 2 || result == NULL || !java_object_check(args[0].l)) {
-        return -1;
-    }
-    index = args[1].i;
-    memset(&stored, 0, sizeof(stored));
-    if (java_object_get_field(args[0].l, "Ljava/lang/String;", "value", &stored) != 0 ||
-        !java_object_check(stored.l) || strcmp(java_object_class(stored.l), "[C") != 0 ||
-        java_object_array_data(stored.l, &length, &width, &data) != 0 || width != 2 ||
-        index < 0 || index >= length) {
-        return -1;
-    }
-    result->i = ((const uint16_t *)data)[index];
-    return 0;
-}
-
-int native_string_get_chars_no_check(Runtime *rt, const JValue *args, uint32_t argc,
-                                     JValue *result)
-{
-    JValue stored;
-    int32_t start;
-    int32_t end;
-    int32_t index;
-    int32_t count;
-    int32_t src_length;
-    int32_t dst_length;
-    int width;
-    void *src_data;
-    void *dst_data;
-
-    (void)rt;
-    (void)result;
-    if (argc < 5 || !java_object_check(args[0].l) || !java_object_check(args[3].l)) {
-        return -1;
-    }
-    start = args[1].i;
-    end = args[2].i;
-    index = args[4].i;
-    memset(&stored, 0, sizeof(stored));
-    if (java_object_get_field(args[0].l, "Ljava/lang/String;", "value", &stored) != 0 ||
-        !java_object_check(stored.l) || strcmp(java_object_class(stored.l), "[C") != 0 ||
-        java_object_array_data(stored.l, &src_length, &width, &src_data) != 0 || width != 2 ||
-        strcmp(java_object_class(args[3].l), "[C") != 0 ||
-        java_object_array_data(args[3].l, &dst_length, &width, &dst_data) != 0 || width != 2 ||
-        start < 0 || end < start || index < 0 || start > src_length || index > dst_length) {
-        return -1;
-    }
-    count = end - start;
-    if (count > src_length - start || count > dst_length - index) {
-        return -1;
-    }
-    if (count > 0) {
-        memcpy((uint16_t *)dst_data + index, (const uint16_t *)src_data + start,
-               (size_t)count * sizeof(uint16_t));
-    }
-    return 0;
-}
-
-int native_string_do_replace(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
-{
-    JValue stored;
-    uint16_t old_char;
-    uint16_t new_char;
-    int32_t count;
-    int width;
-    void *data;
-    uint16_t *units;
-    char *utf8;
-    size_t used;
-    int32_t i;
-    JavaObject *object;
-
-    if (argc < 3 || result == NULL || !java_object_check(args[0].l)) {
-        return -1;
-    }
-    old_char = (uint16_t)args[1].i;
-    new_char = (uint16_t)args[2].i;
-    memset(&stored, 0, sizeof(stored));
-    if (java_object_get_field(args[0].l, "Ljava/lang/String;", "value", &stored) != 0 ||
-        !java_object_check(stored.l) || strcmp(java_object_class(stored.l), "[C") != 0 ||
-        java_object_array_data(stored.l, &count, &width, &data) != 0 || width != 2 || count < 0) {
-        return -1;
-    }
-    units = malloc((size_t)count * sizeof(*units));
-    utf8 = malloc((size_t)count * 3 + 1);
-    if ((count > 0 && units == NULL) || utf8 == NULL) {
-        free(units);
-        free(utf8);
-        return -1;
-    }
-    if (count > 0) {
-        memcpy(units, data, (size_t)count * sizeof(*units));
-    }
-    for (i = 0; i < count; i++) {
-        if (units[i] == old_char) {
-            units[i] = new_char;
-        }
-    }
-    used = 0;
-    for (i = 0; i < count;) {
-        uint32_t code = units[i++];
-
-        if (code >= 0xd800u && code <= 0xdbffu && i < count) {
-            uint32_t low = units[i];
-
-            if (low >= 0xdc00u && low <= 0xdfffu) {
-                i++;
-                code = 0x10000u + ((code - 0xd800u) << 10) + (low - 0xdc00u);
-            }
-        }
-        used += (size_t)utf8_encode(code, utf8 + used);
-    }
-    utf8[used] = '\0';
-    object = runtime_new_string(rt, utf8);
-    free(units);
-    free(utf8);
-    if (object == NULL) {
-        return -1;
-    }
-    result->l = object;
     return 0;
 }
 
@@ -1052,23 +831,6 @@ int native_long_bits_to_double(Runtime *rt, const JValue *args, uint32_t argc, J
     bits = (uint64_t)args[0].j;
     memcpy(&value, &bits, sizeof(value));
     result->d = value;
-    return 0;
-}
-
-int native_weak_reference_get(Runtime *rt, const JValue *args, uint32_t argc, JValue *result)
-{
-    JValue stored;
-
-    (void)rt;
-    if (argc < 1 || result == NULL || !java_object_check(args[0].l)) {
-        return -1;
-    }
-    memset(&stored, 0, sizeof(stored));
-    java_object_get_field(args[0].l, NULL, "referent", &stored);
-    memset(result, 0, sizeof(*result));
-    result->l = stored.l;
-    fprintf(stderr, "WeakReference.get %s\n",
-            java_object_check(stored.l) ? java_object_class(stored.l) : "null");
     return 0;
 }
 

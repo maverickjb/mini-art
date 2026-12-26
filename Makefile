@@ -131,7 +131,7 @@ $(HOST_TOOLS)/jdk-overlay/bin/javac: $(HOST_TOOLS)/openjdk-21-jdk-headless.deb
 	cp -a $(HOST_TOOLS)/deb-root/usr/lib/jvm/java-21-openjdk-amd64/. $(HOST_TOOLS)/jdk-overlay/
 
 # Android UI/app sources that depend on each other are compiled in a later pass.
-FRAMEWORK_JAVA := $(shell find framework/java third_party/aosp-libcore -name '*.java' \
+FRAMEWORK_JAVA := $(shell find framework/java libcore -name '*.java' \
 	! -name 'Arrays.java' ! -name 'Unsafe.java' ! -name 'Object.java' ! -name 'String.java' \
 	! -name 'System.java' ! -name 'Activity.java' ! -name 'Application.java' \
 	! -name 'Fragment.java' ! -name 'FragmentManager.java' ! -name 'FragmentTransaction.java' \
@@ -152,11 +152,11 @@ FRAMEWORK_JAVA := $(shell find framework/java third_party/aosp-libcore -name '*.
 HIERARCHY_JAVA := $(shell find framework/hierarchy -name '*.java' | sort)
 # copyOf is compiled on its own so it does not hide the host JDK Arrays methods
 # that the other libcore sources call while they are being compiled.
-ARRAYS_JAVA := third_party/aosp-libcore/ojluni/src/main/java/java/util/Arrays.java
-UNSAFE_JAVA := third_party/aosp-libcore/ojluni/src/main/java/sun/misc/Unsafe.java
-OBJECT_JAVA := third_party/aosp-libcore/ojluni/src/main/java/java/lang/Object.java
-STRING_JAVA := third_party/aosp-libcore/ojluni/src/main/java/java/lang/String.java
-SYSTEM_JAVA := third_party/aosp-libcore/ojluni/src/main/java/java/lang/System.java
+ARRAYS_JAVA := libcore/java/util/Arrays.java
+UNSAFE_JAVA := libcore/sun/misc/Unsafe.java
+OBJECT_JAVA := libcore/java/lang/Object.java
+STRING_JAVA := libcore/java/lang/String.java
+SYSTEM_JAVA := libcore/java/lang/System.java
 ACTIVITY_JAVA := framework/java/android/app/Activity.java
 APPLICATION_JAVA := framework/java/android/app/Application.java
 FRAGMENT_JAVA := framework/java/android/app/Fragment.java
@@ -197,8 +197,8 @@ BUNDLE_JAVA := framework/java/android/os/Bundle.java
 PARCELABLE_JAVA := framework/java/android/os/Parcelable.java
 
 $(FRAMEWORK_DEX): $(FRAMEWORK_JAVA) $(HIERARCHY_JAVA) $(ARRAYS_JAVA) $(UNSAFE_JAVA) $(OBJECT_JAVA) $(STRING_JAVA) $(SYSTEM_JAVA) $(ACTIVITY_JAVA) $(APPLICATION_JAVA) $(FRAGMENT_JAVA) $(FRAGMENT_MANAGER_JAVA) $(FRAGMENT_TRANSACTION_JAVA) $(CONTEXT_JAVA) $(CONTEXT_WRAPPER_JAVA) $(CONTEXT_THEME_WRAPPER_JAVA) $(COMPONENT_NAME_JAVA) $(PACKAGE_MANAGER_JAVA) $(ACTIVITY_INFO_JAVA) $(APPLICATION_INFO_JAVA) $(RESOURCES_JAVA) $(FRAMEWORK_RESOURCES_JAVA) $(TYPED_ARRAY_JAVA) $(R_JAVA) $(TYPED_VALUE_JAVA) $(CONFIGURATION_JAVA) $(CLASS_JAVA) $(VIEW_JAVA) $(VIEW_GROUP_JAVA) $(SURFACE_VIEW_JAVA) $(GRAVITY_JAVA) $(LAYOUT_INFLATER_JAVA) $(DRAWABLE_INFLATER_JAVA) $(WINDOW_JAVA) $(VIEW_ROOT_JAVA) $(INTENT_JAVA) $(ATTRIBUTE_SET_JAVA) $(XML_ATTRIBUTE_SET_JAVA) $(TEXTVIEW_JAVA) $(BUTTON_JAVA) $(LINEAR_LAYOUT_JAVA) $(FRAME_LAYOUT_JAVA) $(RELATIVE_LAYOUT_JAVA) $(TOAST_JAVA) $(BUNDLE_JAVA) $(PARCELABLE_JAVA) $(HOST_TOOLS)/jdk-overlay/bin/javac $(HOST_TOOLS)/r8.jar
-	rm -rf $(BUILD)/framework-classes $(BUILD)/aosp-javac $(BUILD)/javac-stubs $(BUILD)/lang-classes
-	mkdir -p $(BUILD)/framework-classes $(BUILD)/aosp-javac/java/lang $(BUILD)/aosp-javac/sun/misc \
+	rm -rf $(BUILD)/framework-classes $(BUILD)/javac-stubs $(BUILD)/lang-classes
+	mkdir -p $(BUILD)/framework-classes \
 		$(BUILD)/javac-stubs/src/dalvik/system $(BUILD)/javac-stubs/src/sun/reflect \
 		$(BUILD)/javac-stubs/src/libcore/util $(BUILD)/javac-stubs/src/libcore/io \
 		$(BUILD)/javac-stubs/src/libcore/icu $(BUILD)/javac-stubs/src/android/system \
@@ -257,11 +257,6 @@ $(FRAMEWORK_DEX): $(FRAMEWORK_JAVA) $(HIERARCHY_JAVA) $(ARRAYS_JAVA) $(UNSAFE_JA
 		'public CharSequence subSequence(int start, int end) { return null; }' \
 		'public String toString() { return null; }' '}' \
 		> $(BUILD)/javac-stubs/src/java/lang/AbstractStringBuilder.java
-	printf '%s\n' 'package java.lang;' 'final class StringFactory {' \
-		'static String newStringFromChars(char[] data) { return null; }' \
-		'static String newStringFromChars(char[] data, int offset, int count) { return null; }' \
-		'static String newStringFromChars(int offset, int count, char[] data) { return null; }' \
-		'}' > $(BUILD)/javac-stubs/src/java/lang/StringFactory.java
 	printf '%s\n' 'package java.lang;' \
 		'class StringIndexOutOfBoundsException extends IndexOutOfBoundsException {' \
 		'StringIndexOutOfBoundsException() {}' \
@@ -292,47 +287,26 @@ $(FRAMEWORK_DEX): $(FRAMEWORK_JAVA) $(HIERARCHY_JAVA) $(ARRAYS_JAVA) $(UNSAFE_JA
 		-cp $(BUILD)/javac-stubs -d $(BUILD)/framework-classes $(FRAMEWORK_JAVA)
 	$(HOST_TOOLS)/jdk-overlay/bin/javac -Xlint:-options -source 8 -target 8 \
 		-d $(BUILD)/framework-classes $(ARRAYS_JAVA)
-	sed -e 's/return field.getOffset();/return 0;/' \
-	    -e 's/Thread.currentThread().parkUntil\$$(time);/throw new UnsupportedOperationException();/' \
-	    -e 's/Thread.currentThread().parkFor\$$(time);/throw new UnsupportedOperationException();/' \
-	    -e 's/((Thread) obj).unpark\$$();/throw new UnsupportedOperationException();/' \
-	    $(UNSAFE_JAVA) > $(BUILD)/aosp-javac/sun/misc/Unsafe.java
 	$(HOST_TOOLS)/jdk-overlay/bin/javac -Xlint:-options -source 8 -target 8 \
 		-cp $(BUILD)/framework-classes \
-		-d $(BUILD)/framework-classes $(BUILD)/aosp-javac/sun/misc/Unsafe.java
-	sed -e 's/Charset.forNameUEE(charsetName)/Charset.forName(charsetName)/' \
-	    -e 's/Pattern.fastSplit(regex, this, limit)/null/' \
-	    -e 's|// private final char value\[\];|private char[] value;|' \
-	    $(STRING_JAVA) > $(BUILD)/aosp-javac/java/lang/String.java
-	sed -e 's/cons = Console.console();/cons = null;/' \
-	    -e 's/Runtime.runFinalizersOnExit(value);/Runtime.getRuntime().runFinalization();/' \
-	    -e 's/Runtime.getRuntime().load0(VMStack.getStackClass1(), filename);/Runtime.getRuntime().load(filename);/' \
-	    -e 's/Runtime.getRuntime().loadLibrary0(VMStack.getCallingClassLoader(), libname);/Runtime.getRuntime().loadLibrary(libname);/' \
-	    -e '/import dalvik.system.VMStack;/d' \
-	    -e '/sun.misc.Version.initSystemProperties();/d' \
-	    -e '/sun.misc.VM.initializeOSEnvironment();/d' \
-	    -e '/sun.misc.VM.booted();/d' \
-	    $(SYSTEM_JAVA) > $(BUILD)/aosp-javac/java/lang/System.java
-	# ART stores the Class pointer in shadow$_klass_; mini-art keeps it on the
-	# host object, so getClass stays a native.
-	sed -e 's/public final Class<?> getClass() {/public final native Class<?> getClass(); private Class<?> unusedGetClass() {/' \
-	    $(OBJECT_JAVA) > $(BUILD)/aosp-javac/java/lang/Object.java
+		-d $(BUILD)/framework-classes $(UNSAFE_JAVA)
 	$(HOST_TOOLS)/jdk-overlay/bin/javac -Xlint:-options -source 8 -target 8 \
 		-cp $(BUILD)/framework-classes:$(BUILD)/javac-stubs -d $(BUILD)/lang-classes \
 		$(BUILD)/javac-stubs/src/java/lang/AbstractStringBuilder.java \
-		$(BUILD)/javac-stubs/src/java/lang/StringFactory.java \
 		$(BUILD)/javac-stubs/src/java/lang/StringIndexOutOfBoundsException.java \
 		$(BUILD)/javac-stubs/src/java/lang/CaseMapper.java \
 		$(BUILD)/javac-stubs/src/java/lang/AndroidHardcodedSystemProperties.java \
-		$(BUILD)/aosp-javac/java/lang/Object.java $(BUILD)/aosp-javac/java/lang/String.java \
-		$(BUILD)/aosp-javac/java/lang/System.java
+		$(OBJECT_JAVA) $(STRING_JAVA) $(SYSTEM_JAVA)
 	mkdir -p $(BUILD)/framework-classes/java/lang $(BUILD)/framework-classes/android/app \
 		$(BUILD)/framework-classes/android/content $(BUILD)/framework-classes/android/content/res \
 		$(BUILD)/framework-classes/android/view \
 		$(BUILD)/framework-classes/android/widget $(BUILD)/framework-classes/android/os \
 		$(BUILD)/javac-stubs/src/android/os
 	cp $(BUILD)/lang-classes/java/lang/Object.class $(BUILD)/lang-classes/java/lang/String.class \
-		$(BUILD)/lang-classes/java/lang/System.class $(BUILD)/framework-classes/java/lang/
+		$(BUILD)/lang-classes/java/lang/String\$$1.class \
+		$(BUILD)/lang-classes/java/lang/String\$$CaseInsensitiveComparator.class \
+		$(BUILD)/lang-classes/java/lang/System.class \
+		$(BUILD)/framework-classes/java/lang/
 	$(HOST_TOOLS)/jdk-overlay/bin/javac -Xlint:-options -source 8 -target 8 \
 		-d $(BUILD)/framework-classes $(HIERARCHY_JAVA)
 	$(HOST_TOOLS)/jdk-overlay/bin/javac -Xlint:-options -source 8 -target 8 \
